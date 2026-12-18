@@ -1,0 +1,64 @@
+{
+  "expo": {
+    "name": "복싱 VR",
+    "slug": "boxing-vr",
+    "version": "1.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "scheme": "boxingvr",
+    "icon": "./assets/icon.png",
+    "assetBundlePatterns": ["**/*"],
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0B1220"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.eunseon.boxingvr",
+      "infoPlist": {
+        "NSCameraUsageDescription": "복싱 VR이 손 동작 추적을 위해 카메라를 사용합니다.",
+        "NSMotionUsageDescription": "복싱 VR이 머리 회피와 펀치 인식을 위해 동작 센서를 사용합니다.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.eunseon.boxingvr",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0B1220"
+      },
+      "permissions": ["android.permission.CAMERA", "android.permission.VIBRATE"]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icon.png"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "복싱 VR이 손 동작 추적을 위해 카메라를 사용합니다.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#0B1220",
+          "imageWidth": 220
+        }
+      ]
+    ],
+    "extra": {
+      "app": "boxing-vr",
+      "description": "온디바이스 안드로이드 네이티브 복싱 VR 게임 — 미트 트레이닝, AI 스파링, 바둑식 복기",
+      "offlineOnly": true,
+      "schemaVersion": 1
+    }
+  }
+}
