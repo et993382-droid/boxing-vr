@@ -1,0 +1,18 @@
+{
+  "name": "okboxing-aws",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OK복싱 트레이너 — Cognito(Google·카카오) 소셜 로그인 + DynamoDB 운동 기록 동기화 백엔드 (AWS SAM)",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "for f in src/*.mjs test/*.mjs; do node --check \"$f\" || exit 1; done",
+    "build": "sam build",
+    "deploy:dev": "sam deploy --parameter-overrides Stage=dev EnableGoogle=false EnableKakao=false",
+    "deploy:prod": "sam deploy --parameter-overrides Stage=prod EnableGoogle=true EnableKakao=true"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.900.0",
+    "@aws-sdk/lib-dynamodb": "^3.900.0"
+  }
+}

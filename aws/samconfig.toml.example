@@ -1,0 +1,30 @@
+# OK복싱 AWS SAM 배포 설정 예시 — 이 파일을 samconfig.toml 로 복사한 뒤 값을 채우세요.
+# ※ 실제 계정 ID·클라이언트 시크릿은 여기에 넣지 말고 `sam deploy --guided` 로 입력하세요.
+#   (samconfig.toml 은 .gitignore 로 커밋에서 제외됩니다)
+
+version = 0.1
+
+[default.global]
+region = "ap-northeast-2"
+
+[default.deploy.parameters]
+stack_name = "okboxing-dev"
+resolve_s3 = true
+s3_prefix = "okboxing-dev"
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
+disable_rollback = false
+image_repositories = []
+
+# 소셜 로그인은 기본 dev 에서 꺼 두고, 실제 키가 있을 때만 true 로 켭니다.
+# GoogleClientSecret / KakaoClientSecret 은 NoEcho 파라미터라 이 파일에 적지 말고 --guided 로 입력하세요.
+parameter_overrides = "Stage=\"dev\" EnableGoogle=\"false\" EnableKakao=\"false\""
+
+# 예) 두 공급자 모두 켜는 prod 스택
+# [prod.deploy.parameters]
+# stack_name = "okboxing-prod"
+# resolve_s3 = true
+# s3_prefix = "okboxing-prod"
+# capabilities = "CAPABILITY_IAM"
+# confirm_changeset = true
+# parameter_overrides = "Stage=\"prod\" EnableGoogle=\"true\" EnableKakao=\"true\""

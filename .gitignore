@@ -6,4 +6,10 @@ android/
 ios/
 *.log
 .DS_Store
+.env
 .env.local
+.env.*.local
+
+# AWS SAM 빌드 산출물 · 로컬 배포 설정(계정 ID/값 포함 가능)
+aws/.aws-sam/
+aws/samconfig.toml

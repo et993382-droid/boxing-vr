@@ -182,6 +182,54 @@ export function removeCustomCombo(data: AppData, id: string): AppData {
   return { ...data, customCombos };
 }
 
+/** 클라우드 동기화가 돌려준 병합 결과 (selectedCoachId 는 선택) */
+export interface SyncedDataPatch {
+  sessions: Session[];
+  customCombos: Combo[];
+  selectedCoachId?: CoachId;
+}
+
+/**
+ * 클라우드 병합 결과를 로컬 AppData 에 반영한다.
+ * 설정값·토글은 그대로 두고 세션·내 콤보·선택 코치만 교체한다. 바뀐 내용이 없으면 같은 객체를 돌려준다.
+ */
+export function applySyncedData(data: AppData, patch: SyncedDataPatch): AppData {
+  const sessions: Session[] = [];
+  const seenSessions = new Set<string>();
+  for (const raw of patch.sessions) {
+    const session = sanitizeSession(raw);
+    if (!session || seenSessions.has(session.id)) continue;
+    seenSessions.add(session.id);
+    sessions.push(session);
+  }
+  sessions.sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt));
+  if (sessions.length > MAX_SESSIONS) sessions.length = MAX_SESSIONS;
+
+  const customCombos: Combo[] = [];
+  const seenCombos = new Set<string>();
+  for (const raw of patch.customCombos) {
+    const combo = sanitizeCustomCombo(raw);
+    if (!combo || seenCombos.has(combo.id)) continue;
+    seenCombos.add(combo.id);
+    customCombos.push(combo);
+    if (customCombos.length >= MAX_CUSTOM_COMBOS) break;
+  }
+
+  const selectedCoachId =
+    patch.selectedCoachId !== undefined && isCoachId(patch.selectedCoachId)
+      ? patch.selectedCoachId
+      : data.selectedCoachId;
+
+  if (
+    selectedCoachId === data.selectedCoachId &&
+    JSON.stringify(sessions) === JSON.stringify(data.sessions) &&
+    JSON.stringify(customCombos) === JSON.stringify(data.customCombos)
+  ) {
+    return data;
+  }
+  return { ...data, selectedCoachId, sessions, customCombos };
+}
+
 export type AppSettingsPatch = Partial<
   Pick<AppData, 'selectedCoachId' | 'soundEnabled' | 'voiceEnabled' | 'punchCounterEnabled'>
 >;

@@ -1,0 +1,294 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: OK복싱 트레이너 backend — Cognito(Google·카카오) 소셜 로그인 + DynamoDB 운동 기록 동기화 (modumoa 스택 통일)
+
+Parameters:
+  Stage:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, prod]
+    Description: 배포 환경 (리소스 이름·태그·CORS 등에 사용)
+  EnableGoogle:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Google 소셜 로그인 공급자(UserPoolIdentityProvider) 생성 여부
+  EnableKakao:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: 카카오(OIDC) 소셜 로그인 공급자(UserPoolIdentityProvider) 생성 여부
+  GoogleClientId:
+    Type: String
+    Default: ''
+    Description: Google Cloud Console OAuth 2.0 웹 클라이언트 ID (EnableGoogle=true 일 때 필수)
+  GoogleClientSecret:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Google OAuth 2.0 클라이언트 시크릿
+  KakaoClientId:
+    Type: String
+    Default: ''
+    Description: Kakao Developers 앱의 REST API 키 (OIDC client_id, EnableKakao=true 일 때 필수)
+  KakaoClientSecret:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Kakao Developers 카카오 로그인 Client Secret
+  CognitoDomainPrefix:
+    Type: String
+    Default: ''
+    Description: Cognito Hosted UI 도메인 접두사(전 세계 유일). 비워 두면 okboxing-<계정ID>-<Stage> 로 자동 생성
+
+Conditions:
+  UseGoogle: !Equals [!Ref EnableGoogle, 'true']
+  UseKakao: !Equals [!Ref EnableKakao, 'true']
+  HasCustomDomain: !Not [!Equals [!Ref CognitoDomainPrefix, '']]
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Architectures: [arm64]
+    Timeout: 29
+    MemorySize: 256
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref BoxingTable
+        STAGE: !Ref Stage
+
+Resources:
+
+  # ── DynamoDB (On-Demand: 유휴 시 비용 0원) ─────────────────────
+  # 단일 테이블: pk = USER#<Cognito sub> 로 사용자 데이터를 엄격히 격리한다.
+  # pk/sk: PROFILE · SESSION#<id> · COMBO#<id> / gsi1: since 증분 동기화용
+  BoxingTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: gsi1pk
+          AttributeType: S
+        - AttributeName: gsi1sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: gsi1
+          KeySchema:
+            - AttributeName: gsi1pk
+              KeyType: HASH
+            - AttributeName: gsi1sk
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  # ── Cognito User Pool ─────────────────────────────────────────
+  # ※ email 필수 강제 금지: 카카오는 비즈앱 미전환 시 email 을 제공하지 않는다.
+  #   UsernameAttributes(email) / RequiredAttributes(email) 를 쓰지 않고 sub 기반으로 식별한다.
+  BoxingUserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      UserPoolName: !Sub 'okboxing-${Stage}-users'
+      MfaConfiguration: 'OFF'
+      UsernameConfiguration:
+        CaseSensitive: false
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Mutable: true
+          Required: false
+
+  BoxingUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !If
+        - HasCustomDomain
+        - !Ref CognitoDomainPrefix
+        - !Sub 'okboxing-${AWS::AccountId}-${Stage}'
+      UserPoolId: !Ref BoxingUserPool
+
+  # ── 소셜 로그인 공급자 (조건부) ────────────────────────────────
+  # Google: Google Cloud Console OAuth 클라이언트. Cognito Google 공급자는 authorize_scopes 가
+  #         'email profile openid' 조합이어야 한다.
+  BoxingGoogleProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: UseGoogle
+    Properties:
+      UserPoolId: !Ref BoxingUserPool
+      ProviderName: Google
+      ProviderType: Google
+      AttributeMapping:
+        email: email
+        name: name
+        picture: picture
+      ProviderDetails:
+        client_id: !Ref GoogleClientId
+        client_secret: !Ref GoogleClientSecret
+        authorize_scopes: 'email profile openid'
+
+  # Kakao: OIDC 공급자 (issuer https://kauth.kakao.com, discovery 문서 기준 엔드포인트 명시)
+  #        카카오는 비즈앱 미전환 시 email 이 없으므로 nickname·picture 만 매핑한다.
+  BoxingKakaoProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: UseKakao
+    Properties:
+      UserPoolId: !Ref BoxingUserPool
+      ProviderName: Kakao
+      ProviderType: OIDC
+      AttributeMapping:
+        nickname: nickname
+        picture: picture
+      ProviderDetails:
+        oidc_issuer: 'https://kauth.kakao.com'
+        client_id: !Ref KakaoClientId
+        client_secret: !Ref KakaoClientSecret
+        authorize_scopes: 'openid profile_nickname profile_image'
+        attributes_request_method: GET
+        attributes_url: 'https://kapi.kakao.com/v1/oidc/userinfo'
+        authorize_url: 'https://kauth.kakao.com/oauth/authorize'
+        token_url: 'https://kauth.kakao.com/oauth/token'
+        jwks_uri: 'https://kauth.kakao.com/.well-known/jwks.json'
+
+  # ── 앱 클라이언트 (모바일 public client · Authorization Code + PKCE) ──
+  BoxingUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      # IdP(조건부 리소스)가 먼저 만들어지도록 Ref 로 의존성만 연결한다.
+      # (DependsOn 은 조건이 false 인 리소스를 가리키면 스택 생성이 거부되어,
+      #  Fn::If 로 선택된 분기의 Ref 만 의존성으로 잡히는 성질을 이용한다)
+      ClientName: !If
+        - UseGoogle
+        - !If
+          - UseKakao
+          - !Sub 'okboxing-${Stage}-app-${BoxingGoogleProvider}-${BoxingKakaoProvider}'
+          - !Sub 'okboxing-${Stage}-app-${BoxingGoogleProvider}'
+        - !If
+          - UseKakao
+          - !Sub 'okboxing-${Stage}-app-${BoxingKakaoProvider}'
+          - !Sub 'okboxing-${Stage}-app'
+      UserPoolId: !Ref BoxingUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, profile]
+      CallbackURLs:
+        - okboxing://auth/callback
+      LogoutURLs:
+        - 'okboxing://'
+      SupportedIdentityProviders: !If
+        - UseGoogle
+        - !If [UseKakao, [COGNITO, Google, Kakao], [COGNITO, Google]]
+        - !If [UseKakao, [COGNITO, Kakao], [COGNITO]]
+      ExplicitAuthFlows:
+        - ALLOW_REFRESH_TOKEN_AUTH
+      EnableTokenRevocation: true
+      PreventUserExistenceErrors: ENABLED
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      RefreshTokenValidity: 30
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+
+  # ── API Gateway (HTTP API) + Cognito JWT Authorizer ────────────
+  BoxingApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowMethods: [GET, POST, PUT, OPTIONS]
+        AllowHeaders: [Content-Type, Authorization, X-Client-Info]
+      Auth:
+        DefaultAuthorizer: CognitoAuthorizer
+        Authorizers:
+          CognitoAuthorizer:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${BoxingUserPool}'
+              audience:
+                - !Ref BoxingUserPoolClient
+
+  # ── 동기화 API Lambda (health · me · sync 단일 핸들러) ─────────
+  BoxingFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ./
+      Handler: src/handler.handler
+      Description: OK복싱 트레이너 동기화 API — /health, /me, /sync
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref BoxingTable
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BoxingApi
+            Path: /health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        MeGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BoxingApi
+            Path: /me
+            Method: GET
+        MePut:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BoxingApi
+            Path: /me
+            Method: PUT
+        SyncGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BoxingApi
+            Path: /sync
+            Method: GET
+        SyncPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BoxingApi
+            Path: /sync
+            Method: POST
+
+Outputs:
+  ApiUrl:
+    Value: !Sub 'https://${BoxingApi}.execute-api.${AWS::Region}.amazonaws.com'
+    Description: 앱의 EXPO_PUBLIC_API_BASE 값
+  TableName:
+    Value: !Ref BoxingTable
+  UserPoolId:
+    Value: !Ref BoxingUserPool
+  UserPoolClientId:
+    Value: !Ref BoxingUserPoolClient
+    Description: 앱의 EXPO_PUBLIC_COGNITO_CLIENT_ID 값
+  CognitoDomain:
+    Value: !Sub
+      - '${Prefix}.auth.${AWS::Region}.amazoncognito.com'
+      - Prefix: !If [HasCustomDomain, !Ref CognitoDomainPrefix, !Sub 'okboxing-${AWS::AccountId}-${Stage}']
+    Description: 앱의 EXPO_PUBLIC_COGNITO_DOMAIN 값 (프로토콜 없는 호스트)
+  CognitoIdpRedirectUri:
+    Value: !Sub
+      - 'https://${Prefix}.auth.${AWS::Region}.amazoncognito.com/oauth2/idpresponse'
+      - Prefix: !If [HasCustomDomain, !Ref CognitoDomainPrefix, !Sub 'okboxing-${AWS::AccountId}-${Stage}']
+    Description: Google Cloud Console·Kakao Developers 에 등록할 Redirect URI
+  Region:
+    Value: !Ref AWS::Region
+    Description: 앱의 EXPO_PUBLIC_COGNITO_REGION 값

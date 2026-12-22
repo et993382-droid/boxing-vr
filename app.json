@@ -5,7 +5,7 @@
     "version": "2.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "scheme": "boxingvr",
+    "scheme": "okboxing",
     "icon": "./assets/icon.png",
     "assetBundlePatterns": ["**/*"],
     "splash": {
@@ -43,12 +43,14 @@
           "backgroundColor": "#0E0F12",
           "imageWidth": 220
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "extra": {
       "app": "okboxing-trainer",
       "description": "다크 스튜디오 감성의 복싱 라운드 타이머 & 콤보 코치 앱 (OK복싱 데일리 트레이너)",
-      "offlineOnly": true,
+      "offlineFirst": true,
+      "cloudSyncOptional": true,
       "schemaVersion": 2
     }
   }
