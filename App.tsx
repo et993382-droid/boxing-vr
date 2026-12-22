@@ -18,6 +18,7 @@ import { MittScreen } from './src/ui/MittScreen';
 import { SparringScreen } from './src/ui/SparringScreen';
 import { ReplayListScreen } from './src/ui/ReplayListScreen';
 import { ReplayScreen } from './src/ui/ReplayScreen';
+import { ErrorBoundary } from './src/ui/ErrorBoundary';
 
 type Route =
   | { name: 'home' }
@@ -32,7 +33,7 @@ export default function App() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
 
-  // 앱 시작: 사운드 프리로드 + 설정 로드
+  // 앱 시작: 오디오 모드 설정·에셋 preload(플레이어는 지연 생성) + 설정 로드
   useEffect(() => {
     let alive = true;
     void soundEngine.init().catch((err) => console.warn('[App] sound init failed', err));
@@ -61,50 +62,53 @@ export default function App() {
   }, []);
 
   const goHome = useCallback(() => setRoute({ name: 'home' }), []);
+  const routeResetKey = route.name === 'replay' ? `replay:${route.id}` : route.name;
 
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
         <StatusBar style="light" />
-        {route.name === 'home' ? (
-          <HomeScreen
-            settings={settings}
-            onChangeSettings={updateSettings}
-            onStartMitt={() => setRoute({ name: 'mitt' })}
-            onStartSparring={() => setRoute({ name: 'sparring' })}
-            onOpenReplays={() => setRoute({ name: 'replays' })}
-            onOpenSettings={() => setRoute({ name: 'settings' })}
-            onOpenReplay={(id) => setRoute({ name: 'replay', id })}
-          />
-        ) : null}
+        <ErrorBoundary resetKey={routeResetKey} onGoHome={goHome}>
+          {route.name === 'home' ? (
+            <HomeScreen
+              settings={settings}
+              onChangeSettings={updateSettings}
+              onStartMitt={() => setRoute({ name: 'mitt' })}
+              onStartSparring={() => setRoute({ name: 'sparring' })}
+              onOpenReplays={() => setRoute({ name: 'replays' })}
+              onOpenSettings={() => setRoute({ name: 'settings' })}
+              onOpenReplay={(id) => setRoute({ name: 'replay', id })}
+            />
+          ) : null}
 
-        {route.name === 'settings' ? (
-          <SettingsScreen settings={settings} onChangeSettings={updateSettings} onBack={goHome} />
-        ) : null}
+          {route.name === 'settings' ? (
+            <SettingsScreen settings={settings} onChangeSettings={updateSettings} onBack={goHome} />
+          ) : null}
 
-        {route.name === 'mitt' ? <MittScreen settings={settings} onChangeSettings={updateSettings} onBack={goHome} /> : null}
+          {route.name === 'mitt' ? <MittScreen settings={settings} onChangeSettings={updateSettings} onBack={goHome} /> : null}
 
-        {route.name === 'sparring' ? (
-          <SparringScreen
-            settings={settings}
-            onChangeSettings={updateSettings}
-            onBack={goHome}
-            onOpenReplay={(id) => setRoute({ name: 'replay', id })}
-          />
-        ) : null}
+          {route.name === 'sparring' ? (
+            <SparringScreen
+              settings={settings}
+              onChangeSettings={updateSettings}
+              onBack={goHome}
+              onOpenReplay={(id) => setRoute({ name: 'replay', id })}
+            />
+          ) : null}
 
-        {route.name === 'replays' ? (
-          <ReplayListScreen onBack={goHome} onOpenReplay={(id) => setRoute({ name: 'replay', id })} />
-        ) : null}
+          {route.name === 'replays' ? (
+            <ReplayListScreen onBack={goHome} onOpenReplay={(id) => setRoute({ name: 'replay', id })} />
+          ) : null}
 
-        {route.name === 'replay' ? (
-          <ReplayScreen
-            recordId={route.id}
-            vrMode={settings.vrMode}
-            onToggleVr={() => updateSettings({ vrMode: !settings.vrMode })}
-            onBack={() => setRoute({ name: 'replays' })}
-          />
-        ) : null}
+          {route.name === 'replay' ? (
+            <ReplayScreen
+              recordId={route.id}
+              vrMode={settings.vrMode}
+              onToggleVr={() => updateSettings({ vrMode: !settings.vrMode })}
+              onBack={() => setRoute({ name: 'replays' })}
+            />
+          ) : null}
+        </ErrorBoundary>
       </SafeAreaView>
     </SafeAreaProvider>
   );

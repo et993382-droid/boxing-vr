@@ -99,8 +99,9 @@
 | `bell_end.wav` | 2.20s | 라운드 종료 벨 `뎅-뎅-뎅` | 라운드/경기 종료·세션 종료 |
 
 ### 사운드 엔진 (`src/audio/SoundEngine.ts` + `soundPlan.ts`)
-- 앱 시작 시 `preload()` + 사운드별 **보이스 풀**(잽 4, 파워/클린/가드/헛스윙 3, 피격 2, 벨 1)을 `createAudioPlayer()`로 생성 → 같은 소리를 겹쳐 재생해도 끊기지 않음.
-- 재생 시 **피치(playbackRate)·볼륨을 미세 랜덤화** (`soundPlan.ts`의 `SOUND_PROFILES` 범위) → 반복 타격이 기계적으로 들리지 않음.
+- 앱 시작 시에는 오디오 모드 설정과 에셋 `preload()`만 하고(플레이어는 만들지 않음), **플레이어는 지연 생성**: 각 사운드가 처음 재생될 때 또는 화면 진입 시 `soundEngine.warmup([...])` 으로 그 화면에서 쓰는 사운드만 `createAudioPlayer()`로 생성합니다.
+- **보이스 풀은 1~2개로 제한**(잽·파워·클린·가드 2, 피격·헛스윙·벨 1) → ExoPlayer/MediaSession 과도 생성 방지. 같은 사운드는 `seekTo(0)` 으로 재사용하며 피치·볼륨을 미세 랜덤화(`soundPlan.ts`의 `SOUND_PROFILES` 범위)해 반복 타격이 기계적으로 들리지 않습니다.
+- `preload()` 가 반환하는 Promise 의 rejection 은 `.catch(...)` 로 삼켜 unhandled rejection 을 만들지 않습니다.
 - **expo-haptics 진동 연동**: 잽=Light, 파워/클린=Medium, 피격=Heavy, 등급 S/A=Success.
 - `soundForMittPunch`, `soundForPlayerPunchResult`, `soundForAiPunchResult` 등 큐잉 규칙은 순수 함수로 분리해 테스트합니다.
 
@@ -112,7 +113,7 @@
 
 ```
 boxing-vr/
-├── App.tsx                      # 라우팅(홈/미트/스파링/복기/설정), 설정·사운드 초기화
+├── App.tsx                      # 라우팅(홈/미트/스파링/복기/설정), 설정·사운드 초기화, ErrorBoundary 래핑
 ├── index.ts                     # registerRootComponent
 ├── app.json                     # 앱 설정(이름·패키지·권한·플러그인)
 ├── eas.json                     # EAS Build 프로파일
@@ -128,7 +129,8 @@ boxing-vr/
 │   ├── theme.ts                 # 색·간격 토큰
 │   ├── audio/
 │   │   ├── soundPlan.ts         # 큐잉 규칙·프로파일·보이스 할당 (순수)
-│   │   └── SoundEngine.ts       # expo-audio + expo-haptics 재생 엔진
+│   │   ├── soundAssets.ts       # WAV 에셋 require 매핑 (Metro 수집용)
+│   │   └── SoundEngine.ts       # expo-audio + expo-haptics 재생 엔진 (지연 생성)
 │   ├── motion/
 │   │   ├── PunchClassifier.ts   # 가속도 피크 + 자이로 펀치 분류기
 │   │   ├── HeadDodgeDetector.ts # 자이로 머리 회피 감지기
@@ -159,11 +161,12 @@ boxing-vr/
 │       ├── ReplayListScreen.tsx # 복기 보관함
 │       ├── ReplayScreen.tsx     # 바둑식 복기 (타임라인·3D·탑뷰·코칭)
 │       ├── SettingsScreen.tsx   # 설정·카메라 점검(expo-camera)
-│       ├── RingGLView.tsx       # GLView + RingRenderer 래퍼
+│       ├── RingGLView.tsx       # GLView + RingRenderer 래퍼 (RAF/endFrameEXP 예외 안전 처리)
+│       ├── ErrorBoundary.tsx    # 화면 렌더 오류 경계 (다시 시도 · 홈으로)
 │       ├── CameraTrackerView.tsx# WebView 카메라 추적 오버레이
 │       ├── components.tsx       # 버튼·카드·게이지·탑뷰·타임라인 슬라이더·StereoHUD
 │       └── format.ts            # 포맷·라벨 헬퍼
-├── tests/                       # Vitest 단위 테스트 100개 (7파일)
+├── tests/                       # Vitest 단위 테스트 107개 (8파일)
 └── dist/                        # expo export 결과 (git 제외)
 ```
 
@@ -203,7 +206,7 @@ python3 scripts/validate_sounds.py
 # 타입 체크
 npm run type-check          # npx tsc --noEmit
 
-# 단위 테스트 (100개)
+# 단위 테스트 (107개)
 npm test                    # npx vitest run
 
 # 안드로이드 번들 만들기 (Hermes .hbc + 에셋)
@@ -216,16 +219,17 @@ npm start                   # Expo Go / 개발 빌드로 실행
 ### 검증 결과 (이 저장소에서 실제 실행)
 - `python3 scripts/validate_sounds.py` — 9/9 통과: RIFF/WAVE PCM, 48kHz 16bit 스테레오, 길이 ±20ms, peak ≥ 0.5, 페이드·DC 오프셋 확인
 - `npx tsc --noEmit` — 오류 0
-- `npx vitest run` — **7개 파일 / 100개 테스트 전부 통과**
+- `npx vitest run` — **8개 파일 / 107개 테스트 전부 통과**
   - `sounds.test.ts`(11): WAV 헤더·길이·음량·에너지 특성
-  - `soundPlan.test.ts`(7): 큐잉 규칙·피치/볼륨 랜덤 범위·보이스 라운드 로빈
+  - `soundPlan.test.ts`(7): 큐잉 규칙·피치/볼륨 랜덤 범위·보이스 라운드 로빈(풀 1~2개 제한)
+  - `soundEngine.test.ts`(7): 지연 생성(lazy init)·보이스 풀 재사용(`seekTo(0)`)·warmup·muted·preload 거부 처리
   - `motion.test.ts`(21): 잽/스트레이트/훅/어퍼컷/연속 펀치 분류, 좌/우 슬립·더킹·리닝백·재무장·드리프트, 스와이프, 카메라 메시지 파싱, 링 좌표
   - `mitt.test.ts`(15): 콤보 생성 재현성·난이도·손 배정, 채점(만점/느림/오펀치/타임아웃/grace 경계), 세션 합산
   - `ai-sparring.test.ts`(16): AI 3스타일 특성·카운터 트리거·스턴, 스파링 풀 매치·기보 구조·헛스윙·회피·클린 히트·가드 로우 피격·체력 거부
   - `replay.test.ts`(22): 수별 코칭 분석(회수 지연/가드 로우/카운터/헛스윙/페인트/회피 등), 매치 요약·약점, 타임라인 커서·자동 재생·배속, 자세 복원
   - `store.test.ts`(8): 기보 저장·목록·조회·삭제·최대 개수 트림·손상 JSON, 설정 파싱
 - `npx expo export --platform android --output-dir dist` — **성공**
-  - Android Hermes 번들 `dist/_expo/static/js/android/index-*.hbc` (≈3MB, 706 modules)
+  - Android Hermes 번들 `dist/_expo/static/js/android/index-*.hbc` (≈3MB, 708 modules)
   - 에셋 9개(WAV 9종) `dist/assets/`에 포함 확인 (`dist/metadata.json` ext="wav" ×9)
 
 ---
@@ -240,6 +244,7 @@ eas init                     # 프로젝트에 EAS ID 연결 (app.json extra.eas
 eas build -p android --profile preview     # 내부 배포용 APK
 # 스토어 제출용 AAB: eas build -p android --profile production
 ```
+- **R8(릴리스 코드 축소) 주의**: `preview` APK는 R8이 켜진 릴리스 빌드입니다. `expo-gl@58.0.4`에는 소비자 ProGuard 규칙이 없어 R8이 `GLView` 생성자와 `GLContext.flush()`를 지워 `GLView` 마운트 순간 네이티브 크래시가 납니다(expo/expo #51948, 수정 PR #51951). 이를 막기 위해 `expo-build-properties`의 `android.extraProguardRules`로 두 멤버를 keep 하도록 `app.json`에 넣어 두었습니다(prebuild 시 `android/app/proguard-rules.pro`에 자동 append). **JS 번들만 바꿔서는 반영되지 않으므로 APK를 새로 빌드해야 합니다.**
 
 ### 방법 B — 로컬 Gradle 빌드 (Android Studio / JDK 17 필요)
 ```bash
@@ -258,5 +263,6 @@ cd android
 - **오프라인 우선**: 카메라 프레임 차분·센서 분류·게임·복기 모두 외부 서버/CDN 없이 동작. MediaPipe Hands 엔진은 CDN 로드가 가능할 때만 선택적으로 동작하며 실패 시 프레임 차분으로 폴백.
 - **실기기 동작 확인 필요 항목**: WebView `getUserMedia` 권한 흐름은 Android WebView 버전에 따라 시스템 권한 프롬프트가 뜨므로, 설정 → 카메라 점검에서 먼저 `expo-camera` 권한을 허용해 두는 것을 권장합니다. Cardboard VR은 가로 회전을 권장합니다.
 - 센서 분류 임계값(`DEFAULT_PUNCH_CONFIG`, `DEFAULT_DODGE_CONFIG`)은 일반적인 스마트폰 기준 추정값이며, 실기기에서 손에 쥐는 그립·손목 스냅에 따라 조정이 필요할 수 있습니다.
-- Three.js는 WebGL2를 요구하며 `expo-gl` 58의 WebGL2 컨텍스트를 사용합니다. WebGL 초기화 실패 시 링 뷰는 오류 문구를 표시하고 HUD·게임 로직은 계속 동작합니다.
+- Three.js는 WebGL2를 요구하며 `expo-gl` 58의 WebGL2 컨텍스트를 사용합니다. WebGL 초기화 실패 시 링 뷰는 오류 문구를 표시하고 HUD·게임 로직은 계속 동작합니다. 프레임 루프(`renderer.render` / `gl.endFrameEXP()` / `requestAnimationFrame`)의 예외도 `try/catch`로 잡아 루프를 안전하게 멈추고 폴백 UI로 전환합니다.
+- 화면 렌더 영역은 `ErrorBoundary`로 감싸, 처리되지 않은 렌더 오류가 나도 앱이 종료되지 않고 오류 문구와 `다시 시도` · `홈으로` 버튼을 보여 줍니다.
 - 모든 데이터는 기기에만 저장됩니다(서버·계정·분석 도구 없음).

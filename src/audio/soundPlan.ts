@@ -59,15 +59,20 @@ export const SOUND_DURATIONS: Record<SoundId, number> = {
   bell_end: 2.2,
 };
 
-/** 동시 재생 채널(보이스) 수 */
+/**
+ * 동시 재생 채널(보이스) 수.
+ *
+ * expo-audio 플레이어 하나가 ExoPlayer + MediaSession 을 만들기 때문에 과도하게 늘리지 않는다.
+ * 겹침이 잦은 짧은 타격음(잽·파워·클린·가드)만 2개, 나머지는 1개를 재사용(seekTo(0))한다.
+ */
 export const SOUND_POOL_SIZES: Record<SoundId, number> = {
-  mitt_jab: 4,
-  mitt_power: 3,
-  hit_clean: 3,
-  hit_guard: 3,
-  hurt_light: 2,
-  hurt_heavy: 2,
-  whoosh: 3,
+  mitt_jab: 2,
+  mitt_power: 2,
+  hit_clean: 2,
+  hit_guard: 2,
+  hurt_light: 1,
+  hurt_heavy: 1,
+  whoosh: 1,
   bell_start: 1,
   bell_end: 1,
 };

@@ -259,6 +259,11 @@ export function MittScreen({ settings, onBack }: MittScreenProps) {
     [handlePunch],
   );
 
+  // 화면 진입 시 이 화면에서 쓰는 사운드만 미리 생성 (앱 시작 시 일괄 생성 방지)
+  useEffect(() => {
+    soundEngine.warmup(['bell_start', 'bell_end', 'mitt_jab', 'mitt_power', 'hit_clean', 'hit_guard', 'whoosh']);
+  }, []);
+
   // 메인 루프: 타임아웃 처리 + 애니메이션 감쇠 + 렌더 상태 동기화
   useEffect(() => {
     mountedRef.current = true;
