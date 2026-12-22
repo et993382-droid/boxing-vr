@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "복싱 VR",
+    "name": "OK복싱 트레이너",
     "slug": "boxing-vr",
-    "version": "1.0.0",
-    "orientation": "default",
+    "version": "2.0.0",
+    "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "scheme": "boxingvr",
     "icon": "./assets/icon.png",
@@ -11,14 +11,13 @@
     "splash": {
       "image": "./assets/splash.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0B1220"
+      "backgroundColor": "#0E0F12"
     },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.eunseon.boxingvr",
       "infoPlist": {
-        "NSCameraUsageDescription": "복싱 VR이 손 동작 추적을 위해 카메라를 사용합니다.",
-        "NSMotionUsageDescription": "복싱 VR이 머리 회피와 펀치 인식을 위해 동작 센서를 사용합니다.",
+        "NSMotionUsageDescription": "OK복싱 트레이너가 펀치 수를 세기 위해 동작 센서를 사용합니다.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -26,9 +25,9 @@
       "package": "com.eunseon.boxingvr",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0B1220"
+        "backgroundColor": "#0E0F12"
       },
-      "permissions": ["android.permission.CAMERA", "android.permission.VIBRATE"]
+      "permissions": ["android.permission.VIBRATE"]
     },
     "web": {
       "bundler": "metro",
@@ -37,36 +36,20 @@
     },
     "plugins": [
       [
-        "expo-camera",
-        {
-          "cameraPermission": "복싱 VR이 손 동작 추적을 위해 카메라를 사용합니다.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
-        }
-      ],
-      [
         "expo-splash-screen",
         {
           "image": "./assets/splash.png",
           "resizeMode": "contain",
-          "backgroundColor": "#0B1220",
+          "backgroundColor": "#0E0F12",
           "imageWidth": 220
-        }
-      ],
-      [
-        "expo-build-properties",
-        {
-          "android": {
-            "extraProguardRules": "-keepclassmembers class expo.modules.gl.GLView {\n  public <init>(android.content.Context, expo.modules.kotlin.AppContext);\n}\n-keepclassmembers class expo.modules.gl.GLContext {\n  public void flush();\n}"
-          }
         }
       ]
     ],
     "extra": {
-      "app": "boxing-vr",
-      "description": "온디바이스 안드로이드 네이티브 복싱 VR 게임 — 미트 트레이닝, AI 스파링, 바둑식 복기",
+      "app": "okboxing-trainer",
+      "description": "다크 스튜디오 감성의 복싱 라운드 타이머 & 콤보 코치 앱 (OK복싱 데일리 트레이너)",
       "offlineOnly": true,
-      "schemaVersion": 1
+      "schemaVersion": 2
     }
   }
 }

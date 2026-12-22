@@ -1,425 +1,236 @@
 #!/usr/bin/env python3
-"""복싱 VR 타격음 WAV 합성 스크립트.
+"""OK복싱 트레이너 오프라인 사운드 4종 생성 스크립트 (표준 라이브러리만 사용).
 
-외부 라이브러리 없이 numpy + 표준 라이브러리(wave)만으로 48kHz/16bit 스테레오 WAV를
-`assets/sounds/`에 생성한다. 모든 사운드는 고정 시드로 재현 가능하며,
-스크립트를 다시 실행하면 같은 파일이 다시 만들어진다.
+생성 파일 (48kHz · 16bit · mono WAV):
+  - assets/sounds/bell_start.wav   : 라운드 시작 — 클래식 복싱 벨 1타 + 긴 울림
+  - assets/sounds/bell_end.wav     : 운동 종료 — 복싱 벨 3연타 (딩! 딩! 딩!)
+  - assets/sounds/clapper_10s.wav  : 라운드 종료 10초 전 — 딱딱이 3타
+  - assets/sounds/combo_tick.wav   : 콤보 전환 — 가볍고 찰진 팝/우드 틱
 
 사용법:
-    python3 scripts/generate_sounds.py [--out assets/sounds]
+    python3 scripts/generate_sounds.py
+
+모든 사운드는 외부 에셋 없이 수식(비조화 배음 + 감쇠 포락선 + 노이즈 트랜지언트)으로 합성한다.
 """
+
 from __future__ import annotations
 
 import argparse
+import math
 import os
+import random
+import struct
 import wave
-from typing import Callable
 
-import numpy as np
+SAMPLE_RATE = 48000
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_OUT = os.path.join(ROOT, "assets", "sounds")
 
-SR = 48000
+TWO_PI = 2.0 * math.pi
 
-# 생성할 사운드: (파일명, 길이(초), 시드)
-SOUND_SPECS: list[tuple[str, float, int]] = [
-    ("mitt_jab.wav", 0.28, 1101),
-    ("mitt_power.wav", 0.50, 1102),
-    ("hit_clean.wav", 0.42, 1103),
-    ("hit_guard.wav", 0.36, 1104),
-    ("hurt_light.wav", 0.70, 1105),
-    ("hurt_heavy.wav", 1.25, 1106),
-    ("whoosh.wav", 0.32, 1107),
-    ("bell_start.wav", 1.80, 1108),
-    ("bell_end.wav", 2.20, 1109),
+
+def _normalize(samples: list[float], peak: float = 0.9) -> list[float]:
+    m = max((abs(s) for s in samples), default=0.0)
+    if m <= 0.0:
+        return samples
+    gain = peak / m
+    return [s * gain for s in samples]
+
+
+def _fade_edges(samples: list[float], fade_in_sec: float = 0.001, fade_out_sec: float = 0.04) -> None:
+    n = len(samples)
+    fi = min(n, int(fade_in_sec * SAMPLE_RATE))
+    fo = min(n, int(fade_out_sec * SAMPLE_RATE))
+    for i in range(fi):
+        samples[i] *= i / max(1, fi)
+    for i in range(fo):
+        samples[n - 1 - i] *= i / max(1, fo)
+
+
+def _write_wav(path: str, samples: list[float]) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    frames = bytearray()
+    for s in samples:
+        v = int(round(max(-1.0, min(1.0, s)) * 32767.0))
+        frames += struct.pack("<h", v)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SAMPLE_RATE)
+        w.writeframes(bytes(frames))
+
+
+# ---------------------------------------------------------------------------
+# 1) 복싱 벨 (1타) — 비조화 배음 + 스트라이크 트랜지언트
+# ---------------------------------------------------------------------------
+BELL_PARTIALS = [
+    # (배음비, 진폭, 감쇠 배수, 초기 위상)
+    (1.000, 1.000, 1.00, 0.00),
+    (2.010, 0.520, 1.55, 0.40),
+    (2.720, 0.420, 2.10, 1.10),
+    (3.760, 0.260, 3.00, 0.70),
+    (4.100, 0.220, 3.80, 1.90),
+    (5.420, 0.140, 5.20, 0.20),
+    (6.850, 0.080, 6.50, 2.40),
 ]
 
 
-# ---------------------------------------------------------------------------
-# 기본 DSP 헬퍼
-# ---------------------------------------------------------------------------
-def _t(n: int) -> np.ndarray:
-    return np.arange(n, dtype=np.float64) / SR
+def _bell_strike(
+    duration: float,
+    *,
+    base_freq: float = 880.0,
+    detune: float = 1.0,
+    decay: float = 2.4,
+    seed: int = 1,
+) -> list[float]:
+    n = int(duration * SAMPLE_RATE)
+    out = [0.0] * n
+    for ratio, amp, dmult, phase in BELL_PARTIALS:
+        f = base_freq * detune * ratio
+        w = TWO_PI * f / SAMPLE_RATE
+        for i in range(n):
+            t = i / SAMPLE_RATE
+            env = math.exp(-t * decay * dmult)
+            if t < 0.0025:
+                env *= t / 0.0025
+            out[i] += amp * env * math.sin(w * i + phase)
 
-
-def _white(n: int, rng: np.random.Generator) -> np.ndarray:
-    return rng.standard_normal(n)
-
-
-def _fft_filter(x: np.ndarray, gain_fn: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
-    """FFT 영역에서 임의의 주파수 응답(gain_fn)을 곱해 필터링한다."""
-    freqs = np.fft.rfftfreq(x.shape[-1], d=1.0 / SR)
-    spec = np.fft.rfft(x)
-    return np.fft.irfft(spec * gain_fn(freqs), n=x.shape[-1])
-
-
-def _bandpass(x: np.ndarray, low: float, high: float, order: int = 2) -> np.ndarray:
-    def gain(f: np.ndarray) -> np.ndarray:
-        f = np.maximum(f, 1e-6)
-        hp = 1.0 / np.sqrt(1.0 + (low / f) ** (2 * order))
-        lp = 1.0 / np.sqrt(1.0 + (f / high) ** (2 * order))
-        return hp * lp
-
-    return _fft_filter(x, gain)
-
-
-def _lowpass(x: np.ndarray, cutoff: float, order: int = 2) -> np.ndarray:
-    def gain(f: np.ndarray) -> np.ndarray:
-        return 1.0 / np.sqrt(1.0 + (f / cutoff) ** (2 * order))
-
-    return _fft_filter(x, gain)
-
-
-def _highpass(x: np.ndarray, cutoff: float, order: int = 2) -> np.ndarray:
-    def gain(f: np.ndarray) -> np.ndarray:
-        f = np.maximum(f, 1e-6)
-        return 1.0 / np.sqrt(1.0 + (cutoff / f) ** (2 * order))
-
-    return _fft_filter(x, gain)
-
-
-def _exp_env(n: int, tau: float, attack: float = 0.0008) -> np.ndarray:
-    """빠른 어택 + 지수 감쇠 엔벨로프."""
-    t = _t(n)
-    env = np.exp(-t / tau)
-    if attack > 0:
-        env *= 1.0 - np.exp(-t / attack)
-    return env
-
-
-def _decay_tone(freq: float, n: int, tau: float, phase: float = 0.0) -> np.ndarray:
-    t = _t(n)
-    return np.sin(2.0 * np.pi * freq * t + phase) * np.exp(-t / tau)
-
-
-def _pitch_drop(freq_start: float, freq_end: float, n: int, tau: float) -> np.ndarray:
-    """피치가 위상연속으로 떨어지는 저음 썸프."""
-    t = _t(n)
-    freq = freq_end + (freq_start - freq_end) * np.exp(-t / (tau * 0.6))
-    phase = 2.0 * np.pi * np.cumsum(freq) / SR
-    return np.sin(phase) * np.exp(-t / tau)
-
-
-def _fade(x: np.ndarray, fade_in_ms: float = 1.0, fade_out_ms: float = 8.0) -> np.ndarray:
-    n = x.shape[-1]
-    fi = min(n, int(SR * fade_in_ms / 1000.0))
-    fo = min(n, int(SR * fade_out_ms / 1000.0))
-    y = x.copy()
-    if fi > 0:
-        y[..., :fi] *= np.linspace(0.0, 1.0, fi)
-    if fo > 0:
-        y[..., -fo:] *= np.linspace(1.0, 0.0, fo)
-    return y
-
-
-def _place(buf: np.ndarray, sound: np.ndarray, start_s: float = 0.0, gain: float = 1.0) -> None:
-    """버퍼(buf)의 start_s 위치에 sound를 더한다. 길이를 넘으면 잘라낸다."""
-    start = int(round(start_s * SR))
-    if start >= buf.shape[-1]:
-        return
-    end = min(buf.shape[-1], start + sound.shape[-1])
-    buf[..., start:end] += gain * sound[..., : end - start]
-
-
-def _normalize(x: np.ndarray, peak: float = 0.89) -> np.ndarray:
-    m = float(np.max(np.abs(x)))
-    if m < 1e-9:
-        return x
-    return x * (peak / m)
-
-
-def _soft_clip(x: np.ndarray, drive: float = 1.4) -> np.ndarray:
-    """미세한 포화로 타격감(배음)을 살린다."""
-    return np.tanh(x * drive) / np.tanh(drive)
-
-
-def _stereo(mono: np.ndarray, width: float = 0.0, rng: np.random.Generator | None = None) -> np.ndarray:
-    """모노를 스테레오로. width>0이면 아주 짧은 딜레이로 살짝 좌우를 벌린다."""
-    if width <= 0.0:
-        return np.stack([mono, mono], axis=0)
-    delay = max(1, int(SR * width))
-    right = np.concatenate([np.zeros(delay), mono[:-delay]])
-    right = 0.82 * mono + 0.18 * right
-    return np.stack([mono, right], axis=0)
-
-
-# ---------------------------------------------------------------------------
-# 개별 사운드
-# ---------------------------------------------------------------------------
-def synth_mitt_jab(rng: np.random.Generator, dur: float) -> np.ndarray:
-    """날카롭고 찰진 가죽 스냅: 가죽 미트를 짧게 때리는 '짝!' 소리."""
-    n = int(SR * dur)
-    out = np.zeros(n)
-
-    # 1) 가죽 스냅 — 2.2~6.5kHz 대역 노이즈가 9ms 안에 꺼지는 날카로운 공기 터짐
-    snap = _bandpass(_white(n, rng), 2200, 6500, order=2)
-    snap *= _exp_env(n, tau=0.011, attack=0.0004)
-    out += 0.95 * _normalize(snap, 0.85)
-
-    # 2) 스킨 슬랩 — 800~2000Hz 중역 톤감 (약간의 '찰진' 바디)
-    slap = _bandpass(_white(n, rng), 750, 2100, order=2)
-    slap *= _exp_env(n, tau=0.022, attack=0.0006)
-    out += 0.50 * _normalize(slap, 0.7)
-
-    # 3) 미트 코어 — 150~220Hz 짧은 쿵 (가죽 안쪽 공기)
-    core = _pitch_drop(230, 150, n, tau=0.035)
-    out += 0.42 * core
-
-    # 4) 손등 가죽 스침 — 아주 짧은 고역 틱
-    tick = _highpass(_white(n, rng), 7000, order=3) * _exp_env(n, tau=0.0025, attack=0.0002)
-    out += 0.35 * _normalize(tick, 0.6)
-
-    out = _soft_clip(_fade(out, 0.3, 12), 1.25)
-    return _stereo(_normalize(out, 0.9), width=0.0004, rng=rng)
-
-
-def synth_mitt_power(rng: np.random.Generator, dur: float) -> np.ndarray:
-    """두꺼운 미트 펀치감: '퍽!' — 묵직한 저음 + 미트 가죽의 두툼한 노이즈 바디."""
-    n = int(SR * dur)
-    out = np.zeros(n)
-
-    # 1) 저역 썸프 95→52Hz
-    thump = _pitch_drop(110, 52, n, tau=0.075)
-    out += 1.00 * thump
-
-    # 2) 미트 바디 — 500~2400Hz 노이즈, 40ms 감쇠
-    body = _bandpass(_white(n, rng), 450, 2400, order=2)
-    body *= _exp_env(n, tau=0.040, attack=0.0007)
-    out += 0.72 * _normalize(body, 0.85)
-
-    # 3) 스냅 레이어 — 3~6kHz 8ms
-    snap = _bandpass(_white(n, rng), 2800, 6200, order=2)
-    snap *= _exp_env(n, tau=0.010, attack=0.0004)
-    out += 0.42 * _normalize(snap, 0.7)
-
-    # 4) 중저역 '펀치' — 240Hz 사인 25ms
-    punch = _decay_tone(240, n, tau=0.028)
-    out += 0.38 * punch
-
-    out = _soft_clip(_fade(out, 0.4, 20), 1.5)
-    return _stereo(_normalize(out, 0.92), width=0.0005, rng=rng)
-
-
-def synth_hit_clean(rng: np.random.Generator, dur: float) -> np.ndarray:
-    """클린 히트: 묵직한 임팩트 '퍽!' — 맨손/미트 없이 정통으로 맞았을 때."""
-    n = int(SR * dur)
-    out = np.zeros(n)
-
-    thump = _pitch_drop(130, 48, n, tau=0.085)
-    out += 1.0 * thump
-
-    crack = _bandpass(_white(n, rng), 1400, 5200, order=2) * _exp_env(n, tau=0.016, attack=0.0003)
-    out += 0.58 * _normalize(crack, 0.8)
-
-    body = _bandpass(_white(n, rng), 280, 1100, order=2) * _exp_env(n, tau=0.050, attack=0.0008)
-    out += 0.55 * _normalize(body, 0.8)
-
-    sub = _decay_tone(62, n, tau=0.11)
-    out += 0.45 * sub
-
-    out = _soft_clip(_fade(out, 0.4, 22), 1.5)
-    return _stereo(_normalize(out, 0.93), width=0.0005, rng=rng)
-
-
-def synth_hit_guard(rng: np.random.Generator, dur: float) -> np.ndarray:
-    """가드에 막히는 둔탁한 소리 '둑!' — 고역이 죽고 두툼하게 먹먹한 소리."""
-    n = int(SR * dur)
-    out = np.zeros(n)
-
-    thud = _pitch_drop(105, 60, n, tau=0.060)
-    out += 0.95 * thud
-
-    # 글러브/팔뚝에 흡수된 둔탁한 노이즈 (저통과)
-    muffled = _lowpass(_white(n, rng), 520, order=2) * _exp_env(n, tau=0.045, attack=0.0012)
-    out += 0.75 * _normalize(muffled, 0.8)
-
-    # 아주 약한 가죽 스침
-    leather = _bandpass(_white(n, rng), 900, 2200, order=2) * _exp_env(n, tau=0.010, attack=0.0005)
-    out += 0.16 * _normalize(leather, 0.5)
-
-    out = _soft_clip(_fade(out, 0.5, 22), 1.2)
-    return _stereo(_normalize(out, 0.84), width=0.0004, rng=rng)
-
-
-def _ringing(n: int, freqs: list[tuple[float, float, float]], rng: np.random.Generator) -> np.ndarray:
-    """잠깐 귀가 먹먹해지는 이명(링잉). freqs: (주파수, 진폭, 감쇠 tau)."""
-    out = np.zeros(n)
-    t = _t(n)
-    for f, amp, tau in freqs:
-        vib = 1.0 + 0.003 * np.sin(2.0 * np.pi * 5.0 * t)
-        out += amp * np.sin(2.0 * np.pi * f * t * vib + rng.uniform(0, 2 * np.pi)) * np.exp(-t / tau)
-    # 살짝 울리는 느낌을 위해 초기 딜레이 어택
-    out *= 1.0 - np.exp(-t / 0.03)
+    # 스트라이크 트랜지언트 (금속 타격감)
+    rng = random.Random(seed)
+    click_len = min(n, int(0.045 * SAMPLE_RATE))
+    for i in range(click_len):
+        t = i / SAMPLE_RATE
+        noise = (rng.random() * 2.0 - 1.0) * 0.42 * math.exp(-t * 130.0)
+        ping = 0.30 * math.sin(TWO_PI * 5300.0 * t) * math.exp(-t * 95.0)
+        out[i] += noise + ping
     return out
 
 
-def synth_hurt_light(rng: np.random.Generator, dur: float) -> np.ndarray:
-    """가볍게 맞았을 때: 묵직한 저음 충격 + 짧은 이명(먹먹함)."""
-    n = int(SR * dur)
-    out = np.zeros(n)
-
-    impact = _pitch_drop(120, 46, n, tau=0.09)
-    out += 0.85 * impact
-
-    beater = _bandpass(_white(n, rng), 200, 1400, order=2) * _exp_env(n, tau=0.055, attack=0.001)
-    out += 0.55 * _normalize(beater, 0.8)
-
-    ring = _ringing(n, [(3750.0, 0.12, 0.20), (3950.0, 0.07, 0.16)], rng)
-    out += 0.30 * ring
-
-    # 약간 먹먹한 로우패스감
-    out = _lowpass(out, 5200, order=1)
-    out = _soft_clip(_fade(out, 0.6, 30), 1.35)
-    return _stereo(_normalize(out, 0.9), width=0.0006, rng=rng)
+def _mix_into(dst: list[float], src: list[float], offset: int, gain: float = 1.0) -> None:
+    end = min(len(dst), offset + len(src))
+    for i in range(offset, end):
+        dst[i] += src[i - offset] * gain
 
 
-def synth_hurt_heavy(rng: np.random.Generator, dur: float) -> np.ndarray:
-    """세게 맞았을 때: 깊고 묵직한 저음 충격 + 길게 귀가 먹먹해지는 링잉."""
-    n = int(SR * dur)
-    out = np.zeros(n)
-
-    # 깊은 충격: 두 겹의 저역 썸프
-    out += 1.0 * _pitch_drop(135, 36, n, tau=0.16)
-    out += 0.55 * _pitch_drop(70, 30, n, tau=0.22)
-
-    # 타격 바디 노이즈 + 낮은 크런치
-    body = _bandpass(_white(n, rng), 120, 1100, order=2) * _exp_env(n, tau=0.08, attack=0.001)
-    out += 0.62 * _normalize(body, 0.85)
-
-    crunch = _bandpass(_white(n, rng), 1200, 4200, order=2) * _exp_env(n, tau=0.014, attack=0.0004)
-    out += 0.32 * _normalize(crunch, 0.7)
-
-    # 긴 이명 — 3.2kHz, 4.1kHz가 천천히 사라짐
-    ring = _ringing(
-        n,
-        [(3180.0, 0.20, 0.50), (4120.0, 0.11, 0.38), (2290.0, 0.06, 0.30)],
-        rng,
-    )
-    out += 0.40 * ring
-
-    # 귀가 먹먹한 느낌: 점점 더 저역만 남도록 시간에 따른 로우패스 혼합
-    muffled = _lowpass(out, 1400, order=2)
-    mix = np.clip(_t(n) / 0.25, 0.0, 1.0)
-    out = out * (1.0 - 0.55 * mix) + muffled * (0.55 * mix)
-
-    out = _soft_clip(_fade(out, 0.8, 60), 1.4)
-    return _stereo(_normalize(out, 0.93), width=0.0008, rng=rng)
+def make_bell_start() -> list[float]:
+    duration = 2.6
+    sig = _bell_strike(duration, base_freq=880.0, detune=1.0, decay=2.35, seed=11)
+    sig = _normalize(sig, 0.88)
+    _fade_edges(sig, fade_in_sec=0.0008, fade_out_sec=0.18)
+    return sig
 
 
-def synth_whoosh(rng: np.random.Generator, dur: float) -> np.ndarray:
-    """헛스윙: 공기를 가르는 '휘익' 소리 (대역이 위로 스윕했다가 내려옴)."""
-    n = int(SR * dur)
-    noise = _white(n, rng)
-    t = _t(n) / dur
-
-    # 3개의 대역을 시간에 따라 교차로 섞어 스윕 효과
-    low = _bandpass(noise, 250, 700, order=2)
-    mid = _bandpass(noise, 700, 1600, order=2)
-    high = _bandpass(noise, 1600, 3600, order=2)
-
-    w_mid = np.exp(-((t - 0.45) ** 2) / 0.035)
-    w_high = np.exp(-((t - 0.42) ** 2) / 0.012)
-    w_low = np.exp(-((t - 0.55) ** 2) / 0.07)
-
-    out = low * w_low + 1.1 * mid * w_mid + 0.75 * high * w_high
-    out *= np.sin(np.pi * np.clip(t * 1.06, 0.0, 1.0)) ** 1.4
-
-    out = _highpass(out, 180, order=1)
-    out = _soft_clip(_fade(out, 6.0, 25.0), 1.1)
-    return _stereo(_normalize(out, 0.62), width=0.0007, rng=rng)
-
-
-def _bell_strike(rng: np.random.Generator, dur: float = 1.45, base: float = 660.0) -> np.ndarray:
-    """복싱 링 벨 한 번: 비조화 배음들이 길게 울리는 금속성 '뎅'."""
-    n = int(SR * dur)
-    out = np.zeros(n)
-    # 비조화 배음 비율 (금속 벨 특유의 쨍함)
-    partials = [
-        (1.0, 1.00, 0.75),
-        (2.0, 0.72, 0.62),
-        (2.76, 0.48, 0.50),
-        (3.55, 0.30, 0.36),
-        (4.42, 0.22, 0.26),
-        (5.43, 0.14, 0.18),
+def make_bell_end() -> list[float]:
+    """딩! 딩! 딩! — 3연타 (약 0.55초 간격)."""
+    duration = 3.55
+    out = [0.0] * int(duration * SAMPLE_RATE)
+    strikes = [
+        (0.00, 880.0, 0.997, 2.55, 21),
+        (0.55, 884.0, 1.004, 2.55, 22),
+        (1.10, 878.0, 0.994, 2.35, 23),
     ]
-    t = _t(n)
-    for ratio, amp, tau in partials:
-        f = base * ratio
-        # 미세한 비트(맥놀이)로 금속의 쨍한 느낌을 살린다
-        beat = 1.0 + 0.25 * np.sin(2.0 * np.pi * (0.7 + ratio * 0.35) * t)
-        out += amp * np.sin(2.0 * np.pi * f * t) * np.exp(-t / tau) * beat
-
-    # 해머 타격 노이즈 (초기 2ms 짧게)
-    strike = _bandpass(_white(n, rng), 1800, 8000, order=2) * _exp_env(n, tau=0.0025, attack=0.0002)
-    out += 0.40 * _normalize(strike, 0.7)
-
-    out = _soft_clip(_fade(out, 0.3, 80.0), 1.3)
-    return _normalize(out, 0.88)
+    for start_sec, freq, detune, decay, seed in strikes:
+        s = _bell_strike(2.4, base_freq=freq, detune=detune, decay=decay, seed=seed)
+        _mix_into(out, s, int(start_sec * SAMPLE_RATE), gain=1.0)
+    out = _normalize(out, 0.9)
+    _fade_edges(out, fade_in_sec=0.0008, fade_out_sec=0.25)
+    return out
 
 
-def synth_bell_start(rng: np.random.Generator, dur: float) -> np.ndarray:
-    """라운드 시작 벨: 두 번 울리는 '뎅-뎅'."""
-    n = int(SR * dur)
-    out = np.zeros(n)
-    _place(out, _bell_strike(rng, 1.45, 660.0), 0.0, 1.0)
-    _place(out, _bell_strike(rng, 1.55, 664.0), 0.24, 0.95)
-    out = _fade(out, 0.2, 60.0)
-    return _stereo(_normalize(out, 0.90), width=0.0006, rng=rng)
+# ---------------------------------------------------------------------------
+# 2) 딱딱이 (딱! 딱! 딱!)
+# ---------------------------------------------------------------------------
+def _clack(duration: float = 0.16, seed: int = 3) -> list[float]:
+    n = int(duration * SAMPLE_RATE)
+    out = [0.0] * n
+    rng = random.Random(seed)
+    # 나무 타격 노이즈 (매우 짧음)
+    click_len = int(0.006 * SAMPLE_RATE)
+    for i in range(click_len):
+        t = i / SAMPLE_RATE
+        out[i] += (rng.random() * 2.0 - 1.0) * 0.95 * math.exp(-t * 520.0)
+    # 나무판 공명 배음
+    partials = [(1480.0, 0.80, 78.0), (2320.0, 0.52, 105.0), (3350.0, 0.30, 140.0)]
+    for f, amp, d in partials:
+        w = TWO_PI * f / SAMPLE_RATE
+        for i in range(n):
+            t = i / SAMPLE_RATE
+            env = math.exp(-t * d)
+            if t < 0.0012:
+                env *= t / 0.0012
+            out[i] += amp * env * math.sin(w * i)
+    return out
 
 
-def synth_bell_end(rng: np.random.Generator, dur: float) -> np.ndarray:
-    """라운드 종료 벨: 세 번 울리는 '뎅-뎅-뎅'."""
-    n = int(SR * dur)
-    out = np.zeros(n)
-    _place(out, _bell_strike(rng, 1.45, 655.0), 0.0, 1.0)
-    _place(out, _bell_strike(rng, 1.45, 660.0), 0.26, 0.95)
-    _place(out, _bell_strike(rng, 1.6, 663.0), 0.52, 1.0)
-    out = _fade(out, 0.2, 80.0)
-    return _stereo(_normalize(out, 0.92), width=0.0006, rng=rng)
+def make_clapper_10s() -> list[float]:
+    duration = 0.66
+    out = [0.0] * int(duration * SAMPLE_RATE)
+    for idx, start_sec in enumerate((0.0, 0.175, 0.35)):
+        _mix_into(out, _clack(0.16, seed=31 + idx), int(start_sec * SAMPLE_RATE), gain=1.0)
+    out = _normalize(out, 0.88)
+    _fade_edges(out, fade_in_sec=0.0008, fade_out_sec=0.03)
+    return out
 
 
-SYNTHS: dict[str, Callable[[np.random.Generator, float], np.ndarray]] = {
-    "mitt_jab.wav": synth_mitt_jab,
-    "mitt_power.wav": synth_mitt_power,
-    "hit_clean.wav": synth_hit_clean,
-    "hit_guard.wav": synth_hit_guard,
-    "hurt_light.wav": synth_hurt_light,
-    "hurt_heavy.wav": synth_hurt_heavy,
-    "whoosh.wav": synth_whoosh,
-    "bell_start.wav": synth_bell_start,
-    "bell_end.wav": synth_bell_end,
+# ---------------------------------------------------------------------------
+# 3) 콤보 틱 (가볍고 찰진 팝/우드 틱)
+# ---------------------------------------------------------------------------
+def make_combo_tick() -> list[float]:
+    duration = 0.19
+    n = int(duration * SAMPLE_RATE)
+    out = [0.0] * n
+    rng = random.Random(57)
+
+    # 짧은 노이즈 클릭
+    click_len = int(0.004 * SAMPLE_RATE)
+    for i in range(click_len):
+        t = i / SAMPLE_RATE
+        out[i] += (rng.random() * 2.0 - 1.0) * 0.55 * math.exp(-t * 700.0)
+
+    # 살짝 올라가는 팝 (주파수 스윕 980 → 640Hz)
+    phase = 0.0
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        sweep = t / 0.055
+        f = 980.0 - 340.0 * min(1.0, sweep)
+        phase += TWO_PI * f / SAMPLE_RATE
+        env = math.exp(-t * 58.0)
+        if t < 0.001:
+            env *= t / 0.001
+        out[i] += 0.85 * env * math.sin(phase)
+
+    # 우드 공명
+    w = TWO_PI * 1620.0 / SAMPLE_RATE
+    for i in range(n):
+        t = i / SAMPLE_RATE
+        out[i] += 0.32 * math.exp(-t * 85.0) * math.sin(w * i)
+
+    out = _normalize(out, 0.86)
+    _fade_edges(out, fade_in_sec=0.0006, fade_out_sec=0.025)
+    return out
+
+
+SOUND_BUILDERS = {
+    "bell_start.wav": make_bell_start,
+    "bell_end.wav": make_bell_end,
+    "clapper_10s.wav": make_clapper_10s,
+    "combo_tick.wav": make_combo_tick,
 }
 
 
-# ---------------------------------------------------------------------------
-# WAV 쓰기 / 검증
-# ---------------------------------------------------------------------------
-def write_wav(path: str, stereo_float: np.ndarray) -> None:
-    """[-1, 1] float 스테레오(2, n) 배열을 16bit PCM WAV로 저장한다."""
-    pcm = np.clip(stereo_float.T, -1.0, 1.0)
-    pcm = (pcm * 32767.0).astype("<i2")
-    with wave.open(path, "wb") as w:
-        w.setnchannels(2)
-        w.setsampwidth(2)
-        w.setframerate(SR)
-        w.writeframes(pcm.tobytes())
-
-
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "assets", "sounds"))
+    ap = argparse.ArgumentParser(description="OK복싱 트레이너 사운드 생성")
+    ap.add_argument("--out", default=DEFAULT_OUT, help="출력 디렉터리 (기본: assets/sounds)")
     args = ap.parse_args()
-    out_dir = os.path.abspath(args.out)
-    os.makedirs(out_dir, exist_ok=True)
 
-    for filename, dur, seed in SOUND_SPECS:
-        rng = np.random.default_rng(seed)
-        synth = SYNTHS[filename]
-        data = synth(rng, dur)
-        assert data.shape == (2, int(SR * dur)), (filename, data.shape)
-        path = os.path.join(out_dir, filename)
-        write_wav(path, data)
-        peak = float(np.max(np.abs(data)))
-        rms = float(np.sqrt(np.mean(data ** 2)))
-        print(f"[sound] {filename:16s} {dur:5.2f}s peak={peak:.2f} rms={rms:.3f} -> {path}")
+    for name, builder in SOUND_BUILDERS.items():
+        samples = builder()
+        path = os.path.join(args.out, name)
+        _write_wav(path, samples)
+        dur = len(samples) / SAMPLE_RATE
+        peak = max(abs(s) for s in samples)
+        rms = math.sqrt(sum(s * s for s in samples) / len(samples))
+        print(f"wrote {name}: {dur:.2f}s, {len(samples)} samples, peak {peak:.3f}, rms {rms:.3f}, {os.path.getsize(path):,} bytes")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,964 @@
+/**
+ * 타이머 화면 — 실전 복싱 트레이닝.
+ *
+ * - react-native-svg 원형 진행 링 + tabular 숫자 + 페이즈 배지(준비/라운드/휴식/완료)
+ * - 라운드 중 콤보 콜아웃 배너(코치 아바타 + 큰 콤보 + 힌트), combo_tick.wav · 햅틱 · 선택형 TTS
+ * - 사운드 / 음성 콜아웃 / 펀치 카운터(가속도계) 토글
+ * - 라운드/휴식/준비/세트 커스텀 설정 모달
+ * - expo-keep-awake 로 훈련 중 화면 꺼짐 방지
+ * - 라운드 완주/종료 시 기록 자동 저장 + 완료 요약 카드
+ */
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Alert,
+  Animated,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Svg, { Circle } from 'react-native-svg';
+import { useKeepAwake } from 'expo-keep-awake';
+import { Accelerometer } from 'expo-sensors';
+import { colors, radius, spacing } from '../theme';
+import { getCoach, pickCoachLine } from '../core/coaches';
+import { comboCalloutText, comboSpeechText } from '../core/combos';
+import { createComboPicker } from '../core/comboPicker';
+import { ComboCalloutController } from '../core/comboCallout';
+import { buildSession, shouldRecordSession } from '../core/metrics';
+import { PunchDetector } from '../core/punchDetector';
+import { QUICK_ROUTINES } from '../core/routines';
+import {
+  createTimerState,
+  finishTimer,
+  formatClock,
+  getRoundInfo,
+  isActiveTimer,
+  isRunningTimer,
+  normalizeConfig,
+  pauseTimer,
+  phaseLabel,
+  progressRatio,
+  resetTimer,
+  resumeTimer,
+  skipPhase,
+  startTimer,
+  tickTimer,
+  type TimerEvent,
+  type TimerState,
+} from '../core/timerMachine';
+import type { CoachId, Combo, Level, Session, TimerConfig } from '../core/types';
+import { soundEngine } from '../audio/soundEngine';
+import { speakKo, stopSpeaking } from '../audio/tts';
+import { AppButton, Card, Chip, CoachAvatar, MetricCard, ToggleButton } from './components';
+import { TimerConfigModal } from './TimerConfigModal';
+
+export interface TimerRequest {
+  nonce: number;
+  routineName: string;
+  level: Level;
+  config: TimerConfig;
+  autoStart: boolean;
+}
+
+export interface TimerScreenProps {
+  request: TimerRequest | null;
+  selectedCoachId: CoachId;
+  customCombos: Combo[];
+  soundEnabled: boolean;
+  voiceEnabled: boolean;
+  punchCounterEnabled: boolean;
+  onToggleSound: (value: boolean) => void;
+  onToggleVoice: (value: boolean) => void;
+  onTogglePunchCounter: (value: boolean) => void;
+  onSessionComplete: (session: Session) => void;
+  onRunningChange?: (running: boolean) => void;
+  onOpenCoach?: () => void;
+  onGoHome: () => void;
+}
+
+const DEFAULT_ROUTINE = QUICK_ROUTINES[0];
+
+/** 훈련 중에만 화면 꺼짐을 막는 헬퍼 컴포넌트 */
+function KeepAwakeActive() {
+  useKeepAwake('okboxing-timer');
+  return null;
+}
+
+export function TimerScreen(props: TimerScreenProps) {
+  const {
+    request,
+    selectedCoachId,
+    customCombos,
+    soundEnabled,
+    voiceEnabled,
+    punchCounterEnabled,
+    onSessionComplete,
+    onRunningChange,
+  } = props;
+  const { width } = useWindowDimensions();
+
+  // ---- 타이머 & 세션 메타 -------------------------------------------------
+  const [meta, setMeta] = useState<{ routineName: string; level: Level }>({
+    routineName: DEFAULT_ROUTINE.name,
+    level: DEFAULT_ROUTINE.level,
+  });
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
+
+  const [timer, setTimer] = useState<TimerState>(() => createTimerState(DEFAULT_ROUTINE.config));
+  const timerRef = useRef(timer);
+  const setTimerBoth = useCallback((next: TimerState) => {
+    timerRef.current = next;
+    setTimer(next);
+  }, []);
+
+  // 최신 props/설정을 콜백에서 안전하게 읽기 위한 ref
+  const latest = useRef({ selectedCoachId, customCombos, soundEnabled, voiceEnabled, props });
+  latest.current = { selectedCoachId, customCombos, soundEnabled, voiceEnabled, props };
+
+  const [summary, setSummary] = useState<Session | null>(null);
+
+  const [punchCount, setPunchCount] = useState(0);
+  const punchCountRef = useRef(0);
+
+  const [cueText, setCueText] = useState<string>(() => getCoach(selectedCoachId).tagline);
+  const [activeCombo, setActiveCombo] = useState<{ combo: Combo; key: number } | null>(null);
+  const comboKeyRef = useRef(0);
+  const comboAnim = useRef(new Animated.Value(0)).current;
+
+  const calloutRef = useRef<ComboCalloutController | null>(null);
+  const sessionStartedAtRef = useRef<Date | null>(null);
+  const finishedHandledRef = useRef(false);
+  const lastTickAtRef = useRef<number>(Date.now());
+  const lastRequestNonceRef = useRef<number | null>(null);
+  const [configModalVisible, setConfigModalVisible] = useState(false);
+
+  const running = isRunningTimer(timer);
+  const coach = getCoach(selectedCoachId);
+
+  // ---- 콤보 배너 ----------------------------------------------------------
+  const hideComboBanner = useCallback(() => {
+    comboAnim.stopAnimation();
+    comboAnim.setValue(0);
+    setActiveCombo(null);
+  }, [comboAnim]);
+
+  const showCombo = useCallback(
+    (combo: Combo) => {
+      comboKeyRef.current += 1;
+      const key = comboKeyRef.current;
+      setActiveCombo({ combo, key });
+      const s = latest.current;
+      soundEngine.play('combo_tick');
+      soundEngine.haptic('light');
+      if (s.voiceEnabled) speakKo(comboSpeechText(combo));
+
+      comboAnim.stopAnimation();
+      comboAnim.setValue(0);
+      Animated.sequence([
+        Animated.spring(comboAnim, { toValue: 1, friction: 5, tension: 140, useNativeDriver: true }),
+        Animated.delay(2800),
+        Animated.timing(comboAnim, { toValue: 0, duration: 280, useNativeDriver: true }),
+      ]).start(({ finished }) => {
+        if (finished) {
+          setActiveCombo((prev) => (prev && prev.key === key ? null : prev));
+        }
+      });
+    },
+    [comboAnim],
+  );
+
+  // ---- 타이머 이벤트 처리 --------------------------------------------------
+  const handleEvents = (events: TimerEvent[]) => {
+    if (events.length === 0) return;
+    const cfg = timerRef.current.config;
+    for (const ev of events) {
+      const s = latest.current;
+      const coachNow = getCoach(s.selectedCoachId);
+      switch (ev.type) {
+        case 'roundStart': {
+          soundEngine.play('bell_start');
+          soundEngine.haptic('medium');
+          hideComboBanner();
+          const picker = createComboPicker({
+            level: metaRef.current.level,
+            coachId: s.selectedCoachId,
+            customCombos: s.customCombos,
+          });
+          const controller = new ComboCalloutController(picker, cfg.roundSec, cfg.comboIntervalSec);
+          controller.startRound();
+          calloutRef.current = controller;
+          setCueText(pickCoachLine(coachNow.roundCallouts, ev.round - 1));
+          break;
+        }
+        case 'roundEnd': {
+          if (ev.completed) soundEngine.haptic('light');
+          break;
+        }
+        case 'restStart': {
+          setCueText(pickCoachLine(coachNow.restTips, ev.round - 1));
+          break;
+        }
+        case 'clapper': {
+          soundEngine.play('clapper_10s');
+          soundEngine.haptic('medium');
+          setCueText('10초 남았어요! 마무리!');
+          if (s.voiceEnabled) speakKo('10초 남았어요!');
+          break;
+        }
+        case 'finished': {
+          soundEngine.play('bell_end');
+          soundEngine.haptic('success');
+          setCueText('오늘 훈련 완료! 수고했어요.');
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  };
+  const handleEventsRef = useRef(handleEvents);
+  handleEventsRef.current = handleEvents;
+
+  // ---- 세션 저장 & 완료 요약 -----------------------------------------------
+  const completeWorkout = (finalState: TimerState, manual = false) => {
+    if (finishedHandledRef.current) return;
+    finishedHandledRef.current = true;
+    calloutRef.current = null;
+    hideComboBanner();
+    stopSpeaking();
+
+    const s = latest.current;
+    const recordable = shouldRecordSession(finalState.completedRounds, finalState.elapsedMs);
+    if (!recordable) {
+      if (manual) {
+        // 너무 짧은 시도는 기록하지 않고 조용히 초기화
+        setTimerBoth(resetTimer(finalState));
+        setCueText(getCoach(latest.current.selectedCoachId).tagline);
+        setPunchCount(0);
+        punchCountRef.current = 0;
+        sessionStartedAtRef.current = null;
+        finishedHandledRef.current = false;
+      }
+      return;
+    }
+
+    const endedAt = new Date();
+    const startedAt = sessionStartedAtRef.current ?? new Date(endedAt.getTime() - finalState.elapsedMs);
+    const session = buildSession({
+      startedAt,
+      endedAt,
+      routineName: metaRef.current.routineName,
+      level: metaRef.current.level,
+      coachId: s.selectedCoachId,
+      completedRounds: finalState.completedRounds,
+      totalPlannedRounds: finalState.totalRounds,
+      elapsedMs: finalState.elapsedMs,
+      punches: punchCountRef.current,
+    });
+    s.props.onSessionComplete(session);
+    setSummary(session);
+  };
+  const completeWorkoutRef = useRef(completeWorkout);
+  completeWorkoutRef.current = completeWorkout;
+
+  // ---- 세션 시작 -----------------------------------------------------------
+  const beginSession = (
+    nextMeta: { routineName: string; level: Level },
+    configInput: TimerConfig,
+    autoStart: boolean,
+  ) => {
+    hideComboBanner();
+    stopSpeaking();
+    calloutRef.current = null;
+    finishedHandledRef.current = false;
+    setSummary(null);
+    setPunchCount(0);
+    punchCountRef.current = 0;
+    sessionStartedAtRef.current = null;
+
+    metaRef.current = nextMeta;
+    setMeta(nextMeta);
+
+    const config = normalizeConfig(configInput);
+    const base = createTimerState(config);
+    if (autoStart) {
+      sessionStartedAtRef.current = new Date();
+      const tr = startTimer(base);
+      setTimerBoth(tr.state);
+      setCueText('곧 시작합니다 — 가드 올리고!');
+      handleEventsRef.current(tr.events);
+    } else {
+      setTimerBoth(base);
+      setCueText(getCoach(latest.current.selectedCoachId).tagline);
+    }
+  };
+
+  // 홈의 루틴 카드에서 들어온 요청 적용
+  useEffect(() => {
+    if (!request) return;
+    if (request.nonce === lastRequestNonceRef.current) return;
+    lastRequestNonceRef.current = request.nonce;
+
+    const applyRequest = () => {
+      beginSession(
+        { routineName: request.routineName, level: request.level },
+        request.config,
+        request.autoStart,
+      );
+    };
+
+    if (isActiveTimer(timerRef.current)) {
+      Alert.alert('새 루틴 시작', '진행 중인 훈련을 멈추고 새 루틴을 시작할까요?', [
+        { text: '취소', style: 'cancel' },
+        { text: '새로 시작', style: 'destructive', onPress: applyRequest },
+      ]);
+    } else {
+      applyRequest();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
+
+  // ---- 타이머 루프 ---------------------------------------------------------
+  useEffect(() => {
+    if (!running) return;
+    lastTickAtRef.current = Date.now();
+    const id = setInterval(() => {
+      const now = Date.now();
+      const delta = Math.min(Math.max(0, now - lastTickAtRef.current), 1000);
+      lastTickAtRef.current = now;
+
+      const current = timerRef.current;
+      if (!isRunningTimer(current)) return;
+      const tr = tickTimer(current, delta);
+      if (tr.state === current) return;
+
+      timerRef.current = tr.state;
+      setTimer(tr.state);
+      handleEventsRef.current(tr.events);
+
+      const st = tr.state;
+      if (st.status === 'round' && calloutRef.current) {
+        const due = calloutRef.current.poll(st.phaseElapsedMs);
+        if (due) showCombo(due);
+      }
+      if (st.status === 'finished' && current.status !== 'finished') {
+        completeWorkoutRef.current(st);
+      }
+    }, 100);
+    return () => clearInterval(id);
+  }, [running, showCombo]);
+
+  // ---- 펀치 카운터 (가속도계) ----------------------------------------------
+  useEffect(() => {
+    if (!punchCounterEnabled || !running || Platform.OS === 'web') return;
+    const detector = new PunchDetector();
+    let subscription: { remove: () => void } | null = null;
+    try {
+      Accelerometer.setUpdateInterval(50);
+      subscription = Accelerometer.addListener((sample) => {
+        const hit = detector.push(sample, Date.now());
+        if (hit && timerRef.current.status === 'round') {
+          punchCountRef.current += 1;
+          setPunchCount(punchCountRef.current);
+          soundEngine.haptic('light');
+        }
+      });
+    } catch (err) {
+      console.warn('[TimerScreen] accelerometer unavailable', err);
+    }
+    return () => {
+      try {
+        subscription?.remove();
+      } catch {
+        // ignore
+      }
+    };
+  }, [punchCounterEnabled, running]);
+
+  // ---- 사이드 이펙트 동기화 -------------------------------------------------
+  useEffect(() => {
+    soundEngine.setEnabled(soundEnabled);
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    if (!voiceEnabled) stopSpeaking();
+  }, [voiceEnabled]);
+
+  useEffect(() => {
+    if (timer.status === 'idle' && !summary) {
+      setCueText(getCoach(selectedCoachId).tagline);
+    }
+  }, [selectedCoachId, timer.status, summary]);
+
+  useEffect(() => {
+    onRunningChange?.(running);
+  }, [running, onRunningChange]);
+
+  useEffect(() => {
+    return () => {
+      stopSpeaking();
+      onRunningChange?.(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ---- 버튼 핸들러 ---------------------------------------------------------
+  const handleStart = () => {
+    if (isActiveTimer(timerRef.current)) return;
+    hideComboBanner();
+    stopSpeaking();
+    finishedHandledRef.current = false;
+    setSummary(null);
+    setPunchCount(0);
+    punchCountRef.current = 0;
+    sessionStartedAtRef.current = new Date();
+    const tr = startTimer(timerRef.current);
+    setTimerBoth(tr.state);
+    setCueText('곧 시작합니다 — 가드 올리고!');
+    handleEventsRef.current(tr.events);
+  };
+
+  const handlePauseResume = () => {
+    const cur = timerRef.current;
+    if (!isActiveTimer(cur)) return;
+    if (cur.paused) {
+      setTimerBoth(resumeTimer(cur));
+    } else {
+      setTimerBoth(pauseTimer(cur));
+      stopSpeaking();
+    }
+  };
+
+  const handleSkip = () => {
+    const cur = timerRef.current;
+    if (!isActiveTimer(cur) || cur.paused) return;
+    stopSpeaking();
+    hideComboBanner();
+    const tr = skipPhase(cur);
+    setTimerBoth(tr.state);
+    handleEventsRef.current(tr.events);
+    if (tr.state.status === 'finished') completeWorkoutRef.current(tr.state, true);
+  };
+
+  const handleStop = () => {
+    const cur = timerRef.current;
+    if (!isActiveTimer(cur)) return;
+    Alert.alert('훈련 종료', '지금 훈련을 종료할까요?', [
+      { text: '계속하기', style: 'cancel' },
+      {
+        text: '종료',
+        style: 'destructive',
+        onPress: () => {
+          stopSpeaking();
+          const finished = finishTimer(timerRef.current);
+          setTimerBoth(finished);
+          completeWorkoutRef.current(finished, true);
+        },
+      },
+    ]);
+  };
+
+  const handleApplyConfig = (nextConfig: TimerConfig) => {
+    setConfigModalVisible(false);
+    const changed = JSON.stringify(normalizeConfig(nextConfig)) !== JSON.stringify(timerRef.current.config);
+    const baseName = metaRef.current.routineName;
+    const nextName = changed
+      ? baseName.endsWith('커스텀')
+        ? baseName
+        : `${baseName} 커스텀`
+      : baseName;
+    beginSession({ routineName: nextName, level: metaRef.current.level }, nextConfig, false);
+  };
+
+  const handleRepeat = () => {
+    beginSession({ ...metaRef.current }, timerRef.current.config, true);
+  };
+
+  const handleGoHome = () => {
+    hideComboBanner();
+    stopSpeaking();
+    setSummary(null);
+    finishedHandledRef.current = false;
+    sessionStartedAtRef.current = null;
+    setPunchCount(0);
+    punchCountRef.current = 0;
+    setTimerBoth(createTimerState(timerRef.current.config));
+    setCueText(getCoach(latest.current.selectedCoachId).tagline);
+    props.onGoHome();
+  };
+
+  // ---- 표시 값 계산 --------------------------------------------------------
+  const info = getRoundInfo(timer);
+  const isIdle = timer.status === 'idle';
+  const isSummary = summary !== null;
+
+  const ringSize = Math.min(width - 72, 292);
+  const stroke = 18;
+  const ringRadius = (ringSize - stroke) / 2;
+  const circumference = 2 * Math.PI * ringRadius;
+
+  const displayedMs = isSummary
+    ? summary!.durationSec * 1000
+    : isIdle
+      ? timer.config.roundSec * 1000
+      : timer.remainingMs;
+  const ringProgress = isIdle || isSummary ? 1 : progressRatio(timer);
+  const ringColor = timer.paused
+    ? colors.textFaint
+    : timer.status === 'rest'
+      ? colors.danger
+      : colors.accent;
+
+  const badgeText = isSummary ? '완료' : phaseLabel(timer.status, timer.paused);
+  const badgeIsDanger = !isSummary && !timer.paused && timer.status === 'rest';
+  const badgeIsAccent = isSummary || (!timer.paused && (timer.status === 'ready' || timer.status === 'round' || timer.status === 'finished'));
+
+  let subInfo = '';
+  if (isSummary) {
+    subInfo = `${summary!.routineName} · 기록 저장됨`;
+  } else if (isIdle) {
+    subInfo = `${timer.config.rounds}라운드${timer.config.sets > 1 ? ` × ${timer.config.sets}세트` : ''} · 휴식 ${timer.config.restSec}초`;
+  } else if (timer.status === 'ready') {
+    subInfo = '곧 시작합니다';
+  } else if (timer.status === 'round') {
+    subInfo =
+      info.sets > 1
+        ? `세트 ${info.set}/${info.sets} · 라운드 ${info.roundInSet}/${info.roundsPerSet}`
+        : `라운드 ${info.round} / ${info.totalRounds}`;
+  } else if (timer.status === 'rest') {
+    subInfo = `다음 라운드 ${info.round + 1} / ${info.totalRounds}`;
+  }
+
+  const comboScale = comboAnim.interpolate({ inputRange: [0, 1], outputRange: [0.84, 1] });
+  const canConfigure = timer.status === 'idle' && !summary;
+
+  return (
+    <View style={styles.root}>
+      {running ? <KeepAwakeActive /> : null}
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.inner}>
+          {/* 헤더 */}
+          <View style={styles.header}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.headerKicker}>실전 훈련</Text>
+              <Text style={styles.headerTitle} numberOfLines={1}>
+                {meta.routineName}
+              </Text>
+              <View style={styles.headerCoachRow}>
+                <CoachAvatar coachId={selectedCoachId} size={20} />
+                <Text style={styles.headerCoachText} numberOfLines={1}>
+                  {coach.name} · {coach.style}
+                </Text>
+              </View>
+            </View>
+            <Pressable
+              onPress={() => canConfigure && setConfigModalVisible(true)}
+              disabled={!canConfigure}
+              accessibilityRole="button"
+              accessibilityLabel="타이머 설정"
+              style={({ pressed }) => [
+                styles.gear,
+                !canConfigure && { opacity: 0.3 },
+                pressed && { opacity: 0.7 },
+              ]}
+            >
+              <Ionicons name="settings-outline" size={20} color={colors.text} />
+            </Pressable>
+          </View>
+
+          {/* 원형 진행 링 */}
+          <View style={[styles.ringWrap, { width: ringSize, height: ringSize }]}>
+            <Svg width={ringSize} height={ringSize}>
+              <Circle
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={ringRadius}
+                stroke={colors.track}
+                strokeWidth={stroke}
+                fill="none"
+              />
+              <Circle
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={ringRadius}
+                stroke={ringColor}
+                strokeWidth={stroke}
+                fill="none"
+                strokeLinecap="round"
+                strokeDasharray={`${circumference} ${circumference}`}
+                strokeDashoffset={circumference * (1 - ringProgress)}
+                transform={`rotate(-90 ${ringSize / 2} ${ringSize / 2})`}
+              />
+            </Svg>
+            <View style={styles.ringCenter} pointerEvents="none">
+              <View
+                style={[
+                  styles.phaseBadge,
+                  badgeIsAccent && styles.phaseBadgeAccent,
+                  badgeIsDanger && styles.phaseBadgeDanger,
+                  timer.paused && !isSummary && styles.phaseBadgePaused,
+                ]}
+              >
+                {timer.paused && !isSummary ? (
+                  <Ionicons name="pause" size={11} color={colors.textDim} style={{ marginRight: 3 }} />
+                ) : null}
+                <Text
+                  style={[
+                    styles.phaseBadgeText,
+                    badgeIsAccent && { color: colors.accent },
+                    badgeIsDanger && { color: colors.danger },
+                  ]}
+                >
+                  {badgeText}
+                </Text>
+              </View>
+              <Text style={[styles.clock, !running && !isSummary && !isIdle && { opacity: 0.55 }]}>
+                {formatClock(displayedMs)}
+              </Text>
+              <Text style={styles.ringSub} numberOfLines={1}>
+                {subInfo}
+              </Text>
+            </View>
+          </View>
+
+          {/* 콤보 콜아웃 배너 / 코치 한마디 */}
+          <View style={styles.cueArea}>
+            {activeCombo ? (
+              <Animated.View
+                key={activeCombo.key}
+                style={[
+                  styles.comboBanner,
+                  { opacity: comboAnim, transform: [{ scale: comboScale }] },
+                ]}
+              >
+                <CoachAvatar coachId={selectedCoachId} size={46} />
+                <View style={styles.comboInfo}>
+                  <Text style={styles.comboKicker}>{coach.name} 콤보!</Text>
+                  <Text style={styles.comboText} numberOfLines={1} adjustsFontSizeToFit>
+                    {comboCalloutText(activeCombo.combo)}
+                  </Text>
+                  <Text style={styles.comboHint} numberOfLines={1}>
+                    {activeCombo.combo.hint}
+                  </Text>
+                </View>
+              </Animated.View>
+            ) : (
+              <View style={styles.cueRow}>
+                <CoachAvatar coachId={selectedCoachId} size={26} />
+                <Text style={styles.cueText} numberOfLines={2}>
+                  {cueText}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* 토글 3종 */}
+          <View style={styles.toggleRow}>
+            <ToggleButton
+              label="소리"
+              icon={soundEnabled ? 'volume-high' : 'volume-mute'}
+              active={soundEnabled}
+              onPress={() => props.onToggleSound(!soundEnabled)}
+              style={styles.toggleItem}
+            />
+            <ToggleButton
+              label="음성"
+              icon={voiceEnabled ? 'mic' : 'mic-off'}
+              active={voiceEnabled}
+              onPress={() => props.onToggleVoice(!voiceEnabled)}
+              style={styles.toggleItem}
+            />
+            <ToggleButton
+              label="펀치"
+              icon="hand-left-outline"
+              active={punchCounterEnabled}
+              onPress={() => props.onTogglePunchCounter(!punchCounterEnabled)}
+              style={styles.toggleItem}
+            />
+          </View>
+          {punchCounterEnabled && running ? (
+            <Text style={styles.punchHint}>
+              가속도계로 펀치를 세는 중 · 폰을 쥐고 쳐 보세요 (현재 {punchCount}회)
+            </Text>
+          ) : null}
+          {punchCounterEnabled && !running && !isIdle && !isSummary ? (
+            <Text style={styles.punchHint}>일시정지 중입니다</Text>
+          ) : null}
+
+          {/* 하단 컨트롤 / 완료 요약 */}
+          <View style={styles.controls}>
+            {isSummary ? (
+              <>
+                <Card style={styles.summaryCard}>
+                  <View style={styles.summaryHead}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.summaryTitle}>
+                        {summary!.completed ? '라운드 완주!' : '훈련 종료'}
+                      </Text>
+                      <Text style={styles.summarySub}>
+                        {summary!.routineName} · {getCoach(summary!.coachId).name}
+                      </Text>
+                    </View>
+                    <View style={styles.savedBadge}>
+                      <Ionicons name="checkmark-circle" size={14} color={colors.accent} />
+                      <Text style={styles.savedText}>기록 저장됨</Text>
+                    </View>
+                  </View>
+                  <View style={styles.summaryGrid}>
+                    <View style={styles.summaryRow}>
+                      <MetricCard
+                        label="완료 라운드"
+                        value={`${summary!.rounds}/${summary!.totalPlannedRounds}`}
+                        unit="R"
+                        icon="podium-outline"
+                        accent={colors.accent}
+                      />
+                      <MetricCard
+                        label="총 시간"
+                        value={formatClock(summary!.durationSec * 1000)}
+                        icon="time-outline"
+                      />
+                    </View>
+                    <View style={styles.summaryRow}>
+                      <MetricCard
+                        label="추정 칼로리"
+                        value={`${summary!.calories}`}
+                        unit="kcal"
+                        icon="flame-outline"
+                      />
+                      <MetricCard
+                        label="펀치 수"
+                        value={summary!.punches > 0 || punchCounterEnabled ? `${summary!.punches}` : '-'}
+                        unit={summary!.punches > 0 || punchCounterEnabled ? '회' : ''}
+                        icon="hand-left-outline"
+                      />
+                    </View>
+                  </View>
+                </Card>
+                <View style={styles.secondaryRow}>
+                  <AppButton
+                    label="한 번 더"
+                    variant="primary"
+                    icon="refresh-outline"
+                    onPress={handleRepeat}
+                    style={{ flex: 1 }}
+                  />
+                  <AppButton
+                    label="홈으로"
+                    variant="secondary"
+                    icon="home-outline"
+                    onPress={handleGoHome}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </>
+            ) : isIdle ? (
+              <>
+                <AppButton
+                  label="훈련 시작"
+                  variant="primary"
+                  icon="play"
+                  onPress={handleStart}
+                  style={styles.cta}
+                />
+                <View style={styles.secondaryRow}>
+                  <AppButton
+                    label="타이머 설정"
+                    variant="secondary"
+                    icon="settings-outline"
+                    onPress={() => setConfigModalVisible(true)}
+                    style={{ flex: 1 }}
+                  />
+                  {props.onOpenCoach ? (
+                    <AppButton
+                      label="코치·콤보"
+                      variant="ghost"
+                      icon="people-outline"
+                      onPress={props.onOpenCoach}
+                      style={{ flex: 1 }}
+                    />
+                  ) : null}
+                </View>
+              </>
+            ) : (
+              <>
+                <AppButton
+                  label={timer.paused ? '계속하기' : '일시정지'}
+                  variant="primary"
+                  icon={timer.paused ? 'play' : 'pause'}
+                  onPress={handlePauseResume}
+                  style={styles.cta}
+                />
+                <View style={styles.secondaryRow}>
+                  <AppButton
+                    label="건너뛰기"
+                    variant="secondary"
+                    icon="play-skip-forward"
+                    onPress={handleSkip}
+                    disabled={timer.paused}
+                    style={{ flex: 1 }}
+                  />
+                  <AppButton
+                    label="종료"
+                    variant="danger"
+                    icon="stop"
+                    onPress={handleStop}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </>
+            )}
+          </View>
+
+          {isIdle ? (
+            <Text style={styles.idleHint}>
+              라운드 {timer.config.rounds}개 · {formatClock(timer.config.roundSec * 1000)} 씩 · 휴식{' '}
+              {timer.config.restSec}초
+              {timer.config.sets > 1 ? ` · ${timer.config.sets}세트` : ''}
+            </Text>
+          ) : null}
+        </View>
+      </ScrollView>
+
+      <TimerConfigModal
+        visible={configModalVisible}
+        config={timer.config}
+        onClose={() => setConfigModalVisible(false)}
+        onApply={handleApplyConfig}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  content: { paddingHorizontal: spacing.xl, paddingTop: spacing.lg, paddingBottom: spacing.xxxl },
+  inner: { width: '100%', maxWidth: 480, alignSelf: 'center' },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerKicker: { color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  headerTitle: { color: colors.text, fontSize: 22, fontWeight: '900', letterSpacing: -0.5, marginTop: 2 },
+  headerCoachRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
+  headerCoachText: { color: colors.textDim, fontSize: 12, fontWeight: '600', marginLeft: 6, flexShrink: 1 },
+  gear: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: spacing.md,
+  },
+  ringWrap: {
+    alignSelf: 'center',
+    marginTop: spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringCenter: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phaseBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    marginBottom: 8,
+  },
+  phaseBadgeAccent: { backgroundColor: colors.accentMuted },
+  phaseBadgeDanger: { backgroundColor: colors.dangerMuted },
+  phaseBadgePaused: { backgroundColor: colors.surfaceAlt },
+  phaseBadgeText: { color: colors.textDim, fontSize: 12, fontWeight: '800', letterSpacing: 0.3 },
+  clock: {
+    color: colors.text,
+    fontSize: 56,
+    fontWeight: '900',
+    letterSpacing: -2.5,
+    fontVariant: ['tabular-nums'],
+  },
+  ringSub: { color: colors.textDim, fontSize: 12, fontWeight: '600', marginTop: 6, maxWidth: '80%', textAlign: 'center' },
+  cueArea: { minHeight: 96, justifyContent: 'center', marginTop: spacing.sm },
+  comboBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.accent,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+  },
+  comboInfo: { flex: 1, marginLeft: spacing.md },
+  comboKicker: { color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
+  comboText: { color: colors.text, fontSize: 24, fontWeight: '900', letterSpacing: -0.8, marginTop: 1 },
+  comboHint: { color: colors.textDim, fontSize: 11.5, fontWeight: '500', marginTop: 3 },
+  cueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+  },
+  cueText: {
+    color: colors.textDim,
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: spacing.sm,
+    flex: 1,
+    lineHeight: 19,
+  },
+  toggleRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  toggleItem: { flex: 1 },
+  punchHint: {
+    color: colors.textFaint,
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: spacing.sm,
+    fontWeight: '500',
+  },
+  controls: { marginTop: spacing.lg },
+  cta: { minHeight: 54 },
+  secondaryRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
+  summaryCard: { marginBottom: spacing.sm },
+  summaryHead: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },
+  summaryTitle: { color: colors.text, fontSize: 20, fontWeight: '900', letterSpacing: -0.5 },
+  summarySub: { color: colors.textDim, fontSize: 12, fontWeight: '600', marginTop: 3 },
+  savedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.accentMuted,
+    borderRadius: radius.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    marginLeft: spacing.sm,
+  },
+  savedText: { color: colors.accent, fontSize: 11, fontWeight: '800', marginLeft: 4 },
+  summaryGrid: { gap: spacing.sm },
+  summaryRow: { flexDirection: 'row', gap: spacing.sm },
+  idleHint: {
+    color: colors.textFaint,
+    fontSize: 11.5,
+    textAlign: 'center',
+    marginTop: spacing.lg,
+    fontWeight: '500',
+  },
+});

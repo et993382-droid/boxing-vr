@@ -1,0 +1,68 @@
+/**
+ * OK복싱 데일리 트레이너 — 공용 도메인 타입.
+ * 모든 순수 로직 모듈이 공유하며 React Native 에 의존하지 않는다.
+ */
+
+export type Level = 'beginner' | 'intermediate' | 'advanced';
+
+export type CoachId = 'gwanjang' | 'sangmyung' | 'wonhyung' | 'jinwoo';
+
+export type PunchTokenId = 'jab' | 'straight' | 'hook' | 'upper' | 'slip' | 'weave';
+
+export type Phase = 'idle' | 'ready' | 'round' | 'rest' | 'finished';
+
+export type TabKey = 'home' | 'timer' | 'coach' | 'history';
+
+export interface Combo {
+  id: string;
+  level: Level;
+  /** 표시용 이름 (예: '원 · 투 · 훅') */
+  name: string;
+  /** 펀치/방어 동작 순서 */
+  tokens: PunchTokenId[];
+  /** 짧은 한 줄 팁 */
+  hint: string;
+  /** 사용자가 직접 만든 콤보 여부 */
+  custom?: boolean;
+  /** 이 콤보를 특히 추천하는 코치들 */
+  coachIds?: CoachId[];
+}
+
+export interface TimerConfig {
+  /** 세트당 라운드 수 */
+  rounds: number;
+  /** 라운드 길이(초) */
+  roundSec: number;
+  /** 라운드 사이 휴식(초) — 마지막 라운드 뒤에는 쉬지 않는다 */
+  restSec: number;
+  /** 시작 전 준비 카운트다운(초) */
+  readySec: number;
+  /** 세트 수 (총 라운드 = rounds × sets) */
+  sets: number;
+  /** 라운드 중 콤보 콜아웃 간격(초) */
+  comboIntervalSec: number;
+}
+
+export interface Session {
+  id: string;
+  /** ISO 시각 */
+  startedAt: string;
+  endedAt: string;
+  /** 로컬 날짜 키 YYYY-MM-DD (종료 시각 기준) */
+  dateKey: string;
+  routineName: string;
+  level: Level;
+  coachId: CoachId;
+  /** 완료한 라운드 수 */
+  rounds: number;
+  /** 계획했던 총 라운드 수 */
+  totalPlannedRounds: number;
+  /** 총 소요 시간(초, 준비·휴식 포함) */
+  durationSec: number;
+  /** 추정 소모 칼로리(kcal) */
+  calories: number;
+  /** 펀치 카운터로 감지한 펀치 수 */
+  punches: number;
+  /** 계획한 라운드를 모두 완료했는지 */
+  completed: boolean;
+}

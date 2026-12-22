@@ -1,122 +1,136 @@
 /**
- * 복싱 VR — 앱 진입점.
+ * OK복싱 데일리 트레이너 — 앱 진입점 (v2 피벗).
  *
- * 화면 라우팅(홈 / 미트 / 스파링 / 복기 보관함 / 복기 / 설정)과
- * 설정 로드·저장, 사운드 엔진 초기화를 담당한다. 모두 온디바이스(서버 없음).
+ * 하단 탭 4개(홈 / 타이머 / 코치·콤보 / 기록)를 자체 탭바로 구성하고,
+ * 전역 데이터(선택 코치·토글·내 콤보·세션 기록)는 AsyncStorage 에 저장한다.
+ * 3D(expo-gl/three) 의존성은 완전히 제거했다. 모두 온디바이스(서버 없음).
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { StyleSheet } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { colors } from './src/theme';
-import { soundEngine } from './src/audio/SoundEngine';
-import { DEFAULT_SETTINGS, loadSettings, saveSettings, type AppSettings } from './src/storage/replayStorage';
-import { HomeScreen } from './src/ui/HomeScreen';
-import { SettingsScreen } from './src/ui/SettingsScreen';
-import { MittScreen } from './src/ui/MittScreen';
-import { SparringScreen } from './src/ui/SparringScreen';
-import { ReplayListScreen } from './src/ui/ReplayListScreen';
-import { ReplayScreen } from './src/ui/ReplayScreen';
+import { useAppData } from './src/hooks/useAppData';
+import { soundEngine } from './src/audio/soundEngine';
+import { stopSpeaking } from './src/audio/tts';
 import { ErrorBoundary } from './src/ui/ErrorBoundary';
-
-type Route =
-  | { name: 'home' }
-  | { name: 'mitt' }
-  | { name: 'sparring' }
-  | { name: 'replays' }
-  | { name: 'replay'; id: string }
-  | { name: 'settings' };
+import { BottomTabBar } from './src/ui/BottomTabBar';
+import { HomeScreen } from './src/ui/HomeScreen';
+import { TimerScreen, type TimerRequest } from './src/ui/TimerScreen';
+import { CoachScreen } from './src/ui/CoachScreen';
+import { HistoryScreen } from './src/ui/HistoryScreen';
+import type { TabKey } from './src/core/types';
+import type { Routine } from './src/core/routines';
 
 export default function App() {
-  const [route, setRoute] = useState<Route>({ name: 'home' });
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const { data, loaded, actions } = useAppData();
+  const [tab, setTab] = useState<TabKey>('home');
+  const [timerRequest, setTimerRequest] = useState<TimerRequest | null>(null);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const requestSeq = useRef(0);
 
-  // 앱 시작: 오디오 모드 설정·에셋 preload(플레이어는 지연 생성) + 설정 로드
+  // 앱 시작: 오디오 모드 설정 + 4종 WAV preload (플레이어는 지연 생성)
   useEffect(() => {
-    let alive = true;
     void soundEngine.init().catch((err) => console.warn('[App] sound init failed', err));
-    loadSettings().then((s) => {
-      if (!alive) return;
-      setSettings(s);
-      setSettingsLoaded(true);
-      soundEngine.setMuted(s.muted);
-      soundEngine.setHapticsEnabled(s.haptics);
-    });
     return () => {
-      alive = false;
-      soundEngine.stopAll();
+      stopSpeaking();
+      soundEngine.dispose();
     };
   }, []);
 
-  // 설정 변경 시 사운드 엔진 반영 + 저장
   useEffect(() => {
-    soundEngine.setMuted(settings.muted);
-    soundEngine.setHapticsEnabled(settings.haptics);
-    if (settingsLoaded) void saveSettings(settings);
-  }, [settings, settingsLoaded]);
+    soundEngine.setEnabled(data.soundEnabled);
+  }, [data.soundEnabled]);
 
-  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
-    setSettings((prev) => ({ ...prev, ...patch }));
+  const startRoutine = useCallback((routine: Routine) => {
+    requestSeq.current += 1;
+    setTimerRequest({
+      nonce: requestSeq.current,
+      routineName: routine.name,
+      level: routine.level,
+      config: routine.config,
+      autoStart: true,
+    });
+    setTab('timer');
   }, []);
 
-  const goHome = useCallback(() => setRoute({ name: 'home' }), []);
-  const routeResetKey = route.name === 'replay' ? `replay:${route.id}` : route.name;
+  const goHome = useCallback(() => setTab('home'), []);
+  const openCoach = useCallback(() => setTab('coach'), []);
 
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
         <StatusBar style="light" />
-        <ErrorBoundary resetKey={routeResetKey} onGoHome={goHome}>
-          {route.name === 'home' ? (
-            <HomeScreen
-              settings={settings}
-              onChangeSettings={updateSettings}
-              onStartMitt={() => setRoute({ name: 'mitt' })}
-              onStartSparring={() => setRoute({ name: 'sparring' })}
-              onOpenReplays={() => setRoute({ name: 'replays' })}
-              onOpenSettings={() => setRoute({ name: 'settings' })}
-              onOpenReplay={(id) => setRoute({ name: 'replay', id })}
-            />
-          ) : null}
-
-          {route.name === 'settings' ? (
-            <SettingsScreen settings={settings} onChangeSettings={updateSettings} onBack={goHome} />
-          ) : null}
-
-          {route.name === 'mitt' ? <MittScreen settings={settings} onChangeSettings={updateSettings} onBack={goHome} /> : null}
-
-          {route.name === 'sparring' ? (
-            <SparringScreen
-              settings={settings}
-              onChangeSettings={updateSettings}
-              onBack={goHome}
-              onOpenReplay={(id) => setRoute({ name: 'replay', id })}
-            />
-          ) : null}
-
-          {route.name === 'replays' ? (
-            <ReplayListScreen onBack={goHome} onOpenReplay={(id) => setRoute({ name: 'replay', id })} />
-          ) : null}
-
-          {route.name === 'replay' ? (
-            <ReplayScreen
-              recordId={route.id}
-              vrMode={settings.vrMode}
-              onToggleVr={() => updateSettings({ vrMode: !settings.vrMode })}
-              onBack={() => setRoute({ name: 'replays' })}
-            />
-          ) : null}
-        </ErrorBoundary>
+        {!loaded ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color={colors.accent} size="large" />
+          </View>
+        ) : (
+          <>
+            <View style={styles.content}>
+              <ErrorBoundary resetKey={tab} onGoHome={goHome}>
+                {/* 탭 전환에도 타이머가 끊기지 않도록 4개 화면을 모두 마운트한 채 숨긴다 */}
+                <View style={[styles.screen, tab !== 'home' && styles.hidden]}>
+                  <HomeScreen
+                    selectedCoachId={data.selectedCoachId}
+                    sessions={data.sessions}
+                    onStartRoutine={startRoutine}
+                    onOpenCoach={openCoach}
+                  />
+                </View>
+                <View style={[styles.screen, tab !== 'timer' && styles.hidden]}>
+                  <TimerScreen
+                    request={timerRequest}
+                    selectedCoachId={data.selectedCoachId}
+                    customCombos={data.customCombos}
+                    soundEnabled={data.soundEnabled}
+                    voiceEnabled={data.voiceEnabled}
+                    punchCounterEnabled={data.punchCounterEnabled}
+                    onToggleSound={actions.setSoundEnabled}
+                    onToggleVoice={actions.setVoiceEnabled}
+                    onTogglePunchCounter={actions.setPunchCounterEnabled}
+                    onSessionComplete={actions.addSession}
+                    onRunningChange={setTimerRunning}
+                    onOpenCoach={openCoach}
+                    onGoHome={goHome}
+                  />
+                </View>
+                <View style={[styles.screen, tab !== 'coach' && styles.hidden]}>
+                  <CoachScreen
+                    selectedCoachId={data.selectedCoachId}
+                    customCombos={data.customCombos}
+                    onSelectCoach={actions.selectCoach}
+                    onAddCustomCombo={actions.addCustomCombo}
+                    onDeleteCustomCombo={actions.deleteCustomCombo}
+                  />
+                </View>
+                <View style={[styles.screen, tab !== 'history' && styles.hidden]}>
+                  <HistoryScreen
+                    sessions={data.sessions}
+                    onResetHistory={actions.resetHistory}
+                    onGoHome={goHome}
+                  />
+                </View>
+              </ErrorBoundary>
+            </View>
+            <BottomTabBar active={tab} onChange={setTab} timerRunning={timerRunning} />
+          </>
+        )}
       </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
+  safe: { flex: 1, backgroundColor: colors.bg },
+  loading: {
     flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.bg,
   },
+  content: { flex: 1 },
+  screen: { flex: 1 },
+  hidden: { display: 'none' },
 });
