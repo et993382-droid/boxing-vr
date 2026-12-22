@@ -14,6 +14,7 @@ import { colors } from './src/theme';
 import { useAppData } from './src/hooks/useAppData';
 import { soundEngine } from './src/audio/soundEngine';
 import { coachVoicePlayer, stopVoiceCallout } from './src/audio/voicePlayer';
+import { trackScreenView } from './src/analytics/ga4';
 import { ErrorBoundary } from './src/ui/ErrorBoundary';
 import { BottomTabBar } from './src/ui/BottomTabBar';
 import { HomeScreen } from './src/ui/HomeScreen';
@@ -43,6 +44,11 @@ export default function App() {
   useEffect(() => {
     soundEngine.setEnabled(data.soundEnabled);
   }, [data.soundEnabled]);
+
+  // 탭 전환(첫 진입 포함)마다 GA4 화면 조회 이벤트 전송 (미설정 시 no-op)
+  useEffect(() => {
+    void trackScreenView(tab);
+  }, [tab]);
 
   const startRoutine = useCallback((routine: Routine) => {
     requestSeq.current += 1;

@@ -35,6 +35,7 @@ import {
   validateCustomComboDraft,
 } from '../core/combos';
 import { createId } from '../core/ids';
+import { trackCoachSelect, trackComboCustomAdd } from '../analytics/ga4';
 import type { CoachId, Combo, Level, PunchTokenId } from '../core/types';
 import { AppButton, Card, Chip, CoachAvatar } from './components';
 
@@ -130,6 +131,7 @@ export function CoachScreen({
     }
     const combo = buildCustomCombo(draft, { id: createId('custom', Date.now()) });
     onAddCustomCombo(combo);
+    void trackComboCustomAdd(combo.name.length);
     setModalVisible(false);
     changeTab('custom');
   };
@@ -200,7 +202,10 @@ export function CoachScreen({
             return (
               <Pressable
                 key={c.id}
-                onPress={() => onSelectCoach(c.id)}
+                onPress={() => {
+                  onSelectCoach(c.id);
+                  void trackCoachSelect(c.id);
+                }}
                 accessibilityRole="button"
                 accessibilityLabel={`${c.name} 선택`}
                 accessibilityState={{ selected }}
