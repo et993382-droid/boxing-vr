@@ -29,12 +29,12 @@ function fixedPicker(picked: Combo): ComboPicker {
   };
 }
 
-const SHORT = combo('b-1-2'); // 원투! (2펀치, 음성 612ms)
-const TRIO = combo('b-1-2-3'); // 원투훅! (3펀치, 음성 515ms)
-const SIX = combo('a-1-2-3-4-3-2'); // 6연타 (6펀치, 음성 1587ms)
-const LONG = combo('a-1-2-3-2-slip-weave-4-3'); // 8연타 (펀치 6 + 슬립·위빙 2, 음성 1590ms)
-const MID = combo('i-3-2-1'); // 중급 3펀치 (음성 746ms)
-const TINY = combo('b-2-3'); // 투·훅! (2펀치, 음성 366ms — 최소 시간 클램프 확인용)
+const SHORT = combo('b-1-2'); // 원투! (2펀치, 음성 470ms)
+const TRIO = combo('b-1-2-3'); // 원투훅! (3펀치, 음성 551ms)
+const SIX = combo('a-1-2-3-4-3-2'); // 6연타 (6펀치, 음성 1277ms)
+const LONG = combo('a-1-2-3-2-slip-weave-4-3'); // 8연타 (펀치 6 + 슬립·위빙 2, 음성 1905ms)
+const MID = combo('i-3-2-1'); // 중급 3펀치 (음성 585ms)
+const TINY = combo('b-2-3'); // 투·훅! (2펀치, 음성 410ms — 최소 시간 클램프 확인용)
 const CUSTOM: Combo = {
   id: 'custom-test',
   level: 'beginner',
@@ -67,32 +67,32 @@ describe('LEVEL_TEMPO_PROFILE — 난이도별 템포 프로필', () => {
 });
 
 describe('estimateComboWindowMs — 난이도별 소요 시간 공식', () => {
-  it('입문: 원투! 3.71초 · 원투훅! 4.17초 (음성 + 펀치 550ms + 휴식 2.0초)', () => {
-    expect(estimateComboWindowMs(SHORT, undefined, { level: 'beginner' })).toBe(3712);
+  it('입문: 원투! 3.57초 · 원투훅! 4.20초 (음성 + 펀치 550ms + 휴식 2.0초)', () => {
+    expect(estimateComboWindowMs(SHORT, undefined, { level: 'beginner' })).toBe(3570);
     expect(estimateComboWindowMs(SHORT, undefined, { level: 'beginner' })).toBe(
       COMBO_VOICE_DURATION_MS['b-1-2'] + 2 * 550 + 2000,
     );
-    expect(estimateComboWindowMs(TRIO, undefined, { level: 'beginner' })).toBe(4165);
+    expect(estimateComboWindowMs(TRIO, undefined, { level: 'beginner' })).toBe(4201);
     expect(estimateComboWindowMs(TRIO, undefined, { level: 'beginner' })).toBe(
       COMBO_VOICE_DURATION_MS['b-1-2-3'] + 3 * 550 + 2000,
     );
   });
 
-  it('중급: 원투! 2.59초 · 원투훅! 2.89초 (음성 + 펀치 390ms + 휴식 1.2초)', () => {
-    expect(estimateComboWindowMs(SHORT, undefined, { level: 'intermediate' })).toBe(2592);
-    expect(estimateComboWindowMs(TRIO, undefined, { level: 'intermediate' })).toBe(2885);
+  it('중급: 원투! 2.45초 · 원투훅! 2.92초 (음성 + 펀치 390ms + 휴식 1.2초)', () => {
+    expect(estimateComboWindowMs(SHORT, undefined, { level: 'intermediate' })).toBe(2450);
+    expect(estimateComboWindowMs(TRIO, undefined, { level: 'intermediate' })).toBe(2921);
   });
 
-  it('고급: 원투! 1.91초 · 원투훅! 2.12초 (음성 + 펀치 300ms + 휴식 0.7초)', () => {
-    expect(estimateComboWindowMs(SHORT, undefined, { level: 'advanced' })).toBe(1912);
-    expect(estimateComboWindowMs(TRIO, undefined, { level: 'advanced' })).toBe(2115);
+  it('고급: 원투! 1.80초(최소 시간 클램프) · 원투훅! 2.15초 (음성 + 펀치 300ms + 휴식 0.7초)', () => {
+    expect(estimateComboWindowMs(SHORT, undefined, { level: 'advanced' })).toBe(1800);
+    expect(estimateComboWindowMs(TRIO, undefined, { level: 'advanced' })).toBe(2151);
   });
 
   it('동일 콤보의 소요 시간은 입문 > 중급 > 고급 순서로 정확히 넓어진다 (원투! · 원투훅! · 6연타)', () => {
     const expected: Record<string, Record<Level, number>> = {
-      'b-1-2': { beginner: 3712, intermediate: 2592, advanced: 1912 },
-      'b-1-2-3': { beginner: 4165, intermediate: 2885, advanced: 2115 },
-      'a-1-2-3-4-3-2': { beginner: 6887, intermediate: 5127, advanced: 4087 },
+      'b-1-2': { beginner: 3570, intermediate: 2450, advanced: 1800 },
+      'b-1-2-3': { beginner: 4201, intermediate: 2921, advanced: 2151 },
+      'a-1-2-3-4-3-2': { beginner: 6577, intermediate: 4817, advanced: 3777 },
     };
     for (const target of [SHORT, TRIO, SIX]) {
       const windows = LEVELS.map((level) => estimateComboWindowMs(target, undefined, { level }));
@@ -100,31 +100,31 @@ describe('estimateComboWindowMs — 난이도별 소요 시간 공식', () => {
       expect(windows[0]).toBeGreaterThan(windows[1]);
       expect(windows[1]).toBeGreaterThan(windows[2]);
     }
-    // 6연타 = 1587ms + 펀치 6개(난이도별) + 기본 휴식(난이도별)
-    expect(estimateComboWindowMs(SIX, undefined, { level: 'beginner' })).toBe(1587 + 6 * 550 + 2000);
-    expect(estimateComboWindowMs(SIX, undefined, { level: 'intermediate' })).toBe(1587 + 6 * 390 + 1200);
-    expect(estimateComboWindowMs(SIX, undefined, { level: 'advanced' })).toBe(1587 + 6 * 300 + 700);
+    // 6연타 = 1277ms + 펀치 6개(난이도별) + 기본 휴식(난이도별)
+    expect(estimateComboWindowMs(SIX, undefined, { level: 'beginner' })).toBe(1277 + 6 * 550 + 2000);
+    expect(estimateComboWindowMs(SIX, undefined, { level: 'intermediate' })).toBe(1277 + 6 * 390 + 1200);
+    expect(estimateComboWindowMs(SIX, undefined, { level: 'advanced' })).toBe(1277 + 6 * 300 + 700);
   });
 
   it('슬립·위빙(방어 동작)은 난이도별 defenseMs 로 계산한다 (8연타)', () => {
-    expect(estimateComboWindowMs(LONG, undefined, { level: 'beginner' })).toBe(1590 + 6 * 550 + 2 * 720 + 2000); // 8330
-    expect(estimateComboWindowMs(LONG, undefined, { level: 'intermediate' })).toBe(1590 + 6 * 390 + 2 * 520 + 1200); // 6170
-    expect(estimateComboWindowMs(LONG, undefined, { level: 'advanced' })).toBe(1590 + 6 * 300 + 2 * 420 + 700); // 4930
-    expect([8330, 6170, 4930]).toEqual(
+    expect(estimateComboWindowMs(LONG, undefined, { level: 'beginner' })).toBe(1905 + 6 * 550 + 2 * 720 + 2000); // 8645
+    expect(estimateComboWindowMs(LONG, undefined, { level: 'intermediate' })).toBe(1905 + 6 * 390 + 2 * 520 + 1200); // 6485
+    expect(estimateComboWindowMs(LONG, undefined, { level: 'advanced' })).toBe(1905 + 6 * 300 + 2 * 420 + 700); // 5245
+    expect([8645, 6485, 5245]).toEqual(
       LEVELS.map((level) => estimateComboWindowMs(LONG, undefined, { level })),
     );
   });
 
   it('level 옵션을 생략하면 combo.level 을 쓰고, 둘 다 없으면 intermediate 로 계산한다', () => {
-    // SHORT 는 beginner 콤보 → 옵션 없이도 입문 프로필(3712)
-    expect(estimateComboWindowMs(SHORT)).toBe(3712);
-    // MID 는 intermediate 콤보 → 중급 프로필 (746 + 3*390 + 1200 = 3116)
-    expect(estimateComboWindowMs(MID)).toBe(3116);
-    // 레벨이 없는 콤보 객체는 intermediate 폴백 (612 + 2*390 + 1200 = 2592)
+    // SHORT 는 beginner 콤보 → 옵션 없이도 입문 프로필(3570)
+    expect(estimateComboWindowMs(SHORT)).toBe(3570);
+    // MID 는 intermediate 콤보 → 중급 프로필 (585 + 3*390 + 1200 = 2955)
+    expect(estimateComboWindowMs(MID)).toBe(2955);
+    // 레벨이 없는 콤보 객체는 intermediate 폴백 (470 + 2*390 + 1200 = 2450)
     const noLevel = { id: SHORT.id, tokens: SHORT.tokens };
-    expect(estimateComboWindowMs(noLevel)).toBe(2592);
+    expect(estimateComboWindowMs(noLevel)).toBe(2450);
     // 옵션이 combo.level 보다 우선한다
-    expect(estimateComboWindowMs(SHORT, undefined, { level: 'advanced' })).toBe(1912);
+    expect(estimateComboWindowMs(SHORT, undefined, { level: 'advanced' })).toBe(1800);
   });
 
   it('내 콤보(녹음 없음)는 토큰당 420ms 로 음성 길이를 추정하고 난이도 프로필을 적용한다', () => {
@@ -136,26 +136,26 @@ describe('estimateComboWindowMs — 난이도별 소요 시간 공식', () => {
   });
 
   it('난이도별 최소 시간(입문 3.2초 · 중급 2.2초 · 고급 1.8초)을 항상 보장한다', () => {
-    // 투·훅! (366ms, 2펀치) 에 휴식 0초
+    // 투·훅! (410ms, 2펀치) 에 휴식 0초
     expect(estimateComboWindowMs(TINY, 0, { level: 'beginner' })).toBe(3200);
     expect(estimateComboWindowMs(TINY, 0, { level: 'intermediate' })).toBe(2200);
     expect(estimateComboWindowMs(TINY, 0, { level: 'advanced' })).toBe(1800);
-    // 고급 기본 휴식 0.7초: 366 + 600 + 700 = 1666 → 최소 1800
+    // 고급 기본 휴식 0.7초: 410 + 600 + 700 = 1710 → 최소 1800
     expect(estimateComboWindowMs(TINY, undefined, { level: 'advanced' })).toBe(1800);
-    // 입문 최소 3200 은 휴식을 0.6초로 줄여도 유지된다: 612 + 1100 + 600 = 2312 → 3200
+    // 입문 최소 3200 은 휴식을 0.6초로 줄여도 유지된다: 470 + 1100 + 600 = 2170 → 3200
     expect(estimateComboWindowMs(SHORT, 0.6, { level: 'beginner' })).toBe(3200);
   });
 
   it('휴식 수동 오버라이드(0초·0.6초·3.5초)를 반영하고, NaN 은 난이도 기본 휴식으로 계산한다', () => {
-    const base = COMBO_VOICE_DURATION_MS['b-1-2'] + 2 * 550; // 1712
-    expect(estimateComboWindowMs(SHORT, 3.5, { level: 'beginner' })).toBe(base + 3500); // 5212
-    expect(estimateComboWindowMs(SHORT, 2.0, { level: 'beginner' })).toBe(base + 2000); // 3712
-    expect(estimateComboWindowMs(SHORT, Number.NaN, { level: 'beginner' })).toBe(base + 2000); // 3712
+    const base = COMBO_VOICE_DURATION_MS['b-1-2'] + 2 * 550; // 1570
+    expect(estimateComboWindowMs(SHORT, 3.5, { level: 'beginner' })).toBe(base + 3500); // 5070
+    expect(estimateComboWindowMs(SHORT, 2.0, { level: 'beginner' })).toBe(base + 2000); // 3570
+    expect(estimateComboWindowMs(SHORT, Number.NaN, { level: 'beginner' })).toBe(base + 2000); // 3570
     // 음수 휴식은 0으로 취급 → 최소 시간 클램프
     expect(estimateComboWindowMs(SHORT, -5, { level: 'beginner' })).toBe(3200);
-    // 6연타 고급: 1587 + 1800 + 600 = 3987 (0.6초), +0 = 3387
-    expect(estimateComboWindowMs(SIX, 0.6, { level: 'advanced' })).toBe(3987);
-    expect(estimateComboWindowMs(SIX, 0, { level: 'advanced' })).toBe(3387);
+    // 6연타 고급: 1277 + 1800 + 600 = 3677 (0.6초), +0 = 3077
+    expect(estimateComboWindowMs(SIX, 0.6, { level: 'advanced' })).toBe(3677);
+    expect(estimateComboWindowMs(SIX, 0, { level: 'advanced' })).toBe(3077);
   });
 });
 
@@ -167,7 +167,7 @@ describe('comboCallout — 난이도별 동적 콜아웃 컨트롤러', () => {
     expect(controller.currentCombo).toBeNull();
   });
 
-  it('레벨을 생략하면 중급으로 동작한다: 첫 콜아웃 1.5초 · 휴식 1.2초 · 원투! 2.59초', () => {
+  it('레벨을 생략하면 중급으로 동작한다: 첫 콜아웃 1.5초 · 휴식 1.2초 · 원투! 2.45초', () => {
     const controller = new ComboCalloutController(fixedPicker(SHORT), 60);
     expect(controller.level).toBe('intermediate');
     expect(controller.profile).toBe(LEVEL_TEMPO_PROFILE.intermediate);
@@ -182,16 +182,16 @@ describe('comboCallout — 난이도별 동적 콜아웃 컨트롤러', () => {
     const first = controller.poll(1500);
     expect(first).toBe(SHORT);
     expect(controller.currentCombo).toBe(first);
-    expect(controller.lastComboWindowMs).toBe(2592);
-    expect(controller.nextAtMs).toBe(1500 + 2592);
+    expect(controller.lastComboWindowMs).toBe(2450);
+    expect(controller.nextAtMs).toBe(1500 + 2450);
 
     // 같은 시각 다시 호출하면 다음 콜아웃 전이므로 null
     expect(controller.poll(1500)).toBeNull();
-    expect(controller.poll(4091)).toBeNull();
-    expect(controller.poll(4092)).toBe(SHORT);
+    expect(controller.poll(3949)).toBeNull();
+    expect(controller.poll(3950)).toBe(SHORT);
   });
 
-  it('입문 컨트롤러: 첫 콜아웃 2.2초 · 원투! 간격 3.71초', () => {
+  it('입문 컨트롤러: 첫 콜아웃 2.2초 · 원투! 간격 3.57초', () => {
     const controller = new ComboCalloutController(fixedPicker(SHORT), 60, { level: 'beginner' });
     expect(controller.level).toBe('beginner');
     expect(controller.profile.label).toBe('여유 템포');
@@ -202,11 +202,11 @@ describe('comboCallout — 난이도별 동적 콜아웃 컨트롤러', () => {
     expect(controller.nextAtMs).toBe(2200);
     expect(controller.poll(2199)).toBeNull();
     expect(controller.poll(2200)).toBe(SHORT);
-    expect(controller.lastComboWindowMs).toBe(3712);
-    expect(controller.nextAtMs).toBe(2200 + 3712);
+    expect(controller.lastComboWindowMs).toBe(3570);
+    expect(controller.nextAtMs).toBe(2200 + 3570);
   });
 
-  it('고급 컨트롤러: 첫 콜아웃 1.2초 · 원투! 간격 1.91초', () => {
+  it('고급 컨트롤러: 첫 콜아웃 1.2초 · 원투! 간격 1.80초', () => {
     const controller = new ComboCalloutController(fixedPicker(SHORT), 60, { level: 'advanced' });
     expect(controller.level).toBe('advanced');
     expect(controller.profile.label).toBe('빠른 템포');
@@ -216,15 +216,15 @@ describe('comboCallout — 난이도별 동적 콜아웃 컨트롤러', () => {
     controller.startRound();
     expect(controller.nextAtMs).toBe(1200);
     expect(controller.poll(1200)).toBe(SHORT);
-    expect(controller.lastComboWindowMs).toBe(1912);
-    expect(controller.nextAtMs).toBe(1200 + 1912);
+    expect(controller.lastComboWindowMs).toBe(1800);
+    expect(controller.nextAtMs).toBe(1200 + 1800);
   });
 
   it('컨트롤러가 뽑은 동일 콤보의 간격이 입문 > 중급 > 고급 순으로 정확히 넓어진다', () => {
     const expected: Record<string, Record<Level, number>> = {
-      'b-1-2': { beginner: 3712, intermediate: 2592, advanced: 1912 },
-      'b-1-2-3': { beginner: 4165, intermediate: 2885, advanced: 2115 },
-      'a-1-2-3-4-3-2': { beginner: 6887, intermediate: 5127, advanced: 4087 },
+      'b-1-2': { beginner: 3570, intermediate: 2450, advanced: 1800 },
+      'b-1-2-3': { beginner: 4201, intermediate: 2921, advanced: 2151 },
+      'a-1-2-3-4-3-2': { beginner: 6577, intermediate: 4817, advanced: 3777 },
     };
     for (const target of [SHORT, TRIO, SIX]) {
       const intervals = LEVELS.map((level) => {
@@ -244,22 +244,22 @@ describe('comboCallout — 난이도별 동적 콜아웃 컨트롤러', () => {
     const auto = new ComboCalloutController(fixedPicker(SIX), 60, { level: 'beginner' });
     auto.startRound();
     auto.poll(2200);
-    expect(auto.lastComboWindowMs).toBe(6887); // 기본 휴식 2.0초
+    expect(auto.lastComboWindowMs).toBe(6577); // 기본 휴식 2.0초
 
     const manual = new ComboCalloutController(fixedPicker(SIX), 60, { level: 'beginner', recoveryGapSec: 0.6 });
     expect(manual.recoveryGapSec).toBe(0.6);
     manual.startRound();
     manual.poll(2200);
-    expect(manual.lastComboWindowMs).toBe(1587 + 6 * 550 + 600); // 5487
-    expect(manual.nextAtMs).toBe(2200 + 5487);
+    expect(manual.lastComboWindowMs).toBe(1277 + 6 * 550 + 600); // 5177
+    expect(manual.nextAtMs).toBe(2200 + 5177);
   });
 
   it('poll 간격이 벌어져도 콤보는 한 번만 뽑고, 다음 시각은 실제 호출 시점 기준으로 계산한다', () => {
-    const controller = new ComboCalloutController(fixedPicker(SHORT), 60); // 중급 2592
+    const controller = new ComboCalloutController(fixedPicker(SHORT), 60); // 중급 2450
     controller.startRound();
     const due = controller.poll(10000); // 1.5초 시각을 한참 넘겨 도착
     expect(due).toBe(SHORT);
-    expect(controller.nextAtMs).toBe(10000 + 2592);
+    expect(controller.nextAtMs).toBe(10000 + 2450);
     expect(controller.poll(10000)).toBeNull();
   });
 
@@ -276,15 +276,15 @@ describe('comboCallout — 난이도별 동적 콜아웃 컨트롤러', () => {
     const controller = new ComboCalloutController(fixedPicker(SHORT), 10, {
       level: 'intermediate',
       recoveryGapSec: 1.1,
-    }); // cutoff 8200, 원투! 간격 2492
+    }); // cutoff 8200, 원투! 간격 2350
     controller.startRound();
-    expect(controller.poll(1500)).toBe(SHORT); // next = 3992
-    expect(controller.nextAtMs).toBe(3992);
-    expect(controller.poll(3992)).toBe(SHORT); // next = 6484
-    expect(controller.nextAtMs).toBe(6484);
-    expect(controller.poll(6484)).toBe(SHORT); // next = 8976 > 8200
+    expect(controller.poll(1500)).toBe(SHORT); // next = 3850
+    expect(controller.nextAtMs).toBe(3850);
+    expect(controller.poll(3850)).toBe(SHORT); // next = 6200
+    expect(controller.nextAtMs).toBe(6200);
+    expect(controller.poll(6200)).toBe(SHORT); // next = 8550 > 8200
     expect(controller.nextAtMs).toBeNull();
-    expect(controller.poll(8976)).toBeNull();
+    expect(controller.poll(8550)).toBeNull();
   });
 
   it('아주 짧은 라운드는 난이도별 첫 콜아웃 시각조차 확보되지 않으면 일정이 없다', () => {
@@ -363,7 +363,7 @@ describe('comboCallout — 난이도별 동적 콜아웃 컨트롤러', () => {
     expect(controller.poll(Number.NaN)).toBeNull();
     expect(controller.nextAtMs).toBe(1500);
     expect(controller.poll(1500)).toBe(SHORT);
-    expect(controller.nextAtMs).toBe(1500 + 2592);
+    expect(controller.nextAtMs).toBe(1500 + 2450);
 
     // 음수 휴식은 0으로 취급 → 중급 최소 2.2초 보장: 1500 + 2200
     const negative = new ComboCalloutController(fixedPicker(SHORT), 30, {
