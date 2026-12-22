@@ -110,9 +110,40 @@ describe('combos — 기본 콤보 사전 36종', () => {
   it('콜아웃/TTS/기본 이름 표기가 맞다', () => {
     const combo = getComboById('b-1-2-3')!;
     expect(comboCalloutText(combo)).toBe('원 · 투 · 훅!');
-    expect(comboSpeechText(combo)).toBe('원, 투, 훅!');
+    expect(comboSpeechText(combo)).toBe('원투훅!');
     expect(defaultComboName(['straight', 'hook'])).toBe('투 · 훅');
     expect(comboCalloutText({ tokens: ['slip', 'weave', 'upper'] })).toBe('슬립 · 위빙 · 어퍼!');
+  });
+
+  it('TTS 문구는 쉼표 없이 붙여 읽고, 방어 토큰 옆에서만 공백 1칸을 둔다', () => {
+    // 펀치 토큰끼리는 공백 없이 붙인다
+    expect(comboSpeechText({ tokens: ['jab', 'jab', 'straight'] })).toBe('원원투!');
+    expect(comboSpeechText({ tokens: ['jab', 'straight'] })).toBe('원투!');
+    expect(comboSpeechText({ tokens: ['jab', 'straight', 'hook'] })).toBe('원투훅!');
+    expect(comboSpeechText({ tokens: ['jab', 'straight', 'upper'] })).toBe('원투어퍼!');
+    expect(comboSpeechText({ tokens: ['hook', 'upper'] })).toBe('훅어퍼!');
+    // 방어 토큰(슬립·위빙) 앞뒤로는 공백 1칸
+    expect(comboSpeechText({ tokens: ['slip', 'straight'] })).toBe('슬립 투!');
+    expect(comboSpeechText({ tokens: ['weave', 'hook'] })).toBe('위빙 훅!');
+    expect(comboSpeechText({ tokens: ['jab', 'straight', 'slip'] })).toBe('원투 슬립!');
+    expect(comboSpeechText({ tokens: ['jab', 'straight', 'weave', 'hook'] })).toBe('원투 위빙 훅!');
+    expect(comboSpeechText({ tokens: ['jab', 'straight', 'slip', 'straight', 'hook'] })).toBe('원투 슬립 투훅!');
+    expect(comboSpeechText({ tokens: ['jab', 'straight', 'hook', 'slip', 'straight', 'upper', 'hook'] })).toBe(
+      '원투훅 슬립 투어퍼훅!',
+    );
+    // 방어 토큰이 연달아 오면 각각 공백으로 구분하되 공백이 겹치지 않는다
+    expect(comboSpeechText({ tokens: ['slip', 'weave'] })).toBe('슬립 위빙!');
+    expect(comboSpeechText({ tokens: ['jab', 'slip', 'weave', 'upper', 'hook'] })).toBe('원 슬립 위빙 어퍼훅!');
+    // 기본 콤보 36종 전체에 쉼표가 없고, 공백은 방어 토큰 옆에서만 나타난다
+    for (const c of BASE_COMBOS) {
+      const text = comboSpeechText(c);
+      expect(text).not.toContain(',');
+      expect(text.endsWith('!')).toBe(true);
+      expect(text).not.toMatch(/\s{2,}/);
+      expect(text).not.toBe('!');
+      const hasDefense = c.tokens.some((t) => PUNCH_TOKENS[t].kind === 'defense');
+      if (!hasDefense) expect(text).not.toContain(' ');
+    }
   });
 
   it('레벨별 풀에 내 콤보가 앞에 붙고 다른 레벨 콤보는 제외된다', () => {
