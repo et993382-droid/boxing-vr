@@ -7,8 +7,8 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing } from '../theme';
 import {
+  COMBO_RECOVERY_PRESETS,
   TIMER_RANGES,
-  defaultComboIntervalSec,
   formatClock,
   normalizeConfig,
   totalPlannedMs,
@@ -30,6 +30,14 @@ function secLabel(sec: number): string {
   const s = sec % 60;
   return s > 0 ? `${m}분 ${s}초` : `${m}분`;
 }
+
+/** 콤보 간 휴식 라벨: 0.6초 · 1.1초 · 2초 · 3초 */
+function recoveryLabel(sec: number): string {
+  return Number.isInteger(sec) ? `${sec}초` : `${sec.toFixed(1)}초`;
+}
+
+const MIN_RECOVERY = COMBO_RECOVERY_PRESETS[0];
+const MAX_RECOVERY = COMBO_RECOVERY_PRESETS[COMBO_RECOVERY_PRESETS.length - 1];
 
 function StepperRow({
   label,
@@ -93,9 +101,20 @@ export function TimerConfigModal({ visible, config, onClose, onApply }: TimerCon
     setDraft((prev) => {
       const range = TIMER_RANGES[key];
       const nextValue = Math.max(range.min, Math.min(range.max, prev[key] + range.step * direction));
-      const next = { ...prev, [key]: nextValue };
-      if (key === 'roundSec') next.comboIntervalSec = defaultComboIntervalSec(nextValue);
-      return next;
+      return { ...prev, [key]: nextValue };
+    });
+  };
+
+  // 콤보 간 휴식은 0.6 / 1.1 / 2 / 3초 프리셋을 오간다.
+  const adjustRecovery = (direction: 1 | -1) => {
+    setDraft((prev) => {
+      const cur = prev.comboIntervalSec;
+      const presets = COMBO_RECOVERY_PRESETS;
+      const next =
+        direction > 0
+          ? (presets.find((v) => v > cur + 0.001) ?? MAX_RECOVERY)
+          : ([...presets].reverse().find((v) => v < cur - 0.001) ?? MIN_RECOVERY);
+      return { ...prev, comboIntervalSec: next };
     });
   };
 
@@ -162,6 +181,14 @@ export function TimerConfigModal({ visible, config, onClose, onApply }: TimerCon
               onPlus={() => adjust('sets', 1)}
               minusDisabled={draft.sets <= TIMER_RANGES.sets.min}
               plusDisabled={draft.sets >= TIMER_RANGES.sets.max}
+            />
+            <StepperRow
+              label="콤보 간 휴식"
+              valueLabel={recoveryLabel(draft.comboIntervalSec)}
+              onMinus={() => adjustRecovery(-1)}
+              onPlus={() => adjustRecovery(1)}
+              minusDisabled={draft.comboIntervalSec <= MIN_RECOVERY + 0.001}
+              plusDisabled={draft.comboIntervalSec >= MAX_RECOVERY - 0.001}
             />
 
             <View style={styles.summaryBox}>

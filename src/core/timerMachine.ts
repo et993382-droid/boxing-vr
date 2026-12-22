@@ -19,14 +19,23 @@ export const TIMER_RANGES = {
 } as const;
 
 export const CLAPPER_LEAD_MS = 10_000;
-export const MIN_COMBO_INTERVAL_SEC = 5;
-export const MAX_COMBO_INTERVAL_SEC = 60;
 
-/** 라운드 길이에 맞는 기본 콤보 콜아웃 간격(초) */
-export function defaultComboIntervalSec(roundSec: number): number {
-  if (roundSec <= 45) return 10;
-  if (roundSec <= 90) return 15;
-  return 20;
+// ---- 콤보 간 휴식(초) -------------------------------------------------------
+// comboIntervalSec 는 이제 '고정 콜아웃 간격'이 아니라 '콤보 음성+동작 뒤에만
+// 짧게 쉬는 휴식'을 뜻한다. 스케줄러가 매 콤보의 실제 소요 시간에 더해 다음
+// 콜아웃 시각을 동적으로 계산하므로 기본값은 1.1초로 아주 타이트하다.
+export const MIN_COMBO_INTERVAL_SEC = 0.6;
+export const MAX_COMBO_INTERVAL_SEC = 3.0;
+export const DEFAULT_COMBO_RECOVERY_SEC = 1.1;
+/** 설정 모달에서 +/- 로 고르는 콤보 간 휴식 프리셋(초) */
+export const COMBO_RECOVERY_PRESETS = [0.6, 1.1, 2.0, 3.0] as const;
+
+/**
+ * 콤보 간 휴식 기본값(초) — 라운드 길이와 무관하게 항상 1.1초.
+ * (기존 호출부 호환을 위해 roundSec 인자를 그대로 받는다)
+ */
+export function defaultComboIntervalSec(_roundSec?: number): number {
+  return DEFAULT_COMBO_RECOVERY_SEC;
 }
 
 export const DEFAULT_TIMER_CONFIG: TimerConfig = {
@@ -43,6 +52,13 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.max(min, Math.min(max, n));
 }
 
+/** 0.1초 단위 소수 설정값을 안전 범위로 보정한다 (예전의 긴 고정 간격 15·20초도 3.0초로 클램프). */
+function clampRecoverySec(value: unknown, fallback: number): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  const rounded = Math.round(n * 10) / 10;
+  return Math.max(MIN_COMBO_INTERVAL_SEC, Math.min(MAX_COMBO_INTERVAL_SEC, rounded));
+}
+
 /** 잘못된 설정 값을 안전 범위로 보정한다. */
 export function normalizeConfig(input: Partial<TimerConfig> = {}): TimerConfig {
   const rounds = clampInt(input.rounds, TIMER_RANGES.rounds.min, TIMER_RANGES.rounds.max, DEFAULT_TIMER_CONFIG.rounds);
@@ -50,10 +66,8 @@ export function normalizeConfig(input: Partial<TimerConfig> = {}): TimerConfig {
   const restSec = clampInt(input.restSec, TIMER_RANGES.restSec.min, TIMER_RANGES.restSec.max, DEFAULT_TIMER_CONFIG.restSec);
   const readySec = clampInt(input.readySec, TIMER_RANGES.readySec.min, TIMER_RANGES.readySec.max, DEFAULT_TIMER_CONFIG.readySec);
   const sets = clampInt(input.sets, TIMER_RANGES.sets.min, TIMER_RANGES.sets.max, DEFAULT_TIMER_CONFIG.sets);
-  const comboIntervalSec = clampInt(
+  const comboIntervalSec = clampRecoverySec(
     input.comboIntervalSec ?? defaultComboIntervalSec(roundSec),
-    MIN_COMBO_INTERVAL_SEC,
-    MAX_COMBO_INTERVAL_SEC,
     defaultComboIntervalSec(roundSec),
   );
   return { rounds, roundSec, restSec, readySec, sets, comboIntervalSec };
