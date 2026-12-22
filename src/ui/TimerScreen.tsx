@@ -56,6 +56,7 @@ import {
 import type { CoachId, Combo, Level, Session, TimerConfig } from '../core/types';
 import { soundEngine } from '../audio/soundEngine';
 import { announceClapperCallout, announceComboCallout, stopVoiceCallout } from '../audio/voicePlayer';
+import { trackWorkoutComplete, trackWorkoutStart } from '../analytics/ga4';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, ToggleButton } from './components';
 import { TimerConfigModal } from './TimerConfigModal';
 
@@ -199,6 +200,15 @@ export function TimerScreen(props: TimerScreenProps) {
           controller.startRound();
           calloutRef.current = controller;
           setCueText(pickCoachLine(coachNow.roundCallouts, ev.round - 1));
+          // 첫 라운드가 실제로 시작된 순간에만 훈련 시작 이벤트를 보낸다
+          if (ev.round === 1) {
+            void trackWorkoutStart({
+              level: metaRef.current.level,
+              coachId: s.selectedCoachId,
+              roundSec: cfg.roundSec,
+              totalRounds: timerRef.current.totalRounds,
+            });
+          }
           break;
         }
         case 'roundEnd': {
@@ -267,6 +277,13 @@ export function TimerScreen(props: TimerScreenProps) {
       punches: punchCountRef.current,
     });
     s.props.onSessionComplete(session);
+    void trackWorkoutComplete({
+      level: session.level,
+      coachId: session.coachId,
+      totalRounds: session.totalPlannedRounds,
+      durationSec: session.durationSec,
+      punchCount: session.punches,
+    });
     setSummary(session);
   };
   const completeWorkoutRef = useRef(completeWorkout);
