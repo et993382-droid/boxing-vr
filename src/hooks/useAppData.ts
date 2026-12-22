@@ -7,11 +7,13 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   addCustomCombo as addCustomComboPure,
   addSession as addSessionPure,
+  applySyncedData as applySyncedDataPure,
   clearSessions,
   createDefaultAppData,
   removeCustomCombo as removeCustomComboPure,
   updateAppSettings,
   type AppData,
+  type SyncedDataPatch,
 } from '../core/storage';
 import type { CoachId, Combo, Session } from '../core/types';
 import { loadAppData, saveAppData } from '../storage/appStorage';
@@ -25,6 +27,8 @@ export interface AppDataActions {
   addCustomCombo(combo: Combo): void;
   deleteCustomCombo(id: string): void;
   resetHistory(): void;
+  /** 클라우드 동기화 병합 결과를 로컬 데이터에 반영한다 */
+  applySyncedData(patch: SyncedDataPatch): void;
 }
 
 export function useAppData(): { data: AppData; loaded: boolean; actions: AppDataActions } {
@@ -64,6 +68,7 @@ export function useAppData(): { data: AppData; loaded: boolean; actions: AppData
       addCustomCombo: (combo) => setData((prev) => addCustomComboPure(prev, combo)),
       deleteCustomCombo: (id) => setData((prev) => removeCustomComboPure(prev, id)),
       resetHistory: () => setData((prev) => clearSessions(prev)),
+      applySyncedData: (patch) => setData((prev) => applySyncedDataPure(prev, patch)),
     }),
     [],
   );

@@ -135,8 +135,9 @@ npm run sounds:check  # python3 scripts/validate_sounds.py — 형식/길이/피
 - `expo-haptics` — 진동 피드백
 - `expo-keep-awake` — 훈련 중 화면 꺼짐 방지
 - `@react-native-async-storage/async-storage` — 로컬 저장
+- `expo-web-browser` · `expo-crypto` — (선택) Cognito Hosted UI 소셜 로그인(Authorization Code + PKCE)
 - `expo-splash-screen` — 스플래시 (`#0E0F12` 다크)
-- 개발: `vitest` (단위 테스트 175개), `typescript`, `babel-preset-expo`
+- 개발: `vitest` (단위 테스트 223개), `typescript`, `babel-preset-expo`
 
 ### Android 권한
 - `android.permission.VIBRATE` 만 선언합니다. 카메라 권한/3D 관련 네이티브 모듈이 없습니다.
@@ -179,12 +180,18 @@ src/
     voiceDurations.ts · voiceAssets.ts · voicePlayer.ts   # 실측 길이 메타 · MP3 매핑 · expo-audio 재생/TTS 폴백
   storage/appStorage.ts      # AsyncStorage 입출력 래퍼
   hooks/useAppData.ts        # 전역 데이터 로드/저장/액션
+  auth/                      # (선택) 클라우드 로그인 — config · oauth(PKCE) · authClient · tokenStorage
+  sync/                      # (선택) 클라우드 동기화 — syncEngine(LWW) · syncApi · syncStorage · useCloudSync
   ui/
     BottomTabBar.tsx · HomeScreen.tsx · TimerScreen.tsx · TimerConfigModal.tsx
-    CoachScreen.tsx · HistoryScreen.tsx · ErrorBoundary.tsx · components.tsx
-tests/                       # Vitest 11파일 175테스트
+    CoachScreen.tsx · HistoryScreen.tsx · AccountSyncCard.tsx · ErrorBoundary.tsx · components.tsx
+aws/                         # (선택) AWS SAM 백엔드 — Cognito(Google·카카오) + DynamoDB 동기화
+  template.yaml · src/(handler · auth · sync · db · http).mjs · test/*.test.mjs · samconfig.toml.example
+docs/aws-auth-setup.md       # Google·카카오 콘솔 → sam deploy → 앱 .env/EAS 빌드 가이드
+.env.example                 # EXPO_PUBLIC_* 클라우드 환경변수 예시
+tests/                       # Vitest 15파일 223테스트
   timerMachine · streak · combos · comboPicker · comboCallout · voicePlayer
-  punchDetector · storage · metrics · assets
+  punchDetector · storage · metrics · assets · authConfig · authOauth · syncEngine · syncApi
 ```
 
 ---
@@ -240,4 +247,19 @@ npx eas-cli build -p android --profile preview
 | 펀치 인식 | 카메라 WebView + 자이로 머리 회피 | 가속도계 스파이크 감지(선택형, 기본 OFF) |
 | 저장 데이터 | 복기 기보 · v1 설정 | 선택 코치 · 토글 · 내 콤보 · 세션 기록 (v2 스키마) |
 | 3D 의존성 | `expo-gl`, `three`, `expo-camera`, `expo-webview` | **없음** |
-| 테스트 | 107 | **165** |
+| 테스트 | 107 | **223** |
+
+---
+
+## 9. 클라우드 동기화 (선택) — AWS Cognito(Google · 카카오) + DynamoDB
+
+로그인하지 않아도 앱은 기존과 **100% 동일한 로컬 저장 모드**로 동작합니다. `.env` 에 `EXPO_PUBLIC_*` 네 값을 넣고 배포한 경우에만 기록 탭 상단 카드에 **Google로 시작 / 카카오로 시작** 버튼이 나타납니다.
+
+- 스택: `aws/template.yaml` — 모두모아와 동일한 **AWS SAM `nodejs22.x` arm64 + HTTP API + DynamoDB On-Demand(단일 테이블 `pk`/`sk` + `gsi1`) + Cognito User Pool**
+- 로그인: Cognito Hosted UI **Authorization Code + PKCE** (`okboxing://auth/callback`, 스코프 `openid profile`, `sub` 기반 식별 — 이메일 필수 아님)
+- API: `GET /health` · `GET/PUT /me` · `GET/POST /sync` — 데이터는 JWT `sub` 기준 `pk = USER#<sub>` 로만 격리
+- 병합: `updatedAt` LWW, 동시각은 톰스톤(`deletedAt`) 우선 소프트 삭제(90일 TTL), `since` 증분 조회
+- 프로필 확장 슬롯(읽기 전용): `entitlement`(`free | gym_member | lifetime_pro`) · `gymCode` — 클라이언트가 올려도 서버가 무시
+- 설정 가이드: [`docs/aws-auth-setup.md`](docs/aws-auth-setup.md)
+- 백엔드 테스트: `cd aws && npm install && node --test test/*.test.mjs`
+

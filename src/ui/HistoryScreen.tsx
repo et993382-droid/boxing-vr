@@ -14,11 +14,16 @@ import {
   summarizeSessions,
 } from '../core/metrics';
 import { getLast7Days, toDateKey, type RecentDay } from '../core/streak';
-import type { Session } from '../core/types';
+import type { CoachId, Combo, Session } from '../core/types';
+import type { SyncedDataPatch } from '../core/storage';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, SectionHeader } from './components';
+import { AccountSyncCard } from './AccountSyncCard';
 
 export interface HistoryScreenProps {
   sessions: Session[];
+  customCombos: Combo[];
+  selectedCoachId: CoachId;
+  onApplySyncedData: (patch: SyncedDataPatch) => void;
   onResetHistory: () => void;
   onGoHome: () => void;
 }
@@ -92,7 +97,14 @@ function WeekBarChart({ days, mode, width }: { days: RecentDay[]; mode: ChartMod
   );
 }
 
-export function HistoryScreen({ sessions, onResetHistory, onGoHome }: HistoryScreenProps) {
+export function HistoryScreen({
+  sessions,
+  customCombos,
+  selectedCoachId,
+  onApplySyncedData,
+  onResetHistory,
+  onGoHome,
+}: HistoryScreenProps) {
   const { width } = useWindowDimensions();
   const [mode, setMode] = useState<ChartMode>('rounds');
 
@@ -114,6 +126,12 @@ export function HistoryScreen({ sessions, onResetHistory, onGoHome }: HistoryScr
       <Text style={styles.kicker}>기록</Text>
       <Text style={styles.title}>쌓여가는 라운드</Text>
       <Text style={styles.subtitle}>운동을 마칠 때마다 자동으로 저장돼요.</Text>
+
+      {/* 클라우드 로그인 · 동기화 (미설정이면 로컬 저장 모드 안내) */}
+      <AccountSyncCard
+        data={{ sessions, customCombos, selectedCoachId }}
+        onApplySyncedData={onApplySyncedData}
+      />
 
       {/* 2×2 요약 지표 */}
       <View style={styles.metricRow}>

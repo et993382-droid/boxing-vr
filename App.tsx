@@ -3,7 +3,8 @@
  *
  * 하단 탭 4개(홈 / 타이머 / 코치·콤보 / 기록)를 자체 탭바로 구성하고,
  * 전역 데이터(선택 코치·토글·내 콤보·세션 기록)는 AsyncStorage 에 저장한다.
- * 3D(expo-gl/three) 의존성은 완전히 제거했다. 모두 온디바이스(서버 없음).
+ * 3D(expo-gl/three) 의존성은 완전히 제거했다. 로컬 저장이 기본이며, 클라우드 동기화는
+ * .env 설정이 있을 때만 기록 탭의 AccountSyncCard 에서 선택적으로 켜진다 (오프라인 우선).
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -115,6 +116,9 @@ export default function App() {
                 <View style={[styles.screen, tab !== 'history' && styles.hidden]}>
                   <HistoryScreen
                     sessions={data.sessions}
+                    customCombos={data.customCombos}
+                    selectedCoachId={data.selectedCoachId}
+                    onApplySyncedData={actions.applySyncedData}
                     onResetHistory={actions.resetHistory}
                     onGoHome={goHome}
                   />
