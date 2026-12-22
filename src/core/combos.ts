@@ -384,9 +384,24 @@ export function comboCalloutText(combo: Pick<Combo, 'tokens'>): string {
   return `${tokensToCallout(combo.tokens)}!`;
 }
 
-/** TTS 문구: '원, 투, 훅!' */
+/**
+ * TTS 문구: '원투훅!' · '원원투!' · '원투 위빙 훅!'
+ *
+ * - 쉼표를 쓰지 않고 한 호흡에 이어 읽히게 한다. (쉼표마다 TTS가 길게 끊어 읽는 문제 방지)
+ * - 펀치 토큰(원·투·훅·어퍼)끼리는 공백 없이 붙인다. ('원투훅!', '원투어퍼!')
+ * - 방어 토큰(슬립·위빙) 옆에서만 오발음(예: '슬립어퍼' → '슬리버퍼')과
+ *   어색한 붙임을 피하도록 공백 1칸을 둔다. ('슬립 투!', '원투 위빙 훅!')
+ */
 export function comboSpeechText(combo: Pick<Combo, 'tokens'>): string {
-  return `${combo.tokens.map((t) => PUNCH_TOKENS[t].callout).join(', ')}!`;
+  const { tokens } = combo;
+  let out = '';
+  tokens.forEach((t, i) => {
+    const isDefense = PUNCH_TOKENS[t].kind === 'defense';
+    const prevIsDefense = i > 0 && PUNCH_TOKENS[tokens[i - 1]].kind === 'defense';
+    if (i > 0 && (isDefense || prevIsDefense)) out += ' ';
+    out += PUNCH_TOKENS[t].callout;
+  });
+  return `${out}!`;
 }
 
 /** 기본 콤보 이름: '원 · 투 · 훅' */

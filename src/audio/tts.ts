@@ -9,8 +9,8 @@ export function speakKo(text: string): void {
     void Speech.stop();
     Speech.speak(clean, {
       language: 'ko-KR',
-      rate: 1.08,
-      pitch: 1.0,
+      rate: 1.18,
+      pitch: 1.02,
     });
   } catch (err) {
     console.warn('[tts] speak failed', err);
