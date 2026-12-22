@@ -74,16 +74,20 @@ describe('soundPlan — 사운드 큐잉 규칙', () => {
     expect(seq[size]).toBe(0);
     expect(seq[size * 2]).toBe(0);
     // 서로 다른 사운드는 커서가 독립적
+    expect(alloc.allocate('hit_clean')).toBe(0);
+    expect(alloc.peek('hit_clean')).toBe(1);
+    // 풀 크기 1인 사운드는 항상 0번 보이스만 순환한다
     expect(alloc.allocate('whoosh')).toBe(0);
-    expect(alloc.peek('whoosh')).toBe(1);
+    expect(alloc.allocate('whoosh')).toBe(0);
     alloc.reset();
-    expect(alloc.peek('whoosh')).toBe(0);
+    expect(alloc.peek('hit_clean')).toBe(0);
     expect(alloc.allocate('mitt_jab')).toBe(0);
   });
 
-  it('모든 사운드에 보이스 풀 크기와 프로파일이 정의되어 있다', () => {
+  it('모든 사운드에 보이스 풀 크기와 프로파일이 정의되어 있다 (풀은 1~2개로 제한)', () => {
     for (const id of SOUND_IDS) {
       expect(SOUND_POOL_SIZES[id]).toBeGreaterThanOrEqual(1);
+      expect(SOUND_POOL_SIZES[id]).toBeLessThanOrEqual(2);
       expect(SOUND_PROFILES[id].volumeRange[1]).toBeGreaterThanOrEqual(SOUND_PROFILES[id].volumeRange[0]);
       expect(SOUND_PROFILES[id].rateRange[1]).toBeGreaterThanOrEqual(SOUND_PROFILES[id].rateRange[0]);
     }

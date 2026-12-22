@@ -1,8 +1,10 @@
 /**
  * 타격음 오디오 엔진.
  *
- * - 앱 시작 시 모든 WAV를 expo-audio 로 프리로드하고, 사운드별 보이스 풀(다중 채널)을 만든다
+ * - 앱 시작 시에는 오디오 모드 설정과 에셋 preload 만 하고, 플레이어는 만들지 않는다
+ * - 각 사운드는 처음 재생될 때(또는 화면 진입 시 warmup 요청 시) 사운드별 보이스 풀(1~2개)만 지연 생성한다
  * - 재생 시 피치(playbackRate)·볼륨을 미세하게 랜덤화해 반복 타격이 기계적으로 들리지 않게 한다
+ * - 재사용 시 seekTo(0) 으로 처음부터 다시 재생한다
  * - expo-haptics 로 타격 종류에 맞는 진동을 함께 울린다
  *
  * 참고: Expo SDK 58 에서는 기존 `expo-av` 가 제거되어 공식 후속 모듈인 `expo-audio` 를 사용한다.
@@ -11,6 +13,7 @@
 
 import { createAudioPlayer, preload, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
+import { SOUND_ASSETS } from './soundAssets';
 import {
   pickPlaybackParams,
   SOUND_IDS,
@@ -20,18 +23,7 @@ import {
   type SoundId,
 } from './soundPlan';
 
-/** Metro 번들러가 에셋으로 수집하도록 정적 require 를 사용한다 */
-export const SOUND_ASSETS: Record<SoundId, number> = {
-  mitt_jab: require('../../assets/sounds/mitt_jab.wav'),
-  mitt_power: require('../../assets/sounds/mitt_power.wav'),
-  hit_clean: require('../../assets/sounds/hit_clean.wav'),
-  hit_guard: require('../../assets/sounds/hit_guard.wav'),
-  hurt_light: require('../../assets/sounds/hurt_light.wav'),
-  hurt_heavy: require('../../assets/sounds/hurt_heavy.wav'),
-  whoosh: require('../../assets/sounds/whoosh.wav'),
-  bell_start: require('../../assets/sounds/bell_start.wav'),
-  bell_end: require('../../assets/sounds/bell_end.wav'),
-};
+export { SOUND_ASSETS };
 
 export interface SoundEngineOptions {
   muted?: boolean;
@@ -41,6 +33,7 @@ export interface SoundEngineOptions {
 
 export class SoundEngine {
   private voices: Partial<Record<SoundId, AudioPlayer[]>> = {};
+  private preloadRequested: Partial<Record<SoundId, boolean>> = {};
   private readonly allocator = new VoiceAllocator(SOUND_POOL_SIZES);
   private rng: () => number;
   private ready = false;
@@ -63,7 +56,7 @@ export class SoundEngine {
     return this.muted;
   }
 
-  /** 앱 시작 시 한 번 호출: 오디오 모드 설정, 프리로드, 보이스 풀 생성 */
+  /** 앱 시작 시 한 번 호출: 오디오 모드 설정 + 에셋 preload (플레이어 생성은 하지 않는다) */
   init(): Promise<void> {
     if (this.ready) return Promise.resolve();
     if (this.initializing) return this.initializing;
@@ -86,27 +79,59 @@ export class SoundEngine {
     }
 
     for (const id of SOUND_IDS) {
-      const source = SOUND_ASSETS[id];
-      try {
-        preload(source);
-      } catch (err) {
-        console.warn('[SoundEngine] preload failed', id, err);
-      }
-      const pool: AudioPlayer[] = [];
-      const size = SOUND_POOL_SIZES[id];
-      for (let i = 0; i < size; i++) {
-        try {
-          const player = createAudioPlayer(source);
-          player.volume = 1;
-          pool.push(player);
-        } catch (err) {
-          console.warn('[SoundEngine] createAudioPlayer failed', id, i, err);
-          break;
-        }
-      }
-      this.voices[id] = pool;
+      this.requestPreload(id);
     }
     this.ready = true;
+  }
+
+  /** 에셋 preload (사운드당 1회). 반환 Promise 를 버리지 않고 rejection 을 로그로 삼킨다 */
+  private requestPreload(sound: SoundId): void {
+    if (this.preloadRequested[sound]) return;
+    this.preloadRequested[sound] = true;
+    try {
+      const pending = preload(SOUND_ASSETS[sound]);
+      if (pending && typeof pending.catch === 'function') {
+        void pending.catch((err: unknown) => console.warn('[SoundEngine] preload failed', sound, err));
+      }
+    } catch (err) {
+      console.warn('[SoundEngine] preload failed', sound, err);
+    }
+  }
+
+  /**
+   * 사운드별 보이스 풀을 처음 필요할 때 생성한다(지연 생성).
+   * 보이스 풀 크기는 SOUND_POOL_SIZES(1~2)로 제한해 ExoPlayer/MediaSession 이 과도하게
+   * 만들어지지 않게 하고, 이후 재생은 같은 플레이어를 seekTo(0) 으로 재사용한다.
+   */
+  private ensureVoices(sound: SoundId): AudioPlayer[] {
+    const existing = this.voices[sound];
+    if (existing) return existing;
+
+    this.requestPreload(sound);
+    const source = SOUND_ASSETS[sound];
+    const pool: AudioPlayer[] = [];
+    const size = Math.max(1, SOUND_POOL_SIZES[sound]);
+    for (let i = 0; i < size; i++) {
+      try {
+        const player = createAudioPlayer(source);
+        player.volume = 1;
+        pool.push(player);
+      } catch (err) {
+        console.warn('[SoundEngine] createAudioPlayer failed', sound, i, err);
+        break;
+      }
+    }
+    this.voices[sound] = pool;
+    return pool;
+  }
+
+  /**
+   * 화면 진입 시 그 화면에서 쓸 사운드만 미리 생성한다.
+   * 앱 시작 시 22개 플레이어를 한꺼번에 만들지 않기 위한 warmup 진입점.
+   */
+  warmup(sounds: readonly SoundId[] = SOUND_IDS): void {
+    if (this.muted) return;
+    for (const sound of sounds) this.ensureVoices(sound);
   }
 
   setMuted(muted: boolean): void {
@@ -121,8 +146,8 @@ export class SoundEngine {
   play(sound: SoundId): void {
     if (this.muted) return;
     const params = pickPlaybackParams(sound, this.rng);
-    const pool = this.voices[sound];
-    if (pool && pool.length > 0) {
+    const pool = this.ensureVoices(sound);
+    if (pool.length > 0) {
       const idx = this.allocator.allocate(sound) % pool.length;
       const player = pool[idx];
       try {
@@ -182,6 +207,7 @@ export class SoundEngine {
       }
     }
     this.voices = {};
+    this.preloadRequested = {};
     this.ready = false;
   }
 }

@@ -305,6 +305,11 @@ export function SparringScreen({ settings, onChangeSettings, onBack, onOpenRepla
     [handleDodge],
   );
 
+  // 화면 진입 시 이 화면에서 쓰는 사운드만 미리 생성 (앱 시작 시 일괄 생성 방지)
+  useEffect(() => {
+    soundEngine.warmup(['bell_start', 'bell_end', 'hit_clean', 'hit_guard', 'whoosh', 'hurt_light', 'hurt_heavy']);
+  }, []);
+
   // 메인 루프
   useEffect(() => {
     mountedRef.current = true;
