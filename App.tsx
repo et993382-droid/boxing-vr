@@ -13,7 +13,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { colors } from './src/theme';
 import { useAppData } from './src/hooks/useAppData';
 import { soundEngine } from './src/audio/soundEngine';
-import { stopSpeaking } from './src/audio/tts';
+import { coachVoicePlayer, stopVoiceCallout } from './src/audio/voicePlayer';
 import { ErrorBoundary } from './src/ui/ErrorBoundary';
 import { BottomTabBar } from './src/ui/BottomTabBar';
 import { HomeScreen } from './src/ui/HomeScreen';
@@ -34,7 +34,8 @@ export default function App() {
   useEffect(() => {
     void soundEngine.init().catch((err) => console.warn('[App] sound init failed', err));
     return () => {
-      stopSpeaking();
+      stopVoiceCallout();
+      coachVoicePlayer.dispose();
       soundEngine.dispose();
     };
   }, []);

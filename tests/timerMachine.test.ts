@@ -78,19 +78,28 @@ describe('timerMachine — 설정 정규화', () => {
     expect(c.restSec).toBe(TIMER_RANGES.restSec.min);
     expect(c.readySec).toBe(TIMER_RANGES.readySec.max);
     expect(c.sets).toBe(TIMER_RANGES.sets.min);
-    expect(c.comboIntervalSec).toBe(60);
+    expect(c.comboIntervalSec).toBe(3.0);
   });
 
-  it('comboIntervalSec 를 생략하면 라운드 길이에 맞춰 자동 결정한다', () => {
-    expect(normalizeConfig({ roundSec: 30 }).comboIntervalSec).toBe(10);
-    expect(normalizeConfig({ roundSec: 60 }).comboIntervalSec).toBe(15);
-    expect(normalizeConfig({ roundSec: 180 }).comboIntervalSec).toBe(20);
-    expect(defaultComboIntervalSec(30)).toBe(10);
-    expect(defaultComboIntervalSec(45)).toBe(10);
-    expect(defaultComboIntervalSec(60)).toBe(15);
-    expect(defaultComboIntervalSec(90)).toBe(15);
-    expect(defaultComboIntervalSec(120)).toBe(20);
-    expect(defaultComboIntervalSec(180)).toBe(20);
+  it('comboIntervalSec 를 생략하면 타이트한 기본 휴식 1.1초를 쓴다', () => {
+    expect(normalizeConfig({ roundSec: 30 }).comboIntervalSec).toBe(1.1);
+    expect(normalizeConfig({ roundSec: 60 }).comboIntervalSec).toBe(1.1);
+    expect(normalizeConfig({ roundSec: 180 }).comboIntervalSec).toBe(1.1);
+    expect(defaultComboIntervalSec(30)).toBe(1.1);
+    expect(defaultComboIntervalSec(180)).toBe(1.1);
+    expect(defaultComboIntervalSec()).toBe(1.1);
+    expect(DEFAULT_TIMER_CONFIG.comboIntervalSec).toBe(1.1);
+  });
+
+  it('콤보 간 휴식은 0.1초 단위로 보정하고 예전의 긴 고정 간격(10·15·20초)도 3.0초로 클램프한다', () => {
+    expect(normalizeConfig({ comboIntervalSec: 0.6 }).comboIntervalSec).toBe(0.6);
+    expect(normalizeConfig({ comboIntervalSec: 1.1 }).comboIntervalSec).toBe(1.1);
+    expect(normalizeConfig({ comboIntervalSec: 2.04 }).comboIntervalSec).toBe(2.0);
+    expect(normalizeConfig({ comboIntervalSec: 10 }).comboIntervalSec).toBe(3.0);
+    expect(normalizeConfig({ comboIntervalSec: 15 }).comboIntervalSec).toBe(3.0);
+    expect(normalizeConfig({ comboIntervalSec: 20 }).comboIntervalSec).toBe(3.0);
+    expect(normalizeConfig({ comboIntervalSec: 0.1 }).comboIntervalSec).toBe(0.6);
+    expect(normalizeConfig({ comboIntervalSec: Number.NaN }).comboIntervalSec).toBe(1.1);
   });
 
   it('총 라운드 수 = rounds × sets', () => {
@@ -167,7 +176,7 @@ describe('timerMachine — 시작/일시정지/재개/리셋', () => {
     const next = updateConfig(s, { roundSec: 120, comboIntervalSec: undefined });
     expect(next.status).toBe('idle');
     expect(next.config.roundSec).toBe(120);
-    expect(next.config.comboIntervalSec).toBe(20);
+    expect(next.config.comboIntervalSec).toBe(1.1);
     expect(next.config.rounds).toBe(3);
   });
 

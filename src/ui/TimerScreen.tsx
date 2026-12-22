@@ -2,7 +2,8 @@
  * 타이머 화면 — 실전 복싱 트레이닝.
  *
  * - react-native-svg 원형 진행 링 + tabular 숫자 + 페이즈 배지(준비/라운드/휴식/완료)
- * - 라운드 중 콤보 콜아웃 배너(코치 아바타 + 큰 콤보 + 힌트), combo_tick.wav · 햅틱 · 선택형 TTS
+ * - 라운드 중 콤보 콜아웃 배너(코치 아바타 + 큰 콤보 + 힌트), combo_tick.wav · 햅틱 · 선택형 코치 음성
+ *   (사전 녹음 MP3 우선 재생, 내 콤보만 TTS 폴백)
  * - 사운드 / 음성 콜아웃 / 펀치 카운터(가속도계) 토글
  * - 라운드/휴식/준비/세트 커스텀 설정 모달
  * - expo-keep-awake 로 훈련 중 화면 꺼짐 방지
@@ -27,7 +28,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { Accelerometer } from 'expo-sensors';
 import { colors, radius, spacing } from '../theme';
 import { getCoach, pickCoachLine } from '../core/coaches';
-import { comboCalloutText, comboSpeechText } from '../core/combos';
+import { comboCalloutText } from '../core/combos';
 import { createComboPicker } from '../core/comboPicker';
 import { ComboCalloutController } from '../core/comboCallout';
 import { buildSession, shouldRecordSession } from '../core/metrics';
@@ -54,7 +55,7 @@ import {
 } from '../core/timerMachine';
 import type { CoachId, Combo, Level, Session, TimerConfig } from '../core/types';
 import { soundEngine } from '../audio/soundEngine';
-import { speakKo, stopSpeaking } from '../audio/tts';
+import { announceClapperCallout, announceComboCallout, stopVoiceCallout } from '../audio/voicePlayer';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, ToggleButton } from './components';
 import { TimerConfigModal } from './TimerConfigModal';
 
@@ -157,7 +158,7 @@ export function TimerScreen(props: TimerScreenProps) {
       const s = latest.current;
       soundEngine.play('combo_tick');
       soundEngine.haptic('light');
-      if (s.voiceEnabled) speakKo(comboSpeechText(combo));
+      if (s.voiceEnabled) announceComboCallout(combo);
 
       comboAnim.stopAnimation();
       comboAnim.setValue(0);
@@ -209,7 +210,7 @@ export function TimerScreen(props: TimerScreenProps) {
           soundEngine.play('clapper_10s');
           soundEngine.haptic('medium');
           setCueText('10초 남았어요! 마무리!');
-          if (s.voiceEnabled) speakKo('10초 남았어요!');
+          if (s.voiceEnabled) announceClapperCallout();
           break;
         }
         case 'finished': {
@@ -232,7 +233,7 @@ export function TimerScreen(props: TimerScreenProps) {
     finishedHandledRef.current = true;
     calloutRef.current = null;
     hideComboBanner();
-    stopSpeaking();
+    stopVoiceCallout();
 
     const s = latest.current;
     const recordable = shouldRecordSession(finalState.completedRounds, finalState.elapsedMs);
@@ -275,7 +276,7 @@ export function TimerScreen(props: TimerScreenProps) {
     autoStart: boolean,
   ) => {
     hideComboBanner();
-    stopSpeaking();
+    stopVoiceCallout();
     calloutRef.current = null;
     finishedHandledRef.current = false;
     setSummary(null);
@@ -388,7 +389,7 @@ export function TimerScreen(props: TimerScreenProps) {
   }, [soundEnabled]);
 
   useEffect(() => {
-    if (!voiceEnabled) stopSpeaking();
+    if (!voiceEnabled) stopVoiceCallout();
   }, [voiceEnabled]);
 
   useEffect(() => {
@@ -403,7 +404,7 @@ export function TimerScreen(props: TimerScreenProps) {
 
   useEffect(() => {
     return () => {
-      stopSpeaking();
+      stopVoiceCallout();
       onRunningChange?.(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -413,7 +414,7 @@ export function TimerScreen(props: TimerScreenProps) {
   const handleStart = () => {
     if (isActiveTimer(timerRef.current)) return;
     hideComboBanner();
-    stopSpeaking();
+    stopVoiceCallout();
     finishedHandledRef.current = false;
     setSummary(null);
     setPunchCount(0);
@@ -432,14 +433,14 @@ export function TimerScreen(props: TimerScreenProps) {
       setTimerBoth(resumeTimer(cur));
     } else {
       setTimerBoth(pauseTimer(cur));
-      stopSpeaking();
+      stopVoiceCallout();
     }
   };
 
   const handleSkip = () => {
     const cur = timerRef.current;
     if (!isActiveTimer(cur) || cur.paused) return;
-    stopSpeaking();
+    stopVoiceCallout();
     hideComboBanner();
     const tr = skipPhase(cur);
     setTimerBoth(tr.state);
@@ -456,7 +457,7 @@ export function TimerScreen(props: TimerScreenProps) {
         text: '종료',
         style: 'destructive',
         onPress: () => {
-          stopSpeaking();
+          stopVoiceCallout();
           const finished = finishTimer(timerRef.current);
           setTimerBoth(finished);
           completeWorkoutRef.current(finished, true);
@@ -483,7 +484,7 @@ export function TimerScreen(props: TimerScreenProps) {
 
   const handleGoHome = () => {
     hideComboBanner();
-    stopSpeaking();
+    stopVoiceCallout();
     setSummary(null);
     finishedHandledRef.current = false;
     sessionStartedAtRef.current = null;

@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { COACHES, COACH_IDS, DEFAULT_COACH_ID, getCoach, isCoachId, pickCoachLine } from '../src/core/coaches';
+import { BASE_COMBOS } from '../src/core/combos';
+import {
+  CLAPPER_VOICE_DURATION_MS,
+  COMBO_VOICE_DURATION_MS,
+  getComboVoiceDurationMs,
+} from '../src/audio/voiceDurations';
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -107,6 +113,52 @@ describe('assets — 오프라인 사운드 WAV 4종', () => {
   it('assets/sounds 에는 정확히 4개 WAV 만 있다', () => {
     const files = fs.readdirSync(path.join(ROOT, 'assets', 'sounds')).filter((f) => f.endsWith('.wav'));
     expect(files.sort()).toEqual(Object.keys(expected).sort());
+  });
+});
+
+describe('assets — 실제 코치 음성 MP3 37종 (기본 콤보 36 + 10초 콜아웃)', () => {
+  const combosDir = path.join(ROOT, 'assets', 'voices', 'combos');
+  const clapperFile = path.join(ROOT, 'assets', 'voices', 'clapper_10s.mp3');
+  const baseIds = BASE_COMBOS.map((c) => c.id);
+
+  it('기본 콤보 36종 id 와 같은 이름의 MP3 가 assets/voices/combos 에 있다', () => {
+    expect(baseIds).toHaveLength(36);
+    const files = fs.readdirSync(combosDir).filter((f) => f.endsWith('.mp3'));
+    expect(files.sort()).toEqual(baseIds.map((id) => `${id}.mp3`).sort());
+    expect(fs.existsSync(clapperFile)).toBe(true);
+  });
+
+  it('37개 MP3 가 모두 비어 있지 않고 MP3(ID3) 헤더로 시작하며 총 용량이 800KB 이하다', () => {
+    let totalBytes = 0;
+    const all = [...baseIds.map((id) => path.join(combosDir, `${id}.mp3`)), clapperFile];
+    for (const file of all) {
+      const buf = fs.readFileSync(file);
+      expect(buf.length).toBeGreaterThan(2000);
+      const isId3 = buf.subarray(0, 3).toString('ascii') === 'ID3';
+      const isFrameSync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+      expect(isId3 || isFrameSync).toBe(true);
+      totalBytes += buf.length;
+    }
+    expect(totalBytes).toBeLessThanOrEqual(800 * 1024);
+    expect(totalBytes).toBeGreaterThan(150 * 1024);
+  });
+
+  it('실측 길이 메타데이터가 36종 콤보 id 와 일치하고 0.35~3.8초 범위 안이다', () => {
+    expect(Object.keys(COMBO_VOICE_DURATION_MS).sort()).toEqual([...baseIds].sort());
+    for (const id of baseIds) {
+      const ms = getComboVoiceDurationMs(id);
+      expect(ms).toBeDefined();
+      expect(ms!).toBeGreaterThanOrEqual(350);
+      expect(ms!).toBeLessThanOrEqual(3800);
+    }
+    expect(CLAPPER_VOICE_DURATION_MS).toBeGreaterThanOrEqual(350);
+    expect(CLAPPER_VOICE_DURATION_MS).toBeLessThanOrEqual(3800);
+  });
+
+  it('내 콤보·없는 id·프로토타입 키는 녹음 길이를 돌려주지 않는다', () => {
+    expect(getComboVoiceDurationMs('custom-abc')).toBeUndefined();
+    expect(getComboVoiceDurationMs('constructor')).toBeUndefined();
+    expect(getComboVoiceDurationMs('')).toBeUndefined();
   });
 });
 
