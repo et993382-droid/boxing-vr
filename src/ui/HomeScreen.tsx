@@ -1,213 +1,273 @@
 /**
- * 홈 화면: 게임 모드 진입 + VR·입력 모드 빠른 전환 + 최근 복기 목록.
+ * 홈 화면 — 인사 + 오늘의 코치 + 스트릭/이번 주 차트 + 원클릭 빠른 시작 루틴 4종.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import React from 'react';
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 import { colors, radius, spacing } from '../theme';
-import type { AppSettings } from '../storage/replayStorage';
-import { replayStore } from '../storage/replayStorage';
-import type { ReplayMeta } from '../storage/ReplayStore';
-import { AppButton, Card, Pill, SectionTitle } from './components';
-import { formatDateTime, INPUT_MODE_INFO, INPUT_MODES, resultInfo } from './format';
+import { getCoach } from '../core/coaches';
+import { greetingForHour } from '../core/metrics';
+import { QUICK_ROUTINES, routineDurationLabel, type Routine } from '../core/routines';
+import { computeCurrentStreak, getWeekDays, toDateKey } from '../core/streak';
+import type { CoachId, Session } from '../core/types';
+import { Card, Chip, CoachAvatar, SectionHeader, type IconName } from './components';
 
 export interface HomeScreenProps {
-  settings: AppSettings;
-  onChangeSettings: (patch: Partial<AppSettings>) => void;
-  onStartMitt: () => void;
-  onStartSparring: () => void;
-  onOpenReplays: () => void;
-  onOpenSettings: () => void;
-  onOpenReplay: (id: string) => void;
+  selectedCoachId: CoachId;
+  sessions: Session[];
+  onStartRoutine: (routine: Routine) => void;
+  onOpenCoach: () => void;
 }
 
-export function HomeScreen({
-  settings,
-  onChangeSettings,
-  onStartMitt,
-  onStartSparring,
-  onOpenReplays,
-  onOpenSettings,
-  onOpenReplay,
-}: HomeScreenProps) {
-  const [recent, setRecent] = useState<ReplayMeta[]>([]);
+const ROUTINE_ICONS: Record<string, IconName> = {
+  'shadow-beginner': 'body-outline',
+  'standard-boxing': 'flame-outline',
+  'hiit-storm': 'flash-outline',
+  'sparring-prep': 'shield-checkmark-outline',
+};
 
-  const loadRecent = useCallback(async () => {
-    try {
-      const list = await replayStore.list();
-      setRecent(list.slice(0, 3));
-    } catch {
-      setRecent([]);
-    }
-  }, []);
+export function HomeScreen({ selectedCoachId, sessions, onStartRoutine, onOpenCoach }: HomeScreenProps) {
+  const { width } = useWindowDimensions();
+  const coach = getCoach(selectedCoachId);
+  const today = new Date();
+  const todayKey = toDateKey(today);
+  const week = getWeekDays(sessions, todayKey);
+  const streak = computeCurrentStreak(sessions, todayKey);
+  const weekRounds = week.reduce((sum, d) => sum + d.rounds, 0);
+  const maxRounds = Math.max(1, ...week.map((d) => d.rounds));
 
-  useEffect(() => {
-    void loadRecent();
-  }, [loadRecent]);
+  const contentWidth = width - spacing.xl * 2;
+  const cardWidth = Math.floor((contentWidth - spacing.md) / 2);
+  const chartWidth = Math.max(140, Math.min(205, width - 196));
+  const chartHeight = 84;
+  const chartBaseline = 58;
+  const groupW = chartWidth / 7;
+  const barW = Math.min(14, groupW * 0.5);
+
+  const dateLabel = `${today.getMonth() + 1}월 ${today.getDate()}일`;
 
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-      <View style={styles.heroRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>🥊 복싱 VR</Text>
-          <Text style={styles.subtitle}>온디바이스 복싱 트레이닝 · 서버 비용 0원</Text>
-        </View>
-        <View style={styles.vrToggle}>
-          <Text style={styles.vrToggleLabel}>Cardboard VR</Text>
-          <Switch
-            value={settings.vrMode}
-            onValueChange={(v) => onChangeSettings({ vrMode: v })}
-            trackColor={{ false: colors.border, true: colors.red }}
-            thumbColor={settings.vrMode ? colors.gold : '#CBD5E1'}
-          />
-        </View>
+    <ScrollView
+      style={styles.root}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
+      {/* 헤더 */}
+      <View style={styles.topRow}>
+        <Text style={styles.eyebrow}>OK복싱 트레이너</Text>
+        <Text style={styles.date}>{dateLabel}</Text>
       </View>
+      <Text style={styles.greeting}>{greetingForHour(today.getHours())},</Text>
+      <Text style={styles.title}>
+        오늘도 <Text style={styles.titleAccent}>한 라운드</Text> 어때요?
+      </Text>
 
-      {/* 입력 모드 선택 */}
-      <Card style={{ marginTop: spacing.lg }}>
-        <Text style={styles.cardTitle}>동작 인식 모드</Text>
-        <View style={styles.modeRow}>
-          {INPUT_MODES.map((mode) => (
-            <AppButton
-              key={mode}
-              label={INPUT_MODE_INFO[mode].short}
-              small
-              active={settings.inputMode === mode}
-              variant={settings.inputMode === mode ? 'primary' : 'secondary'}
-              onPress={() => onChangeSettings({ inputMode: mode })}
-              style={styles.modeBtn}
-            />
-          ))}
+      {/* 오늘의 코치 */}
+      <Card onPress={onOpenCoach} accessibilityLabel="오늘의 코치 변경" style={styles.coachCard}>
+        <View style={styles.coachRow}>
+          <CoachAvatar coachId={coach.id} size={68} />
+          <View style={styles.coachInfo}>
+            <Text style={styles.coachCaption}>오늘의 코치</Text>
+            <View style={styles.coachNameRow}>
+              <Text style={styles.coachName}>{coach.name}</Text>
+              <Chip
+                label={coach.style}
+                tone={coach.id === 'gwanjang' ? 'danger' : 'accentSoft'}
+                style={{ marginLeft: 8 }}
+              />
+            </View>
+            <Text style={styles.coachTagline} numberOfLines={2}>
+              “{coach.tagline}”
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.textFaint} />
         </View>
-        <Text style={styles.modeDesc}>{INPUT_MODE_INFO[settings.inputMode].description}</Text>
       </Card>
 
-      {/* 게임 모드 */}
-      <Pressable onPress={onStartMitt} style={({ pressed }) => [styles.menuCard, { opacity: pressed ? 0.8 : 1 }]}>
-        <View style={[styles.menuIcon, { backgroundColor: colors.gold + '22', borderColor: colors.gold }]}>
-          <Text style={styles.menuEmoji}>🥊</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.menuTitle}>미트 트레이닝</Text>
-          <Text style={styles.menuDesc}>
-            코치 콜에 맞춘 콤보 미트 — 잽·스트레이트·훅·어퍼컷을 정확도·반응속도·리듬으로 채점합니다.
-          </Text>
-        </View>
-        <Text style={styles.menuArrow}>›</Text>
-      </Pressable>
+      {/* 스트릭 + 이번 주 */}
+      <Card style={styles.streakCard}>
+        <View style={styles.streakRow}>
+          <View style={styles.streakLeft}>
+            <View style={styles.streakNumberRow}>
+              <Text style={styles.streakFlame}>🔥</Text>
+              <Text style={styles.streakNumber}>{streak}</Text>
+              <Text style={styles.streakUnit}>일</Text>
+            </View>
+            <Text style={styles.streakLabel}>연속 운동</Text>
+            <Text style={styles.weekTotal}>이번 주 {weekRounds}라운드</Text>
+          </View>
 
-      <Pressable onPress={onStartSparring} style={({ pressed }) => [styles.menuCard, { opacity: pressed ? 0.8 : 1 }]}>
-        <View style={[styles.menuIcon, { backgroundColor: colors.red + '22', borderColor: colors.red }]}>
-          <Text style={styles.menuEmoji}>🤜</Text>
+          <View style={{ width: chartWidth, height: chartHeight }}>
+            <Svg width={chartWidth} height={chartHeight}>
+              {week.map((day, i) => {
+                const barH = day.rounds > 0 ? Math.max(6, (day.rounds / maxRounds) * 46) : 4;
+                const x = i * groupW + (groupW - barW) / 2;
+                const y = chartBaseline - barH;
+                const fill = day.isToday ? colors.accent : day.rounds > 0 ? '#6F7F1F' : colors.track;
+                return (
+                  <React.Fragment key={day.dateKey}>
+                    {day.rounds > 0 ? (
+                      <SvgText
+                        x={x + barW / 2}
+                        y={y - 5}
+                        fontSize="9"
+                        fontWeight="700"
+                        fill={day.isToday ? colors.accent : colors.textDim}
+                        textAnchor="middle"
+                      >
+                        {day.rounds}
+                      </SvgText>
+                    ) : null}
+                    <Rect x={x} y={y} width={barW} height={barH} rx={5} fill={fill} />
+                    <SvgText
+                      x={i * groupW + groupW / 2}
+                      y={chartBaseline + 18}
+                      fontSize="10"
+                      fontWeight={day.isToday ? '800' : '600'}
+                      fill={day.isToday ? colors.accent : colors.textDim}
+                      textAnchor="middle"
+                    >
+                      {day.label}
+                    </SvgText>
+                  </React.Fragment>
+                );
+              })}
+            </Svg>
+          </View>
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.menuTitle}>스파링 + 바둑식 복기</Text>
-          <Text style={styles.menuDesc}>
-            인파이터·아웃복서·카운터 AI와 3라운드. 매 공방(수)을 기보처럼 앞뒤로 넘기며 가드 빈틈·피격 원인을
-            코칭 코멘트로 다시 봅니다.
-          </Text>
-        </View>
-        <Text style={styles.menuArrow}>›</Text>
-      </Pressable>
+      </Card>
 
-      <Pressable onPress={onOpenSettings} style={({ pressed }) => [styles.menuCard, { opacity: pressed ? 0.8 : 1 }]}>
-        <View style={[styles.menuIcon, { backgroundColor: colors.blue + '22', borderColor: colors.blue }]}>
-          <Text style={styles.menuEmoji}>⚙️</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.menuTitle}>설정 · 카메라 점검</Text>
-          <Text style={styles.menuDesc}>사운드·진동, 카메라 추적 엔진(프레임 차분/MediaPipe), 카메라 권한 점검.</Text>
-        </View>
-        <Text style={styles.menuArrow}>›</Text>
-      </Pressable>
-
-      {/* 최근 복기 */}
-      <SectionTitle text="최근 복기" right={recent.length > 0 ? '전체 보기 ›' : undefined} />
-      {recent.length === 0 ? (
-        <Card>
-          <Text style={styles.emptyText}>아직 저장된 스파링 복기가 없습니다. 스파링을 마치면 자동으로 기보가 저장됩니다.</Text>
-        </Card>
-      ) : (
-        recent.map((meta) => {
-          const info = resultInfo(meta.result);
+      {/* 빠른 시작 */}
+      <SectionHeader
+        title="빠른 시작"
+        subtitle="탭 한 번으로 라운드가 바로 시작돼요"
+        style={{ marginTop: spacing.xxl }}
+      />
+      <View style={styles.grid}>
+        {QUICK_ROUTINES.map((routine) => {
+          const isHiit = routine.tag === '고강도';
+          const tint = isHiit ? colors.danger : colors.accent;
+          const tintBg = isHiit ? colors.dangerMuted : colors.accentMuted;
           return (
-            <Pressable
-              key={meta.id}
-              onPress={() => onOpenReplay(meta.id)}
-              style={({ pressed }) => [styles.recentRow, { opacity: pressed ? 0.75 : 1 }]}
+            <Card
+              key={routine.id}
+              onPress={() => onStartRoutine(routine)}
+              accessibilityLabel={`${routine.name} 루틴 시작`}
+              style={[styles.routineCard, { width: cardWidth }]}
             >
-              <View style={{ flex: 1 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Pill text={info.label} color={info.color} />
-                  <Text style={styles.recentTitle}>vs {meta.styleName}</Text>
+              <View style={styles.routineTop}>
+                <View style={[styles.routineIcon, { backgroundColor: tintBg }]}>
+                  <Ionicons name={ROUTINE_ICONS[routine.id] ?? 'flame-outline'} size={19} color={tint} />
                 </View>
-                <Text style={styles.recentSub}>
-                  {formatDateTime(meta.createdAt)} · {meta.rounds}라운드 · 수 {meta.exchangeCount}개 · 판정 {meta.judgeScore.player}:
-                  {meta.judgeScore.ai}
+                <Chip label={routine.tag} tone={isHiit ? 'danger' : 'accentSoft'} />
+              </View>
+              <View>
+                <Text style={styles.routineName}>{routine.name}</Text>
+                <Text style={styles.routineSub} numberOfLines={1}>
+                  {routine.subtitle}
+                </Text>
+                <View style={styles.routineMetaRow}>
+                  <Text style={styles.routineMeta}>{routineDurationLabel(routine.config)}</Text>
+                  <View style={[styles.routineStart, { backgroundColor: tintBg }]}>
+                    <Ionicons name="play" size={12} color={tint} />
+                  </View>
+                </View>
+                <Text style={styles.routineRest}>
+                  {routine.config.restSec > 0 ? `휴식 ${routine.config.restSec}초` : '휴식 없음'}
                 </Text>
               </View>
-              <Text style={styles.menuArrow}>›</Text>
-            </Pressable>
+            </Card>
           );
-        })
-      )}
+        })}
+      </View>
 
-      <AppButton label="복기 보관함 전체 보기" variant="ghost" onPress={onOpenReplays} style={{ marginTop: spacing.md }} />
-
-      <Text style={styles.footerNote}>
-        모든 데이터는 기기에만 저장됩니다(AsyncStorage). 네트워크·서버 없이 동작합니다.
-      </Text>
+      <Text style={styles.footer}>라운드마다 코치가 콤보를 불러 주고, 기록은 자동 저장돼요.</Text>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: spacing.lg, paddingBottom: spacing.xxl },
-  heroRow: { flexDirection: 'row', alignItems: 'center' },
-  title: { color: colors.text, fontSize: 28, fontWeight: '900' },
-  subtitle: { color: colors.textDim, fontSize: 13, marginTop: 4 },
-  vrToggle: { alignItems: 'center' },
-  vrToggleLabel: { color: colors.textDim, fontSize: 11, fontWeight: '700', marginBottom: 4 },
-  cardTitle: { color: colors.text, fontSize: 15, fontWeight: '800', marginBottom: spacing.sm },
-  modeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  modeBtn: { marginRight: 6, marginBottom: 6 },
-  modeDesc: { color: colors.textDim, fontSize: 12, lineHeight: 18, marginTop: 4 },
-  menuCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    marginTop: spacing.md,
+  content: { paddingHorizontal: spacing.xl, paddingTop: spacing.lg, paddingBottom: spacing.xxxl },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  eyebrow: {
+    color: colors.accent,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 1.4,
   },
-  menuIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
-    borderWidth: 1,
+  date: { color: colors.textDim, fontSize: 12, fontWeight: '600' },
+  greeting: {
+    color: colors.textDim,
+    fontSize: 15,
+    fontWeight: '600',
+    marginTop: spacing.xl,
+  },
+  title: {
+    color: colors.text,
+    fontSize: 26,
+    fontWeight: '900',
+    letterSpacing: -0.8,
+    marginTop: 4,
+  },
+  titleAccent: { color: colors.accent },
+  coachCard: { marginTop: spacing.xl, padding: spacing.lg },
+  coachRow: { flexDirection: 'row', alignItems: 'center' },
+  coachInfo: { flex: 1, marginLeft: spacing.md + 2 },
+  coachCaption: { color: colors.textDim, fontSize: 11, fontWeight: '700', letterSpacing: 0.4 },
+  coachNameRow: { flexDirection: 'row', alignItems: 'center', marginTop: 3, flexWrap: 'wrap' },
+  coachName: { color: colors.text, fontSize: 19, fontWeight: '900', letterSpacing: -0.4 },
+  coachTagline: { color: colors.textDim, fontSize: 12, marginTop: 6, lineHeight: 17, fontWeight: '500' },
+  streakCard: { marginTop: spacing.md, padding: spacing.lg },
+  streakRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  streakLeft: { width: 100 },
+  streakNumberRow: { flexDirection: 'row', alignItems: 'flex-end' },
+  streakFlame: { fontSize: 20, marginBottom: 4 },
+  streakNumber: {
+    color: colors.text,
+    fontSize: 32,
+    fontWeight: '900',
+    marginLeft: 4,
+    letterSpacing: -1,
+    fontVariant: ['tabular-nums'],
+  },
+  streakUnit: { color: colors.textDim, fontSize: 14, fontWeight: '700', marginLeft: 3, marginBottom: 5 },
+  streakLabel: { color: colors.text, fontSize: 13, fontWeight: '700', marginTop: 2 },
+  weekTotal: { color: colors.textDim, fontSize: 11, marginTop: 4, fontWeight: '500' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  routineCard: { minHeight: 168, padding: spacing.lg - 2, justifyContent: 'space-between' },
+  routineTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  routineIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: spacing.md,
   },
-  menuEmoji: { fontSize: 22 },
-  menuTitle: { color: colors.text, fontSize: 17, fontWeight: '800' },
-  menuDesc: { color: colors.textDim, fontSize: 12, lineHeight: 18, marginTop: 3 },
-  menuArrow: { color: colors.textFaint, fontSize: 26, fontWeight: '300', marginLeft: 8 },
-  emptyText: { color: colors.textDim, fontSize: 13, lineHeight: 19 },
-  recentRow: {
-    flexDirection: 'row',
+  routineName: { color: colors.text, fontSize: 17, fontWeight: '800', letterSpacing: -0.4 },
+  routineSub: { color: colors.textDim, fontSize: 11, marginTop: 4, fontWeight: '500' },
+  routineMetaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 },
+  routineMeta: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  routineStart: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
-    backgroundColor: colors.bgElevated,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
+    justifyContent: 'center',
   },
-  recentTitle: { color: colors.text, fontSize: 15, fontWeight: '800' },
-  recentSub: { color: colors.textDim, fontSize: 11, marginTop: 4 },
-  footerNote: { color: colors.textFaint, fontSize: 11, marginTop: spacing.xl, textAlign: 'center', lineHeight: 16 },
+  routineRest: { color: colors.textDim, fontSize: 11, marginTop: 3, fontWeight: '500' },
+  footer: {
+    color: colors.textFaint,
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: spacing.xxl,
+    lineHeight: 17,
+  },
 });

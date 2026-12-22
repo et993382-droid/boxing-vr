@@ -1,65 +1,95 @@
 /**
- * 공용 UI 컴포넌트: 버튼·카드·게이지·탑뷰 링·타임라인 슬라이더·VR 스테레오 오버레이.
+ * 공용 UI 컴포넌트 — 다크 스튜디오 톤(라운드 카드·칩·토글·코치 아바타).
  */
 
-import React, { useMemo, useRef, useState } from 'react';
+import React from 'react';
 import {
-  PanResponder,
+  Image,
   Pressable,
   StyleSheet,
   Text,
   View,
+  type ImageStyle,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing } from '../theme';
-import type { RingPos } from '../game/ring';
-import { indexToRatio, ratioToIndex } from '../replay/ReplayTimeline';
+import { COACH_AVATARS } from '../assets/coaches';
+import type { CoachId } from '../core/types';
+
+export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
 // ---------------------------------------------------------------------------
 // 버튼
 // ---------------------------------------------------------------------------
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'gold' | 'blue';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'surface';
 
 export interface AppButtonProps {
   label: string;
   onPress?: () => void;
   variant?: ButtonVariant;
+  icon?: IconName;
   disabled?: boolean;
   small?: boolean;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
-  active?: boolean;
+  accessibilityLabel?: string;
 }
 
-export function AppButton({ label, onPress, variant = 'secondary', disabled, small, style, textStyle, active }: AppButtonProps) {
+export function AppButton({
+  label,
+  onPress,
+  variant = 'primary',
+  icon,
+  disabled,
+  small,
+  style,
+  textStyle,
+  accessibilityLabel,
+}: AppButtonProps) {
   const bg =
     variant === 'primary'
-      ? colors.red
-      : variant === 'gold'
-        ? colors.gold
-        : variant === 'blue'
-          ? colors.blue
-          : variant === 'danger'
-            ? colors.redDark
-            : variant === 'ghost'
-              ? 'transparent'
-              : colors.cardAlt;
-  const fg = variant === 'gold' ? colors.bg : colors.text;
+      ? colors.accent
+      : variant === 'danger'
+        ? colors.dangerMuted
+        : variant === 'ghost'
+          ? 'transparent'
+          : variant === 'surface'
+            ? colors.surface
+            : colors.surfaceAlt;
+  const fg =
+    variant === 'primary'
+      ? colors.accentText
+      : variant === 'danger'
+        ? colors.danger
+        : variant === 'ghost'
+          ? colors.textDim
+          : colors.text;
+
   return (
     <Pressable
       onPress={disabled ? undefined : onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [
         styles.button,
         small && styles.buttonSmall,
-        { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.75 : 1 },
-        variant === 'ghost' && { borderWidth: 1, borderColor: colors.border },
-        active && { borderWidth: 2, borderColor: colors.gold },
+        { backgroundColor: bg, opacity: disabled ? 0.35 : pressed ? 0.8 : 1 },
+        (variant === 'ghost' || variant === 'danger' || variant === 'surface') && {
+          borderWidth: 1,
+          borderColor: variant === 'danger' ? colors.danger : colors.border,
+        },
         style,
       ]}
     >
-      <Text style={[styles.buttonText, small && styles.buttonTextSmall, { color: fg }, textStyle]} numberOfLines={1}>
+      {icon ? <Ionicons name={icon} size={small ? 15 : 18} color={fg} style={styles.buttonIcon} /> : null}
+      <Text
+        style={[styles.buttonText, small && styles.buttonTextSmall, { color: fg }, textStyle]}
+        numberOfLines={1}
+      >
         {label}
       </Text>
     </Pressable>
@@ -67,463 +97,336 @@ export function AppButton({ label, onPress, variant = 'secondary', disabled, sma
 }
 
 // ---------------------------------------------------------------------------
-// 카드 / 필 / 게이지
+// 카드
 // ---------------------------------------------------------------------------
-export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+export interface CardProps {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  onPress?: () => void;
+  accessibilityLabel?: string;
+}
+
+export function Card({ children, style, onPress, accessibilityLabel }: CardProps) {
+  if (onPress) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        style={({ pressed }) => [styles.card, pressed && styles.cardPressed, style]}
+      >
+        {children}
+      </Pressable>
+    );
+  }
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
-export function Pill({ text, color = colors.blue, textColor }: { text: string; color?: string; textColor?: string }) {
+// ---------------------------------------------------------------------------
+// 칩
+// ---------------------------------------------------------------------------
+export type ChipTone = 'accent' | 'accentSoft' | 'danger' | 'neutral' | 'outline';
+
+export function Chip({
+  label,
+  tone = 'neutral',
+  icon,
+  style,
+  textStyle,
+}: {
+  label: string;
+  tone?: ChipTone;
+  icon?: IconName;
+  style?: StyleProp<ViewStyle>;
+  textStyle?: StyleProp<TextStyle>;
+}) {
+  const bg =
+    tone === 'accent'
+      ? colors.accent
+      : tone === 'accentSoft'
+        ? colors.accentMuted
+        : tone === 'danger'
+          ? colors.dangerMuted
+          : tone === 'outline'
+            ? 'transparent'
+            : colors.surfaceAlt;
+  const fg =
+    tone === 'accent'
+      ? colors.accentText
+      : tone === 'accentSoft'
+        ? colors.accent
+        : tone === 'danger'
+          ? colors.danger
+          : tone === 'outline'
+            ? colors.textDim
+            : colors.textDim;
   return (
-    <View style={[styles.pill, { backgroundColor: color + '33', borderColor: color }]}>
-      <Text style={[styles.pillText, { color: textColor ?? color }]} numberOfLines={1}>
-        {text}
+    <View
+      style={[
+        styles.chip,
+        { backgroundColor: bg },
+        tone === 'outline' && { borderWidth: 1, borderColor: colors.border },
+        style,
+      ]}
+    >
+      {icon ? <Ionicons name={icon} size={12} color={fg} style={{ marginRight: 3 }} /> : null}
+      <Text style={[styles.chipText, { color: fg }, textStyle]} numberOfLines={1}>
+        {label}
       </Text>
     </View>
   );
 }
 
-export function SectionTitle({ text, right }: { text: string; right?: string }) {
+// ---------------------------------------------------------------------------
+// 섹션 헤더
+// ---------------------------------------------------------------------------
+export function SectionHeader({
+  title,
+  subtitle,
+  right,
+  style,
+}: {
+  title: string;
+  subtitle?: string;
+  right?: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
   return (
-    <View style={styles.sectionTitleRow}>
-      <Text style={styles.sectionTitle}>{text}</Text>
-      {right ? <Text style={styles.sectionRight}>{right}</Text> : null}
+    <View style={[styles.sectionHeader, style]}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {subtitle ? <Text style={styles.sectionSubtitle}>{subtitle}</Text> : null}
+      </View>
+      {right}
     </View>
   );
 }
 
-export function HpBar({
+// ---------------------------------------------------------------------------
+// 토글 버튼 (사운드 / 음성 / 펀치 카운터)
+// ---------------------------------------------------------------------------
+export function ToggleButton({
   label,
-  value,
-  max,
-  color,
-  align = 'left',
-  rightText,
+  icon,
+  active,
+  onPress,
+  activeColor = colors.accent,
+  style,
 }: {
   label: string;
-  value: number;
-  max: number;
-  color: string;
-  align?: 'left' | 'right';
-  rightText?: string;
+  icon: IconName;
+  active: boolean;
+  onPress: () => void;
+  activeColor?: string;
+  style?: StyleProp<ViewStyle>;
 }) {
-  const ratio = Math.max(0, Math.min(1, value / Math.max(1, max)));
+  const fg = active ? colors.accentText : colors.textDim;
   return (
-    <View style={styles.hpWrap}>
-      <View style={[styles.hpLabelRow, align === 'right' && { flexDirection: 'row-reverse' }]}>
-        <Text style={styles.hpLabel}>{label}</Text>
-        <Text style={styles.hpValue}>{rightText ?? `${Math.round(value)}`}</Text>
-      </View>
-      <View style={[styles.hpTrack, align === 'right' && { transform: [{ scaleX: -1 }] }]}>
-        <View style={[styles.hpFill, { width: `${ratio * 100}%`, backgroundColor: color }]} />
-      </View>
-    </View>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// 탑뷰 링 (복기 화면)
-// ---------------------------------------------------------------------------
-export interface RingTopViewProps {
-  playerPos: RingPos;
-  aiPos: RingPos;
-  playerColor?: string;
-  aiColor?: string;
-  playerLabel?: string;
-  aiLabel?: string;
-  distanceText?: string;
-  size?: number;
-  playerGuard?: string;
-  aiGuard?: string;
-}
-
-export function RingTopView({
-  playerPos,
-  aiPos,
-  playerColor = colors.red,
-  aiColor = colors.blue,
-  playerLabel = '나',
-  aiLabel = '상대',
-  distanceText,
-  size = 170,
-  playerGuard,
-  aiGuard,
-}: RingTopViewProps) {
-  const pad = 18;
-  const [box, setBox] = useState(size);
-  const inner = Math.max(10, box - pad * 2);
-  const dot = 20;
-
-  const toPx = (p: RingPos) => {
-    const left = pad + ((p.x + 1) / 2) * inner - dot / 2;
-    const top = pad + (1 - p.z) * inner - dot / 2;
-    return { left, top };
-  };
-  const pp = toPx(playerPos);
-  const ap = toPx(aiPos);
-
-  // 두 점을 잇는 거리 선
-  const dx = ap.left - pp.left;
-  const dy = ap.top - pp.top;
-  const dist = Math.sqrt(dx * dx + dy * dy);
-  const angle = Math.atan2(dy, dx);
-
-  return (
-    <View
-      style={[styles.ringTop, { width: size, height: size }]}
-      onLayout={(e) => {
-        const w = e.nativeEvent.layout.width;
-        if (Math.abs(w - box) > 0.5) setBox(w);
-      }}
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: active }}
+      style={({ pressed }) => [
+        styles.toggle,
+        active ? { backgroundColor: activeColor, borderColor: activeColor } : null,
+        pressed && { opacity: 0.8 },
+        style,
+      ]}
     >
-      {/* 로프 힌트 */}
-      <View style={[styles.ringRope, { top: pad - 6, left: pad - 6, right: pad - 6 }]} />
-      <View style={[styles.ringRope, { bottom: pad - 6, left: pad - 6, right: pad - 6 }]} />
-      <View style={[styles.ringRope, { left: pad - 6, top: pad - 6, bottom: pad - 6 }]} />
-      <View style={[styles.ringRope, { right: pad - 6, top: pad - 6, bottom: pad - 6 }]} />
-      <View style={styles.ringCenter} />
-      {/* 거리 선 */}
-      {dist > 2 ? (
-        <View
-          style={{
-            position: 'absolute',
-            left: pp.left + dot / 2,
-            top: pp.top + dot / 2 - 1,
-            width: dist,
-            height: 2,
-            backgroundColor: colors.textFaint,
-            transform: [{ rotate: `${angle}rad` }],
-            transformOrigin: 'left center',
-          }}
-        />
-      ) : null}
-      <View style={[styles.ringDot, { left: pp.left, top: pp.top, backgroundColor: playerColor }]}>
-        <Text style={styles.ringDotText}>{playerLabel}</Text>
-      </View>
-      <View style={[styles.ringDot, { left: ap.left, top: ap.top, backgroundColor: aiColor }]}>
-        <Text style={styles.ringDotText}>{aiLabel}</Text>
-      </View>
-      {distanceText ? (
-        <View style={styles.ringDistanceBox}>
-          <Text style={styles.ringDistanceText}>{distanceText}</Text>
-        </View>
-      ) : null}
-      {playerGuard || aiGuard ? (
-        <View style={styles.ringGuardRow}>
-          <Text style={styles.ringGuardText}>나: {playerGuard ?? '-'}</Text>
-          <Text style={styles.ringGuardText}>상대: {aiGuard ?? '-'}</Text>
-        </View>
-      ) : null}
-    </View>
+      <Ionicons name={icon} size={15} color={fg} />
+      <Text style={[styles.toggleText, { color: fg }]} numberOfLines={1}>
+        {label}
+      </Text>
+      <View style={[styles.toggleDot, { backgroundColor: active ? colors.accentText : colors.border }]} />
+    </Pressable>
   );
 }
 
 // ---------------------------------------------------------------------------
-// 바둑 복기 타임라인 슬라이더
+// 코치 아바타
 // ---------------------------------------------------------------------------
-export interface TimelineSliderProps {
-  total: number;
-  index: number;
-  onSeek: (index: number) => void;
-  /** 각 수의 마커 색 (선택) */
-  markers?: string[];
-  height?: number;
-}
-
-export function TimelineSlider({ total, index, onSeek, markers, height = 40 }: TimelineSliderProps) {
-  const [width, setWidth] = useState(0);
-  const widthRef = useRef(0);
-  const totalRef = useRef(total);
-  const onSeekRef = useRef(onSeek);
-  widthRef.current = width;
-  totalRef.current = total;
-  onSeekRef.current = onSeek;
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: (evt) => {
-          const x = evt.nativeEvent.locationX;
-          if (widthRef.current > 0) onSeekRef.current(ratioToIndex(x / widthRef.current, totalRef.current));
-        },
-        onPanResponderMove: (evt) => {
-          const x = evt.nativeEvent.locationX;
-          if (widthRef.current > 0) onSeekRef.current(ratioToIndex(x / widthRef.current, totalRef.current));
-        },
-      }),
-    [],
-  );
-
-  const ratio = indexToRatio(index, total);
-  const thumbLeft = ratio * width - 11;
-
-  return (
-    <View
-      style={[styles.sliderWrap, { height }]}
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      {...panResponder.panHandlers}
-    >
-      <View style={styles.sliderTrack} />
-      {/* 진행 채움 */}
-      <View style={[styles.sliderFill, { width: Math.max(0, ratio * width) }]} />
-      {/* 수 마커 */}
-      {markers && total > 0
-        ? markers.map((c, i) => (
-            <View
-              key={i}
-              style={[
-                styles.sliderMarker,
-                { left: indexToRatio(i, total) * width - 2, backgroundColor: c, opacity: i === index ? 1 : 0.7 },
-              ]}
-            />
-          ))
-        : null}
-      <View style={[styles.sliderThumb, { left: Math.max(-2, Math.min(width - 20, thumbLeft)) }]} />
-    </View>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// VR 스테레오 HUD (좌/우 눈에 같은 내용을 반씩)
-// ---------------------------------------------------------------------------
-export function StereoHUD({
-  topText,
-  mainText,
-  subText,
-  color = colors.text,
+export function CoachAvatar({
+  coachId,
+  size = 48,
+  style,
 }: {
-  topText?: string;
-  mainText: string;
-  subText?: string;
-  color?: string;
+  coachId: CoachId;
+  size?: number;
+  style?: StyleProp<ImageStyle>;
 }) {
   return (
-    <View style={styles.stereoRow} pointerEvents="none">
-      {[0, 1].map((eye) => (
-        <View key={eye} style={styles.stereoEye}>
-          {topText ? <Text style={styles.stereoTop}>{topText}</Text> : null}
-          <Text style={[styles.stereoMain, { color }]} numberOfLines={2}>
-            {mainText}
-          </Text>
-          {subText ? <Text style={styles.stereoSub}>{subText}</Text> : null}
-        </View>
-      ))}
+    <Image
+      source={COACH_AVATARS[coachId]}
+      accessibilityIgnoresInvertColors
+      style={[
+        { width: size, height: size, borderRadius: size / 2, backgroundColor: colors.surfaceAlt },
+        style,
+      ]}
+      resizeMode="cover"
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 메트릭 카드 (기록 화면 2×2)
+// ---------------------------------------------------------------------------
+export function MetricCard({
+  label,
+  value,
+  unit,
+  icon,
+  accent = colors.text,
+}: {
+  label: string;
+  value: string;
+  unit?: string;
+  icon?: IconName;
+  accent?: string;
+}) {
+  return (
+    <View style={styles.metricCard}>
+      <View style={styles.metricTop}>
+        <Text style={styles.metricLabel} numberOfLines={1}>
+          {label}
+        </Text>
+        {icon ? <Ionicons name={icon} size={15} color={colors.textFaint} /> : null}
+      </View>
+      <View style={styles.metricValueRow}>
+        <Text style={[styles.metricValue, { color: accent }]} numberOfLines={1} adjustsFontSizeToFit>
+          {value}
+        </Text>
+        {unit ? <Text style={styles.metricUnit}>{unit}</Text> : null}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderRadius: radius.md,
+    minHeight: 48,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.xl,
     alignItems: 'center',
     justifyContent: 'center',
+    flexDirection: 'row',
   },
   buttonSmall: {
-    paddingVertical: 7,
-    paddingHorizontal: 10,
-    borderRadius: radius.sm,
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+  },
+  buttonIcon: {
+    marginRight: 6,
   },
   buttonText: {
-    color: colors.text,
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '800',
+    letterSpacing: -0.2,
   },
   buttonTextSmall: {
     fontSize: 13,
-  },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  pill: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    marginRight: 6,
-    marginBottom: 4,
-  },
-  pillText: {
-    fontSize: 11,
     fontWeight: '700',
   },
-  sectionTitleRow: {
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+  },
+  cardPressed: {
+    opacity: 0.85,
+  },
+  chip: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: spacing.lg,
-    marginBottom: spacing.sm,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  chipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    marginBottom: spacing.md,
   },
   sectionTitle: {
     color: colors.text,
-    fontSize: 16,
+    fontSize: 19,
     fontWeight: '800',
+    letterSpacing: -0.4,
   },
-  sectionRight: {
+  sectionSubtitle: {
     color: colors.textDim,
     fontSize: 12,
+    marginTop: 3,
+    fontWeight: '500',
   },
-  hpWrap: {
-    flex: 1,
-    marginHorizontal: 4,
-  },
-  hpLabelRow: {
+  toggle: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 3,
-  },
-  hpLabel: {
-    color: colors.textDim,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  hpValue: {
-    color: colors.text,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  hpTrack: {
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#0B1220',
-    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceAlt,
     borderWidth: 1,
     borderColor: colors.border,
+    minHeight: 40,
   },
-  hpFill: {
-    height: '100%',
+  toggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginLeft: 5,
+    marginRight: 6,
+    letterSpacing: -0.2,
+  },
+  toggleDot: {
+    width: 7,
+    height: 7,
     borderRadius: 4,
   },
-  ringTop: {
-    backgroundColor: '#0E1B36',
-    borderRadius: radius.md,
-    borderWidth: 2,
-    borderColor: '#1E3A8A',
-    overflow: 'hidden',
-  },
-  ringRope: {
-    position: 'absolute',
-    borderColor: 'rgba(248,250,252,0.35)',
+  metricCard: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
     borderWidth: 1,
-  },
-  ringCenter: {
-    position: 'absolute',
-    left: '50%',
-    top: '50%',
-    width: 26,
-    height: 26,
-    marginLeft: -13,
-    marginTop: -13,
-    borderRadius: 13,
-    borderWidth: 2,
-    borderColor: 'rgba(250,204,21,0.5)',
-  },
-  ringDot: {
-    position: 'absolute',
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#fff',
-  },
-  ringDotText: {
-    color: '#fff',
-    fontSize: 8,
-    fontWeight: '900',
-  },
-  ringDistanceBox: {
-    position: 'absolute',
-    right: 6,
-    top: 4,
-    backgroundColor: 'rgba(5,8,16,0.7)',
-    borderRadius: 6,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-  },
-  ringDistanceText: {
-    color: colors.text,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  ringGuardRow: {
-    position: 'absolute',
-    left: 4,
-    right: 4,
-    bottom: 2,
-    flexDirection: 'row',
+    borderColor: colors.border,
+    padding: spacing.lg,
+    minHeight: 104,
     justifyContent: 'space-between',
   },
-  ringGuardText: {
-    color: colors.textDim,
-    fontSize: 9,
-    fontWeight: '600',
-  },
-  sliderWrap: {
-    justifyContent: 'center',
-    paddingHorizontal: 12,
-  },
-  sliderTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#1E2B48',
-  },
-  sliderFill: {
-    position: 'absolute',
-    left: 12,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.gold,
-    maxWidth: '100%',
-  },
-  sliderMarker: {
-    position: 'absolute',
-    top: 12,
-    width: 4,
-    height: 16,
-    borderRadius: 2,
-  },
-  sliderThumb: {
-    position: 'absolute',
-    top: 9,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.gold,
-    borderWidth: 3,
-    borderColor: colors.bg,
-  },
-  stereoRow: {
+  metricTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
   },
-  stereoEye: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: 6,
-  },
-  stereoTop: {
+  metricLabel: {
     color: colors.textDim,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  stereoMain: {
-    fontSize: 20,
-    fontWeight: '900',
-    textAlign: 'center',
-  },
-  stereoSub: {
-    color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
+    letterSpacing: -0.1,
+  },
+  metricValueRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    marginTop: spacing.sm,
+  },
+  metricValue: {
+    fontSize: 30,
+    fontWeight: '900',
+    letterSpacing: -1,
+    fontVariant: ['tabular-nums'],
+  },
+  metricUnit: {
+    color: colors.textDim,
+    fontSize: 13,
+    fontWeight: '700',
+    marginLeft: 5,
+    marginBottom: 4,
   },
 });

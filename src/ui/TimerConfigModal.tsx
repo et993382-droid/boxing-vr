@@ -1,0 +1,265 @@
+/**
+ * 타이머 커스텀 설정 모달 — 라운드/휴식/준비/세트를 원탭(+/-)으로 조정.
+ */
+
+import React, { useEffect, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { colors, radius, spacing } from '../theme';
+import {
+  TIMER_RANGES,
+  defaultComboIntervalSec,
+  formatClock,
+  normalizeConfig,
+  totalPlannedMs,
+} from '../core/timerMachine';
+import type { TimerConfig } from '../core/types';
+import { AppButton } from './components';
+
+export interface TimerConfigModalProps {
+  visible: boolean;
+  config: TimerConfig;
+  onClose: () => void;
+  onApply: (config: TimerConfig) => void;
+}
+
+function secLabel(sec: number): string {
+  if (sec <= 0) return '없음';
+  if (sec < 60) return `${sec}초`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s > 0 ? `${m}분 ${s}초` : `${m}분`;
+}
+
+function StepperRow({
+  label,
+  valueLabel,
+  onMinus,
+  onPlus,
+  minusDisabled,
+  plusDisabled,
+}: {
+  label: string;
+  valueLabel: string;
+  onMinus: () => void;
+  onPlus: () => void;
+  minusDisabled: boolean;
+  plusDisabled: boolean;
+}) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.rowLabel}>{label}</Text>
+      <View style={styles.stepper}>
+        <Pressable
+          onPress={minusDisabled ? undefined : onMinus}
+          accessibilityRole="button"
+          accessibilityLabel={`${label} 줄이기`}
+          style={({ pressed }) => [
+            styles.stepBtn,
+            minusDisabled && { opacity: 0.3 },
+            pressed && { backgroundColor: colors.border },
+          ]}
+        >
+          <Ionicons name="remove" size={18} color={colors.text} />
+        </Pressable>
+        <Text style={styles.stepValue} numberOfLines={1}>
+          {valueLabel}
+        </Text>
+        <Pressable
+          onPress={plusDisabled ? undefined : onPlus}
+          accessibilityRole="button"
+          accessibilityLabel={`${label} 늘리기`}
+          style={({ pressed }) => [
+            styles.stepBtn,
+            plusDisabled && { opacity: 0.3 },
+            pressed && { backgroundColor: colors.border },
+          ]}
+        >
+          <Ionicons name="add" size={18} color={colors.text} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+export function TimerConfigModal({ visible, config, onClose, onApply }: TimerConfigModalProps) {
+  const [draft, setDraft] = useState<TimerConfig>(() => normalizeConfig(config));
+
+  useEffect(() => {
+    if (visible) setDraft(normalizeConfig(config));
+  }, [visible, config]);
+
+  const adjust = (key: 'rounds' | 'roundSec' | 'restSec' | 'readySec' | 'sets', direction: 1 | -1) => {
+    setDraft((prev) => {
+      const range = TIMER_RANGES[key];
+      const nextValue = Math.max(range.min, Math.min(range.max, prev[key] + range.step * direction));
+      const next = { ...prev, [key]: nextValue };
+      if (key === 'roundSec') next.comboIntervalSec = defaultComboIntervalSec(nextValue);
+      return next;
+    });
+  };
+
+  const plannedSec = Math.round(totalPlannedMs(draft) / 1000);
+  const totalRounds = draft.rounds * draft.sets;
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="설정 닫기" />
+        <View style={styles.sheet}>
+          <View style={styles.header}>
+            <View>
+              <Text style={styles.kicker}>라운드 세팅</Text>
+              <Text style={styles.title}>타이머 설정</Text>
+            </View>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="닫기"
+              style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
+            >
+              <Ionicons name="close" size={20} color={colors.text} />
+            </Pressable>
+          </View>
+
+          <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
+            <StepperRow
+              label="라운드 수"
+              valueLabel={`${draft.rounds}라운드`}
+              onMinus={() => adjust('rounds', -1)}
+              onPlus={() => adjust('rounds', 1)}
+              minusDisabled={draft.rounds <= TIMER_RANGES.rounds.min}
+              plusDisabled={draft.rounds >= TIMER_RANGES.rounds.max}
+            />
+            <StepperRow
+              label="라운드 시간"
+              valueLabel={formatClock(draft.roundSec * 1000)}
+              onMinus={() => adjust('roundSec', -1)}
+              onPlus={() => adjust('roundSec', 1)}
+              minusDisabled={draft.roundSec <= TIMER_RANGES.roundSec.min}
+              plusDisabled={draft.roundSec >= TIMER_RANGES.roundSec.max}
+            />
+            <StepperRow
+              label="휴식 시간"
+              valueLabel={secLabel(draft.restSec)}
+              onMinus={() => adjust('restSec', -1)}
+              onPlus={() => adjust('restSec', 1)}
+              minusDisabled={draft.restSec <= TIMER_RANGES.restSec.min}
+              plusDisabled={draft.restSec >= TIMER_RANGES.restSec.max}
+            />
+            <StepperRow
+              label="준비 시간"
+              valueLabel={secLabel(draft.readySec)}
+              onMinus={() => adjust('readySec', -1)}
+              onPlus={() => adjust('readySec', 1)}
+              minusDisabled={draft.readySec <= TIMER_RANGES.readySec.min}
+              plusDisabled={draft.readySec >= TIMER_RANGES.readySec.max}
+            />
+            <StepperRow
+              label="세트 수"
+              valueLabel={`${draft.sets}세트`}
+              onMinus={() => adjust('sets', -1)}
+              onPlus={() => adjust('sets', 1)}
+              minusDisabled={draft.sets <= TIMER_RANGES.sets.min}
+              plusDisabled={draft.sets >= TIMER_RANGES.sets.max}
+            />
+
+            <View style={styles.summaryBox}>
+              <Ionicons name="timer-outline" size={16} color={colors.accent} />
+              <Text style={styles.summaryText}>
+                총 {totalRounds}라운드 · 예상 {secLabel(plannedSec)}
+                {draft.sets > 1 ? ` (${draft.sets}세트 × ${draft.rounds}라운드)` : ''}
+              </Text>
+            </View>
+          </ScrollView>
+
+          <View style={styles.actions}>
+            <AppButton label="취소" variant="ghost" onPress={onClose} style={styles.actionBtn} />
+            <AppButton
+              label="적용하기"
+              variant="primary"
+              icon="checkmark"
+              onPress={() => onApply(normalizeConfig(draft))}
+              style={styles.actionBtn}
+            />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.xl + 4,
+    borderTopRightRadius: radius.xl + 4,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.xxl,
+    maxHeight: '86%',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.lg,
+  },
+  kicker: { color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  title: { color: colors.text, fontSize: 21, fontWeight: '900', marginTop: 2, letterSpacing: -0.5 },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  rowLabel: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  stepper: { flexDirection: 'row', alignItems: 'center' },
+  stepBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepValue: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '800',
+    minWidth: 86,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  summaryBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.accentMuted,
+    borderRadius: radius.md,
+    paddingVertical: 10,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.lg,
+  },
+  summaryText: { color: colors.accent, fontSize: 12, fontWeight: '700', marginLeft: 6, flex: 1 },
+  actions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
+  actionBtn: { flex: 1 },
+});
