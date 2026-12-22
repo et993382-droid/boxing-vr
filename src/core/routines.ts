@@ -2,6 +2,7 @@
  * 홈 화면의 원클릭 '빠른 시작' 루틴 4종.
  */
 
+import { LEVEL_TEMPO_PROFILE } from './comboCallout';
 import type { Level, TimerConfig } from './types';
 
 export interface Routine {
@@ -25,7 +26,14 @@ export const QUICK_ROUTINES: Routine[] = [
     tag: '입문',
     level: 'beginner',
     icon: 'body-outline',
-    config: { rounds: 3, roundSec: 60, restSec: 30, readySec: 5, sets: 1, comboIntervalSec: 1.1 },
+    config: {
+      rounds: 3,
+      roundSec: 60,
+      restSec: 30,
+      readySec: 5,
+      sets: 1,
+      comboIntervalSec: LEVEL_TEMPO_PROFILE.beginner.defaultGapSec,
+    },
   },
   {
     id: 'standard-boxing',
@@ -34,7 +42,14 @@ export const QUICK_ROUTINES: Routine[] = [
     tag: '중급',
     level: 'intermediate',
     icon: 'flame-outline',
-    config: { rounds: 3, roundSec: 180, restSec: 60, readySec: 5, sets: 1, comboIntervalSec: 1.1 },
+    config: {
+      rounds: 3,
+      roundSec: 180,
+      restSec: 60,
+      readySec: 5,
+      sets: 1,
+      comboIntervalSec: LEVEL_TEMPO_PROFILE.intermediate.defaultGapSec,
+    },
   },
   {
     id: 'hiit-storm',
@@ -43,7 +58,14 @@ export const QUICK_ROUTINES: Routine[] = [
     tag: '고강도',
     level: 'advanced',
     icon: 'flash-outline',
-    config: { rounds: 6, roundSec: 30, restSec: 20, readySec: 5, sets: 1, comboIntervalSec: 0.6 },
+    config: {
+      rounds: 6,
+      roundSec: 30,
+      restSec: 20,
+      readySec: 5,
+      sets: 1,
+      comboIntervalSec: LEVEL_TEMPO_PROFILE.advanced.defaultGapSec,
+    },
   },
   {
     id: 'sparring-prep',
@@ -52,7 +74,14 @@ export const QUICK_ROUTINES: Routine[] = [
     tag: '고급',
     level: 'advanced',
     icon: 'shield-checkmark-outline',
-    config: { rounds: 5, roundSec: 120, restSec: 45, readySec: 5, sets: 1, comboIntervalSec: 1.1 },
+    config: {
+      rounds: 5,
+      roundSec: 120,
+      restSec: 45,
+      readySec: 5,
+      sets: 1,
+      comboIntervalSec: LEVEL_TEMPO_PROFILE.advanced.defaultGapSec,
+    },
   },
 ];
 

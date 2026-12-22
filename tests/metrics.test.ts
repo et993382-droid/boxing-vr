@@ -11,6 +11,7 @@ import {
   summarizeSessions,
 } from '../src/core/metrics';
 import { QUICK_ROUTINES, getRoutine, routineDurationLabel } from '../src/core/routines';
+import { LEVEL_TEMPO_PROFILE } from '../src/core/comboCallout';
 import { normalizeConfig } from '../src/core/timerMachine';
 import type { Session } from '../src/core/types';
 
@@ -195,7 +196,13 @@ describe('routines — 빠른 시작 루틴 4종', () => {
       expect(normalizeConfig(r.config)).toEqual(r.config); // 범위 안의 유효한 설정
       expect(r.subtitle.length).toBeGreaterThan(0);
       expect(r.icon.length).toBeGreaterThan(0);
+      // 빠른 시작 루틴의 기본 콤보 휴식은 루틴 난이도의 템포 프로필과 정확히 맞는다
+      expect(r.config.comboIntervalSec).toBe(LEVEL_TEMPO_PROFILE[r.level].defaultGapSec);
     }
+    expect(shadow.config.comboIntervalSec).toBe(2.0);
+    expect(standard.config.comboIntervalSec).toBe(1.2);
+    expect(hiit.config.comboIntervalSec).toBe(0.7);
+    expect(sparring.config.comboIntervalSec).toBe(0.7);
   });
 
   it('routineDurationLabel 이 "1분 × 3R" 형식으로 표기한다', () => {

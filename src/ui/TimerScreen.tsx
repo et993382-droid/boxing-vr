@@ -28,9 +28,9 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { Accelerometer } from 'expo-sensors';
 import { colors, radius, spacing } from '../theme';
 import { getCoach, pickCoachLine } from '../core/coaches';
-import { comboCalloutText } from '../core/combos';
+import { LEVEL_LABELS, comboCalloutText } from '../core/combos';
 import { createComboPicker } from '../core/comboPicker';
-import { ComboCalloutController } from '../core/comboCallout';
+import { ComboCalloutController, LEVEL_TEMPO_PROFILE } from '../core/comboCallout';
 import { buildSession, shouldRecordSession } from '../core/metrics';
 import { PunchDetector } from '../core/punchDetector';
 import { QUICK_ROUTINES } from '../core/routines';
@@ -192,7 +192,10 @@ export function TimerScreen(props: TimerScreenProps) {
             coachId: s.selectedCoachId,
             customCombos: s.customCombos,
           });
-          const controller = new ComboCalloutController(picker, cfg.roundSec, cfg.comboIntervalSec);
+          const controller = new ComboCalloutController(picker, cfg.roundSec, {
+            level: metaRef.current.level,
+            recoveryGapSec: cfg.comboIntervalSec,
+          });
           controller.startRound();
           calloutRef.current = controller;
           setCueText(pickCoachLine(coachNow.roundCallouts, ev.round - 1));
@@ -823,6 +826,8 @@ export function TimerScreen(props: TimerScreenProps) {
               라운드 {timer.config.rounds}개 · {formatClock(timer.config.roundSec * 1000)} 씩 · 휴식{' '}
               {timer.config.restSec}초
               {timer.config.sets > 1 ? ` · ${timer.config.sets}세트` : ''}
+              {'\n'}콤보 템포: {LEVEL_LABELS[meta.level]} · {LEVEL_TEMPO_PROFILE[meta.level].label} (기본 휴식{' '}
+              {LEVEL_TEMPO_PROFILE[meta.level].defaultGapSec}초)
             </Text>
           ) : null}
         </View>
@@ -831,6 +836,7 @@ export function TimerScreen(props: TimerScreenProps) {
       <TimerConfigModal
         visible={configModalVisible}
         config={timer.config}
+        level={meta.level}
         onClose={() => setConfigModalVisible(false)}
         onApply={handleApplyConfig}
       />
