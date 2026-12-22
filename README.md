@@ -53,12 +53,12 @@
 
 ### 2) 타이머 (`TimerScreen` — 실전 훈련)
 - `react-native-svg` 원형 진행 링 + 굵은 tabular 숫자(`03:00`) + 페이즈 배지(`준비` / `라운드` / `휴식` / `완료` / `일시정지`)
-- **실시간 콤보 콜아웃 배너**: 라운드 시작 1.5초 뒤 첫 콤보, 이후 **방금 부른 콤보의 실제 소요 시간(녹음 음성 길이 + 동작 시간 + 콤보 간 휴식)만큼만 확보하고 바로 다음 콤보로 넘어가는 타이트한 템포**(라운드 종료 1.8초 전까지). `원 · 투 · 훅!` 이 크게 번쩍 등장 — 선택 코치 미니 아바타 + 한 줄 힌트 + `combo_tick.wav` + 햅틱(`expo-haptics`) + 선택형 **실제 코치 음성**(사전 녹음 MP3 37종, `ko-kr-podcaster-9`)
+- **실시간 콤보 콜아웃 배너**: **난이도에 따라 콤보 템포가 자동으로 조절**된다 — 첫 콤보는 입문 2.2초 · 중급 1.5초 · 고급 1.2초 뒤, 이후 **방금 부른 콤보의 실제 소요 시간(녹음 음성 길이 + 난이도별 동작 시간 + 콤보 간 휴식)만큼만 확보하고 바로 다음 콤보로 넘어간다**(라운드 종료 1.8초 전까지). 음성 재생 속도는 1.0x 그대로 두고 동작·휴식 간격만 조절한다. `원 · 투 · 훅!` 이 크게 번쩍 등장 — 선택 코치 미니 아바타 + 한 줄 힌트 + `combo_tick.wav` + 햅틱(`expo-haptics`) + 선택형 **실제 코치 음성**(사전 녹음 MP3 37종, `Charon`)
 - **토글 3종** (전역 저장)
   - 소리 ON/OFF (`expo-audio`)
   - 음성 콜아웃 ON/OFF (사전 녹음 코치 음성 MP3 우선, 내 콤보만 `expo-speech` TTS 폴백)
   - 펀치 카운터 ON/OFF (`expo-sensors` 가속도계 스파이크 감지 + 쿨다운/재무장, 폰 없이 할 때는 꺼 두면 타이머만 깔끔하게 동작)
-- **라운드/휴식/준비/세트/콤보 간 휴식 커스텀 설정 모달** — +/- 원탭 조정(라운드 1~12, 라운드 시간 15초~10분, 휴식 0~5분, 준비 0~15초, 세트 1~5, 콤보 간 휴식 0.6 / 1.1 / 2 / 3초 · 기본 1.1초)
+- **라운드/휴식/준비/세트/콤보 간 휴식 커스텀 설정 모달** — +/- 원탭 조정(라운드 1~12, 라운드 시간 15초~10분, 휴식 0~5분, 준비 0~15초, 세트 1~5, 콤보 간 휴식 0.6 / 0.7 / 1.2 / 2 / 3.5초). 콤보 간 휴식은 **난이도별 자동 기본값**(입문 2.0초 · 중급 1.2초 · 고급 0.7초)을 안내하고, 스테퍼로 바꾸면 수동 설정으로 유지된다
 - `expo-keep-awake` 로 훈련 중 화면 꺼짐 방지
 - **라운드 완주/종료 시 자동 기록 저장** + 완료 요약 카드(완료 라운드, 총 시간, 추정 칼로리, 펀치 수) · `한 번 더` / `홈으로`
 - 사운드 큐: 라운드 시작 `bell_start.wav` · 10초 전 딱딱이 `clapper_10s.wav` · 콤보 전환 `combo_tick.wav` · 전체 종료 `bell_end.wav`(3연타)
@@ -97,15 +97,23 @@ npm run sounds:check  # python3 scripts/validate_sounds.py — 형식/길이/피
 
 ## 3-1. 실제 코치 음성 37종 (사전 녹음 MP3)
 
-`expo-speech` 기계음 대신 실제 코치처럼 말하는 한국어 음성을 앱에 내장합니다. 단일 목소리 `ko-kr-podcaster-9`(남자, 에너지 있는 친근한 호스트 톤)로 기본 콤보 36종과 10초 콜아웃을 녹음했습니다.
+`expo-speech` 기계음 대신 실제 코치처럼 말하는 한국어 음성을 앱에 내장합니다. 단일 목소리 `Charon`(남성, 낮고 묵직·시크한 톤)으로 기본 콤보 36종과 10초 콜아웃 37종 전부를 새로 녹음해 교체했습니다. (PR #4의 `ko-kr-podcaster-9` 음성을 전량 대체)
 
 - `assets/voices/combos/<combo.id>.mp3` — 기본 콤보 36종, 문구는 `comboSpeechText(combo)` 그대로 (`원투!`, `원투훅!`, `원투 위빙 훅!` …)
 - `assets/voices/clapper_10s.mp3` — `"10초 남았어요! 마무리!"`
-- 형식: MP3 · 24kHz · mono · 64kbps, 앞뒤 무음 트리밍, **총 37개 · 325,148B(약 317.5KB)**
-- 대표 길이: `b-1-2` 원투 0.61s · `b-1-2-3` 원투훅 0.52s · `i-1-2-3-2` 원투훅투 0.90s · `a-1-2-3-4-3-2`(6연타) 1.59s · 최장 `a-1-2-3-slip-2-4-3` 1.82s · `clapper_10s` 1.55s (실측값은 `src/audio/voiceDurations.ts`)
+- 형식: MP3 · 24kHz · mono · 64kbps, 앞뒤 무음 트리밍, **총 37개 · 309,020B(약 301.8KB)**
+- 대표 길이: `b-1-2` 원투 0.47s · `b-1-2-3` 원투훅 0.55s · `i-1-2-3-2` 원투훅투 0.84s · `a-1-2-3-4-3-2`(6연타) 1.28s · 최장 `a-1-2-3-2-slip-weave-4-3` 1.91s · `clapper_10s` 1.26s (실측값은 `src/audio/voiceDurations.ts`)
 - 재생: `src/audio/voicePlayer.ts` — `expo-audio`로 지연 생성·LRU 6개 캐시, 새 콤보가 오면 직전 재생을 멈추고 즉시 재생. 내 콤보(매핑 없는 id)나 재생 실패 시에만 `expo-speech`(`speakKo`)로 폴백
-- 생성 방식: `speech` CLI로 10개 단위 4개 배치를 `<long pause>` 구분으로 뽑고, `ffmpeg silencedetect`로 자동 슬라이싱 → 앞뒤 무음 트리밍 → 64kbps MP3
-- **콤보 템포**: `src/core/comboCallout.ts` — `음성 길이 + (펀치 350ms·방어 480ms) + 콤보 간 휴식(기본 1.1초)` (최소 1.8초 보장) 만큼만 확보하고 동적으로 다음 콜아웃 시각을 계산. 예) `원투!`(0.61s) → 0.61 + 0.70 + 1.10 ≈ **2.41초**, 8연타 `원투훅투 슬립 위빙 어퍼훅!`(1.59s) → 1.59 + 3.06 + 1.10 ≈ **5.75초**
+- 생성 방식: `speech` CLI(`--voice Charon`)로 10개 단위 4개 배치(10+10+10+7)를 `<long pause><long pause>` 구분으로 뽑고, `ffmpeg silencedetect`로 자동 슬라이싱 → 앞뒤 무음 트리밍 → 64kbps MP3
+- **콤보 템포(난이도별 자동 조절)**: `src/core/comboCallout.ts` — `음성 길이 + 난이도별 동작 시간 + 콤보 간 휴식`(최소 시간 보장)을 동적으로 계산. 음성 재생 속도는 건드리지 않고 동작·휴식 간격만 난이도에 맞춘다
+
+  | 난이도 | 라벨 | 펀치 | 방어(슬립·위빙) | 기본 휴식 | 최소 시간 | 첫 콜아웃 |
+  |---|---|---|---|---|---|---|
+  | 입문 `beginner` | 여유 템포 | 550ms | 720ms | 2.0초 | 3.2초 | 2.2초 |
+  | 중급 `intermediate` | 보통 템포 | 390ms | 520ms | 1.2초 | 2.2초 | 1.5초 |
+  | 고급 `advanced` | 빠른 템포 | 300ms | 420ms | 0.7초 | 1.8초 | 1.2초 |
+
+  예) `원투!`(0.470s) → 입문 **3.57초** · 중급 **2.45초** · 고급 **1.80초**(최소 시간 클램프) / `원투훅!`(0.551s) → 입문 **4.20초** · 중급 **2.92초** · 고급 **2.15초** / 6연타 `원투훅어퍼훅투!`(1.277s) → 입문 **6.58초** · 중급 **4.82초** · 고급 **3.78초**
 
 ---
 
@@ -128,7 +136,7 @@ npm run sounds:check  # python3 scripts/validate_sounds.py — 형식/길이/피
 - `expo-keep-awake` — 훈련 중 화면 꺼짐 방지
 - `@react-native-async-storage/async-storage` — 로컬 저장
 - `expo-splash-screen` — 스플래시 (`#0E0F12` 다크)
-- 개발: `vitest` (단위 테스트 165개), `typescript`, `babel-preset-expo`
+- 개발: `vitest` (단위 테스트 175개), `typescript`, `babel-preset-expo`
 
 ### Android 권한
 - `android.permission.VIBRATE` 만 선언합니다. 카메라 권한/3D 관련 네이티브 모듈이 없습니다.
@@ -157,7 +165,7 @@ src/
     coaches.ts               # 코치 4인 데이터/한마디
     combos.ts                # 펀치 토큰 · 콤보 사전 36종 · 내 콤보 검증/생성
     comboPicker.ts           # 코치·레벨별 콤보 선택기 (coachBias, 직전 콤보 회피, 시드 RNG)
-    comboCallout.ts          # 동적·타이트 콤보 콜아웃 스케줄러 (음성 길이+동작+휴식)
+    comboCallout.ts          # 난이도별 콤보 콜아웃 스케줄러 (음성 길이+동작+휴식, LEVEL_TEMPO_PROFILE)
     timerMachine.ts          # 타이머 상태 머신 (ready→round→rest→finished, clapper, sets, skip)
     punchDetector.ts         # 가속도계 펀치 스파이크 감지기 (저역통과 중력 추정 + 쿨다운 + 재무장)
     streak.ts                # 날짜 키 · 스트릭 · 이번 주(월~일) · 최근 7일 집계
@@ -174,7 +182,7 @@ src/
   ui/
     BottomTabBar.tsx · HomeScreen.tsx · TimerScreen.tsx · TimerConfigModal.tsx
     CoachScreen.tsx · HistoryScreen.tsx · ErrorBoundary.tsx · components.tsx
-tests/                       # Vitest 11파일 165테스트
+tests/                       # Vitest 11파일 175테스트
   timerMachine · streak · combos · comboPicker · comboCallout · voicePlayer
   punchDetector · storage · metrics · assets
 ```
@@ -188,15 +196,15 @@ npm install
 npx expo start            # 개발 서버 (Expo Go / development build)
 
 npm run type-check        # npx tsc --noEmit — 0 errors
-npm test                  # vitest run — 11 files / 165 tests passed
+npm test                  # vitest run — 11 files / 175 tests passed
 npm run bundle            # npx expo export --platform android --output-dir dist
 npm run sounds:check      # WAV 4종 48kHz/16bit/mono 검증
 ```
 
 최근 검증 결과 (2026-12-22):
 - `npx tsc --noEmit`: **0 errors**
-- `npm test`: **11 files / 165 tests passed**
-- `npx expo export --platform android`: **성공** — 37종 코치 음성 MP3 포함 번들/에셋 생성 확인 (임시 출력 폴더 정리)
+- `npm test`: **11 files / 175 tests passed**
+- `npx expo export --platform android`: **성공** — Android Hermes 번들(2.3MB) + 37종 코치 음성 MP3 포함 에셋 생성 확인 (임시 출력 폴더 정리)
 - `npm run sounds:check`: **PASS** (4종 48kHz · 16bit · mono)
 
 > 참고: 샌드박스 환경에서는 Node 22 + `--max-workers 1` 로 export 했습니다. 일반 PC에서는 기본 Node LTS 와 기본 옵션으로 동작합니다.
@@ -216,7 +224,7 @@ npx eas-cli build -p android --profile preview
 ```
 
 - 새 APK를 기존 설치본 위에 덮어 설치합니다.
-- **이번 PR에서 사전 녹음 코치 음성 37종(`assets/voices/`)이 새로 추가됐으므로 APK 재빌드가 필요합니다.** (기존 설치본에는 녹음 음성이 없어 TTS 폴백으로 동작합니다)
+- **이번 PR에서 사전 녹음 코치 음성 37종(`assets/voices/`)이 `Charon` 톤으로 전량 교체됐으므로 APK 재빌드가 필요합니다.** (기존 설치본에는 `ko-kr-podcaster-9` 음성이 들어 있습니다)
 - v1의 `expo-gl` R8 크래시는 `expo-gl` 의존성 자체를 제거했으므로 더 이상 발생하지 않으며, 별도 ProGuard 규칙도 필요 없습니다.
 - `app.json` 에서 카메라 권한과 `expo-camera` 플러그인을 제거했으니, 이전 설치본에 남아 있던 권한은 새 APK 설치 시 정리됩니다.
 

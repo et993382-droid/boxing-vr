@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   CLAPPER_LEAD_MS,
+  COMBO_RECOVERY_PRESETS,
   DEFAULT_TIMER_CONFIG,
+  MAX_COMBO_INTERVAL_SEC,
+  MIN_COMBO_INTERVAL_SEC,
   TIMER_RANGES,
   createTimerState,
   defaultComboIntervalSec,
@@ -24,6 +27,7 @@ import {
   type TimerEvent,
   type TimerState,
 } from '../src/core/timerMachine';
+import { LEVEL_TEMPO_PROFILE } from '../src/core/comboCallout';
 import type { TimerConfig } from '../src/core/types';
 
 const SHADOW: Partial<TimerConfig> = {
@@ -78,7 +82,7 @@ describe('timerMachine — 설정 정규화', () => {
     expect(c.restSec).toBe(TIMER_RANGES.restSec.min);
     expect(c.readySec).toBe(TIMER_RANGES.readySec.max);
     expect(c.sets).toBe(TIMER_RANGES.sets.min);
-    expect(c.comboIntervalSec).toBe(3.0);
+    expect(c.comboIntervalSec).toBe(3.5);
   });
 
   it('comboIntervalSec 를 생략하면 타이트한 기본 휴식 1.1초를 쓴다', () => {
@@ -91,15 +95,26 @@ describe('timerMachine — 설정 정규화', () => {
     expect(DEFAULT_TIMER_CONFIG.comboIntervalSec).toBe(1.1);
   });
 
-  it('콤보 간 휴식은 0.1초 단위로 보정하고 예전의 긴 고정 간격(10·15·20초)도 3.0초로 클램프한다', () => {
+  it('콤보 간 휴식은 0.1초 단위로 보정하고 예전의 긴 고정 간격(10·15·20초)도 3.5초로 클램프한다', () => {
     expect(normalizeConfig({ comboIntervalSec: 0.6 }).comboIntervalSec).toBe(0.6);
+    expect(normalizeConfig({ comboIntervalSec: 0.7 }).comboIntervalSec).toBe(0.7);
     expect(normalizeConfig({ comboIntervalSec: 1.1 }).comboIntervalSec).toBe(1.1);
+    expect(normalizeConfig({ comboIntervalSec: 1.2 }).comboIntervalSec).toBe(1.2);
     expect(normalizeConfig({ comboIntervalSec: 2.04 }).comboIntervalSec).toBe(2.0);
-    expect(normalizeConfig({ comboIntervalSec: 10 }).comboIntervalSec).toBe(3.0);
-    expect(normalizeConfig({ comboIntervalSec: 15 }).comboIntervalSec).toBe(3.0);
-    expect(normalizeConfig({ comboIntervalSec: 20 }).comboIntervalSec).toBe(3.0);
+    expect(normalizeConfig({ comboIntervalSec: 10 }).comboIntervalSec).toBe(3.5);
+    expect(normalizeConfig({ comboIntervalSec: 15 }).comboIntervalSec).toBe(3.5);
+    expect(normalizeConfig({ comboIntervalSec: 20 }).comboIntervalSec).toBe(3.5);
     expect(normalizeConfig({ comboIntervalSec: 0.1 }).comboIntervalSec).toBe(0.6);
     expect(normalizeConfig({ comboIntervalSec: Number.NaN }).comboIntervalSec).toBe(1.1);
+  });
+
+  it('콤보 간 휴식 범위(0.6~3.5초)와 프리셋에 난이도별 기본값(0.7·1.2·2.0초)이 모두 들어 있다', () => {
+    expect(MIN_COMBO_INTERVAL_SEC).toBe(0.6);
+    expect(MAX_COMBO_INTERVAL_SEC).toBe(3.5);
+    expect(COMBO_RECOVERY_PRESETS).toEqual([0.6, 0.7, 1.2, 2.0, 3.5]);
+    for (const level of ['beginner', 'intermediate', 'advanced'] as const) {
+      expect(COMBO_RECOVERY_PRESETS).toContain(LEVEL_TEMPO_PROFILE[level].defaultGapSec);
+    }
   });
 
   it('총 라운드 수 = rounds × sets', () => {

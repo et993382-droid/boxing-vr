@@ -39,7 +39,7 @@ export interface TimerConfig {
   readySec: number;
   /** 세트 수 (총 라운드 = rounds × sets) */
   sets: number;
-  /** 콤보 간 휴식(초) — 콤보 음성+동작 뒤에만 이만큼 쉬고 다음 콤보로 넘어간다 (기본 1.1초) */
+  /** 콤보 간 휴식(초) — 콤보 음성+동작 뒤에만 이만큼 쉬고 다음 콤보로 넘어간다 (난이도별 기본: 입문 2.0 · 중급 1.2 · 고급 0.7초) */
   comboIntervalSec: number;
 }
 

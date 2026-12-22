@@ -13,12 +13,16 @@ import {
   normalizeConfig,
   totalPlannedMs,
 } from '../core/timerMachine';
-import type { TimerConfig } from '../core/types';
+import { LEVEL_LABELS, LEVEL_ORDER } from '../core/combos';
+import { LEVEL_TEMPO_PROFILE, resolveTempoLevel } from '../core/comboCallout';
+import type { Level, TimerConfig } from '../core/types';
 import { AppButton } from './components';
 
 export interface TimerConfigModalProps {
   visible: boolean;
   config: TimerConfig;
+  /** 현재 훈련 난이도 — '콤보 간 휴식'의 난이도별 기본값 안내에 쓴다 */
+  level?: Level;
   onClose: () => void;
   onApply: (config: TimerConfig) => void;
 }
@@ -31,10 +35,15 @@ function secLabel(sec: number): string {
   return s > 0 ? `${m}분 ${s}초` : `${m}분`;
 }
 
-/** 콤보 간 휴식 라벨: 0.6초 · 1.1초 · 2초 · 3초 */
+/** 콤보 간 휴식 라벨: 0.6초 · 0.7초 · 1.2초 · 2초 · 3.5초 */
 function recoveryLabel(sec: number): string {
   return Number.isInteger(sec) ? `${sec}초` : `${sec.toFixed(1)}초`;
 }
+
+/** 난이도별 기본 휴식 안내: '입문 2.0초 · 중급 1.2초 · 고급 0.7초' */
+const LEVEL_DEFAULT_GAP_TEXT = LEVEL_ORDER.map(
+  (lv) => `${LEVEL_LABELS[lv]} ${LEVEL_TEMPO_PROFILE[lv].defaultGapSec.toFixed(1)}초`,
+).join(' · ');
 
 const MIN_RECOVERY = COMBO_RECOVERY_PRESETS[0];
 const MAX_RECOVERY = COMBO_RECOVERY_PRESETS[COMBO_RECOVERY_PRESETS.length - 1];
@@ -90,8 +99,11 @@ function StepperRow({
   );
 }
 
-export function TimerConfigModal({ visible, config, onClose, onApply }: TimerConfigModalProps) {
+export function TimerConfigModal({ visible, config, level, onClose, onApply }: TimerConfigModalProps) {
   const [draft, setDraft] = useState<TimerConfig>(() => normalizeConfig(config));
+  const tempoLevel = resolveTempoLevel(level);
+  const levelProfile = LEVEL_TEMPO_PROFILE[tempoLevel];
+  const isAutoGap = Math.abs(draft.comboIntervalSec - levelProfile.defaultGapSec) < 0.001;
 
   useEffect(() => {
     if (visible) setDraft(normalizeConfig(config));
@@ -105,7 +117,7 @@ export function TimerConfigModal({ visible, config, onClose, onApply }: TimerCon
     });
   };
 
-  // 콤보 간 휴식은 0.6 / 1.1 / 2 / 3초 프리셋을 오간다.
+  // 콤보 간 휴식은 0.6 / 0.7 / 1.2 / 2 / 3.5초 프리셋을 오간다. 난이도 기본값(0.7·1.2·2.0)이 모두 포함된다.
   const adjustRecovery = (direction: 1 | -1) => {
     setDraft((prev) => {
       const cur = prev.comboIntervalSec;
@@ -190,6 +202,13 @@ export function TimerConfigModal({ visible, config, onClose, onApply }: TimerCon
               minusDisabled={draft.comboIntervalSec <= MIN_RECOVERY + 0.001}
               plusDisabled={draft.comboIntervalSec >= MAX_RECOVERY - 0.001}
             />
+            <Text style={[styles.recoveryHint, isAutoGap && styles.recoveryHintAuto]}>
+              {`난이도별 자동 — ${LEVEL_DEFAULT_GAP_TEXT}\n현재 ${LEVEL_LABELS[tempoLevel]}: ${recoveryLabel(draft.comboIntervalSec)}${
+                isAutoGap
+                  ? ' (기본값 자동)'
+                  : ` (수동 설정 · ${LEVEL_LABELS[tempoLevel]} 기본 ${levelProfile.defaultGapSec.toFixed(1)}초)`
+              }`}
+            </Text>
 
             <View style={styles.summaryBox}>
               <Ionicons name="timer-outline" size={16} color={colors.accent} />
@@ -258,6 +277,14 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   rowLabel: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  recoveryHint: {
+    color: colors.textDim,
+    fontSize: 11.5,
+    fontWeight: '500',
+    lineHeight: 17,
+    paddingTop: 6,
+  },
+  recoveryHintAuto: { color: colors.accent },
   stepper: { flexDirection: 'row', alignItems: 'center' },
   stepBtn: {
     width: 38,

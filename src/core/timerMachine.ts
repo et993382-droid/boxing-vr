@@ -21,14 +21,16 @@ export const TIMER_RANGES = {
 export const CLAPPER_LEAD_MS = 10_000;
 
 // ---- 콤보 간 휴식(초) -------------------------------------------------------
-// comboIntervalSec 는 이제 '고정 콜아웃 간격'이 아니라 '콤보 음성+동작 뒤에만
+// comboIntervalSec 는 '고정 콜아웃 간격'이 아니라 '콤보 음성+동작 뒤에만
 // 짧게 쉬는 휴식'을 뜻한다. 스케줄러가 매 콤보의 실제 소요 시간에 더해 다음
-// 콜아웃 시각을 동적으로 계산하므로 기본값은 1.1초로 아주 타이트하다.
+// 콜아웃 시각을 동적으로 계산하며, 실제 기본값은 훈련 난이도에 따라 달라진다
+// (입문 2.0초 · 중급 1.2초 · 고급 0.7초 — routines.ts 가 레벨별 기본값을 채운다).
 export const MIN_COMBO_INTERVAL_SEC = 0.6;
-export const MAX_COMBO_INTERVAL_SEC = 3.0;
+export const MAX_COMBO_INTERVAL_SEC = 3.5;
+/** 레벨 정보 없이 쓰는 중립 기본값(기존 저장 설정·호환용) */
 export const DEFAULT_COMBO_RECOVERY_SEC = 1.1;
-/** 설정 모달에서 +/- 로 고르는 콤보 간 휴식 프리셋(초) */
-export const COMBO_RECOVERY_PRESETS = [0.6, 1.1, 2.0, 3.0] as const;
+/** 설정 모달에서 +/- 로 고르는 콤보 간 휴식 프리셋(초) — 0.7은 고급, 1.2는 중급, 2.0은 입문 기본값 */
+export const COMBO_RECOVERY_PRESETS = [0.6, 0.7, 1.2, 2.0, 3.5] as const;
 
 /**
  * 콤보 간 휴식 기본값(초) — 라운드 길이와 무관하게 항상 1.1초.
@@ -52,7 +54,7 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
   return Math.max(min, Math.min(max, n));
 }
 
-/** 0.1초 단위 소수 설정값을 안전 범위로 보정한다 (예전의 긴 고정 간격 15·20초도 3.0초로 클램프). */
+/** 0.1초 단위 소수 설정값을 안전 범위로 보정한다 (예전의 긴 고정 간격 15·20초도 3.5초로 클램프). */
 function clampRecoverySec(value: unknown, fallback: number): number {
   const n = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   const rounded = Math.round(n * 10) / 10;
