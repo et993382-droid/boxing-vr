@@ -11,6 +11,13 @@ export type PunchTokenId = 'jab' | 'straight' | 'hook' | 'upper' | 'slip' | 'wea
 
 export type Phase = 'idle' | 'ready' | 'round' | 'rest' | 'finished';
 
+/**
+ * 타이머 훈련 모드
+ * - coach: 코치 콤보 콜아웃·코치 음성·콤보 자막 배너가 나오는 기본 모드
+ * - free: 자율 쉐도우(코치 없음) — 코치 개입을 모두 끄고 벨/카운트다운 신호만 유지
+ */
+export type TimerMode = 'coach' | 'free';
+
 export type TabKey = 'home' | 'timer' | 'coach' | 'history';
 
 export interface Combo {
@@ -41,6 +48,8 @@ export interface TimerConfig {
   sets: number;
   /** 콤보 간 휴식(초) — 콤보 음성+동작 뒤에만 이만큼 쉬고 다음 콤보로 넘어간다 (난이도별 기본: 입문 2.0 · 중급 1.2 · 고급 0.7초) */
   comboIntervalSec: number;
+  /** 훈련 모드 — 'coach'(기본, 코치 콤보 콜아웃) 또는 'free'(자율 쉐도우 · 코치 없음) */
+  mode: TimerMode;
 }
 
 export interface Session {

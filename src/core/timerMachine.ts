@@ -8,6 +8,7 @@
  * - tickTimer 는 경과 delta(ms)를 받아 페이즈 경계를 넘어가도 이어서 처리한다.
  */
 
+import { resolveTimerMode } from './freeShadow';
 import type { Phase, TimerConfig } from './types';
 
 export const TIMER_RANGES = {
@@ -47,6 +48,7 @@ export const DEFAULT_TIMER_CONFIG: TimerConfig = {
   readySec: 5,
   sets: 1,
   comboIntervalSec: defaultComboIntervalSec(180),
+  mode: 'coach',
 };
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
@@ -72,7 +74,8 @@ export function normalizeConfig(input: Partial<TimerConfig> = {}): TimerConfig {
     input.comboIntervalSec ?? defaultComboIntervalSec(roundSec),
     defaultComboIntervalSec(roundSec),
   );
-  return { rounds, roundSec, restSec, readySec, sets, comboIntervalSec };
+  const mode = resolveTimerMode(input.mode);
+  return { rounds, roundSec, restSec, readySec, sets, comboIntervalSec, mode };
 }
 
 export interface TimerState {

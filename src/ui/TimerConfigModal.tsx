@@ -154,6 +154,52 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
+            {/* 훈련 모드: 코치 콤보(기본) ↔ 자율(코치 없음) */}
+            <View style={styles.modeRow}>
+              <Text style={styles.rowLabel}>훈련 모드</Text>
+              <View style={styles.modeSegment}>
+                <Pressable
+                  onPress={() => setDraft((prev) => ({ ...prev, mode: 'coach' }))}
+                  accessibilityRole="button"
+                  accessibilityLabel="코치 콤보 모드"
+                  accessibilityState={{ selected: draft.mode !== 'free' }}
+                  style={[styles.modeOption, draft.mode !== 'free' && styles.modeOptionActive]}
+                >
+                  <Ionicons
+                    name="people-outline"
+                    size={13}
+                    color={draft.mode !== 'free' ? colors.accentText : colors.textDim}
+                  />
+                  <Text style={[styles.modeOptionText, draft.mode !== 'free' && styles.modeOptionTextActive]}>
+                    코치 콤보
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setDraft((prev) => ({ ...prev, mode: 'free' }))}
+                  accessibilityRole="button"
+                  accessibilityLabel="자율 쉐도우 — 코치 없음"
+                  accessibilityState={{ selected: draft.mode === 'free' }}
+                  style={[styles.modeOption, draft.mode === 'free' && styles.modeOptionActive]}
+                >
+                  <Ionicons
+                    name="mic-off-outline"
+                    size={13}
+                    color={draft.mode === 'free' ? colors.accentText : colors.textDim}
+                  />
+                  <Text style={[styles.modeOptionText, draft.mode === 'free' && styles.modeOptionTextActive]}>
+                    자율 · 코치 없음
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+            {draft.mode === 'free' ? (
+              <View style={styles.freeNote}>
+                <Ionicons name="mic-off-outline" size={15} color={colors.accent} />
+                <Text style={styles.freeNoteText}>
+                  자율 쉐도우 — 코치 음성·콤보 콜아웃·자막 없이 라운드 시작 벨과 10초 전 알림·휴식 신호만 울려요.
+                </Text>
+              </View>
+            ) : null}
             <StepperRow
               label="라운드 수"
               valueLabel={`${draft.rounds}라운드`}
@@ -194,21 +240,25 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
               minusDisabled={draft.sets <= TIMER_RANGES.sets.min}
               plusDisabled={draft.sets >= TIMER_RANGES.sets.max}
             />
-            <StepperRow
-              label="콤보 간 휴식"
-              valueLabel={recoveryLabel(draft.comboIntervalSec)}
-              onMinus={() => adjustRecovery(-1)}
-              onPlus={() => adjustRecovery(1)}
-              minusDisabled={draft.comboIntervalSec <= MIN_RECOVERY + 0.001}
-              plusDisabled={draft.comboIntervalSec >= MAX_RECOVERY - 0.001}
-            />
-            <Text style={[styles.recoveryHint, isAutoGap && styles.recoveryHintAuto]}>
-              {`난이도별 자동 — ${LEVEL_DEFAULT_GAP_TEXT}\n현재 ${LEVEL_LABELS[tempoLevel]}: ${recoveryLabel(draft.comboIntervalSec)}${
-                isAutoGap
-                  ? ' (기본값 자동)'
-                  : ` (수동 설정 · ${LEVEL_LABELS[tempoLevel]} 기본 ${levelProfile.defaultGapSec.toFixed(1)}초)`
-              }`}
-            </Text>
+            {draft.mode !== 'free' ? (
+              <>
+                <StepperRow
+                  label="콤보 간 휴식"
+                  valueLabel={recoveryLabel(draft.comboIntervalSec)}
+                  onMinus={() => adjustRecovery(-1)}
+                  onPlus={() => adjustRecovery(1)}
+                  minusDisabled={draft.comboIntervalSec <= MIN_RECOVERY + 0.001}
+                  plusDisabled={draft.comboIntervalSec >= MAX_RECOVERY - 0.001}
+                />
+                <Text style={[styles.recoveryHint, isAutoGap && styles.recoveryHintAuto]}>
+                  {`난이도별 자동 — ${LEVEL_DEFAULT_GAP_TEXT}\n현재 ${LEVEL_LABELS[tempoLevel]}: ${recoveryLabel(draft.comboIntervalSec)}${
+                    isAutoGap
+                      ? ' (기본값 자동)'
+                      : ` (수동 설정 · ${LEVEL_LABELS[tempoLevel]} 기본 ${levelProfile.defaultGapSec.toFixed(1)}초)`
+                  }`}
+                </Text>
+              </>
+            ) : null}
 
             <View style={styles.summaryBox}>
               <Ionicons name="timer-outline" size={16} color={colors.accent} />
@@ -277,6 +327,51 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   rowLabel: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  modeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    marginBottom: spacing.xs,
+  },
+  modeSegment: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 3,
+    gap: 3,
+  },
+  modeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+  },
+  modeOptionActive: { backgroundColor: colors.accent },
+  modeOptionText: { color: colors.textDim, fontSize: 12, fontWeight: '700', marginLeft: 4 },
+  modeOptionTextActive: { color: colors.accentText, fontWeight: '900' },
+  freeNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    backgroundColor: colors.accentMuted,
+    borderRadius: radius.md,
+    paddingVertical: 9,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.md,
+  },
+  freeNoteText: {
+    color: colors.accent,
+    fontSize: 11.5,
+    fontWeight: '600',
+    lineHeight: 17,
+    marginLeft: 6,
+    flex: 1,
+  },
   recoveryHint: {
     color: colors.textDim,
     fontSize: 11.5,

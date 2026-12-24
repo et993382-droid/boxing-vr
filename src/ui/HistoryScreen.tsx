@@ -14,6 +14,7 @@ import {
   summarizeSessions,
 } from '../core/metrics';
 import { getLast7Days, toDateKey, type RecentDay } from '../core/streak';
+import { isFreeShadowRoutineName } from '../core/freeShadow';
 import type { CoachId, Combo, Session } from '../core/types';
 import type { SyncedDataPatch } from '../core/storage';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, SectionHeader } from './components';
@@ -201,7 +202,13 @@ export function HistoryScreen({
           />
           {sessions.slice(0, 30).map((s) => (
             <View key={s.id} style={styles.sessionCard}>
-              <CoachAvatar coachId={s.coachId} size={44} />
+              {isFreeShadowRoutineName(s.routineName) ? (
+                <View style={styles.freeAvatar}>
+                  <Ionicons name="mic-off-outline" size={18} color={colors.accent} />
+                </View>
+              ) : (
+                <CoachAvatar coachId={s.coachId} size={44} />
+              )}
               <View style={styles.sessionInfo}>
                 <View style={styles.sessionTop}>
                   <Text style={styles.sessionName} numberOfLines={1}>
@@ -286,6 +293,14 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     padding: spacing.md + 2,
     marginBottom: spacing.sm + 2,
+  },
+  freeAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.accentMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sessionInfo: { flex: 1, marginLeft: spacing.md },
   sessionTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

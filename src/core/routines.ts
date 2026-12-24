@@ -33,6 +33,7 @@ export const QUICK_ROUTINES: Routine[] = [
       readySec: 5,
       sets: 1,
       comboIntervalSec: LEVEL_TEMPO_PROFILE.beginner.defaultGapSec,
+      mode: 'coach',
     },
   },
   {
@@ -49,6 +50,7 @@ export const QUICK_ROUTINES: Routine[] = [
       readySec: 5,
       sets: 1,
       comboIntervalSec: LEVEL_TEMPO_PROFILE.intermediate.defaultGapSec,
+      mode: 'coach',
     },
   },
   {
@@ -65,6 +67,7 @@ export const QUICK_ROUTINES: Routine[] = [
       readySec: 5,
       sets: 1,
       comboIntervalSec: LEVEL_TEMPO_PROFILE.advanced.defaultGapSec,
+      mode: 'coach',
     },
   },
   {
@@ -81,6 +84,7 @@ export const QUICK_ROUTINES: Routine[] = [
       readySec: 5,
       sets: 1,
       comboIntervalSec: LEVEL_TEMPO_PROFILE.advanced.defaultGapSec,
+      mode: 'coach',
     },
   },
 ];
