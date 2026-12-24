@@ -188,6 +188,8 @@ src/
 aws/                         # (선택) AWS SAM 백엔드 — Cognito(Google·카카오) + DynamoDB 동기화
   template.yaml · src/(handler · auth · sync · db · http).mjs · test/*.test.mjs · samconfig.toml.example
 docs/aws-auth-setup.md       # Google·카카오 콘솔 → sam deploy → 앱 .env/EAS 빌드 가이드
+docs/android-apk-github-actions.md  # GitHub Actions 수동 실행으로 release APK 만들기 (EAS 한도 소진 대응)
+.github/workflows/android-apk.yml   # workflow_dispatch 전용 APK 빌드 워크플로
 .env.example                 # EXPO_PUBLIC_* 클라우드 환경변수 예시
 tests/                       # Vitest 15파일 223테스트
   timerMachine · streak · combos · comboPicker · comboCallout · voicePlayer
@@ -234,6 +236,10 @@ npx eas-cli build -p android --profile preview
 - **이번 PR에서 사전 녹음 코치 음성 37종(`assets/voices/`)이 `Charon` 톤으로 전량 교체됐으므로 APK 재빌드가 필요합니다.** (기존 설치본에는 `ko-kr-podcaster-9` 음성이 들어 있습니다)
 - v1의 `expo-gl` R8 크래시는 `expo-gl` 의존성 자체를 제거했으므로 더 이상 발생하지 않으며, 별도 ProGuard 규칙도 필요 없습니다.
 - `app.json` 에서 카메라 권한과 `expo-camera` 플러그인을 제거했으니, 이전 설치본에 남아 있던 권한은 새 APK 설치 시 정리됩니다.
+
+### EAS 대신 GitHub Actions로 APK 만들기 (수동)
+
+EAS Free 빌드 한도를 다 쓴 동안에는 GitHub → **Actions** → **Android APK (수동 빌드)** → **Run workflow** 로 빌드하고 실행 페이지의 **Artifacts** 에서 APK를 내려받습니다. 서명 키가 EAS APK와 달라 **기존 앱을 삭제한 뒤 설치**해야 하며, `EXPO_PUBLIC_*` 시크릿 연결 방법까지 포함한 자세한 절차는 [`docs/android-apk-github-actions.md`](docs/android-apk-github-actions.md) 에 있습니다.
 
 ---
 
