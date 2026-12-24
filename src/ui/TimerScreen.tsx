@@ -132,7 +132,10 @@ export function TimerScreen(props: TimerScreenProps) {
   const [cueText, setCueText] = useState<string>(() => getCoach(selectedCoachId).tagline);
   const [activeCombo, setActiveCombo] = useState<{ combo: Combo; key: number } | null>(null);
   const comboKeyRef = useRef(0);
-  const comboAnim = useRef(new Animated.Value(0)).current;
+  // 가시성(opacity)은 항상 1로 고정하고, 팝 느낌만 scale로 준다.
+  // (이전에는 공유 Animated.Value의 opacity를 0↔1로 흔들어 연타 시 네이티브 드라이버에서 배너가 투명하게 멈추는 버그가 있었다)
+  const comboPop = useRef(new Animated.Value(1)).current;
+  const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const calloutRef = useRef<ComboCalloutController | null>(null);
   const sessionStartedAtRef = useRef<Date | null>(null);
@@ -145,11 +148,19 @@ export function TimerScreen(props: TimerScreenProps) {
   const coach = getCoach(selectedCoachId);
 
   // ---- 콤보 배너 ----------------------------------------------------------
+  const clearHideTimer = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
   const hideComboBanner = useCallback(() => {
-    comboAnim.stopAnimation();
-    comboAnim.setValue(0);
+    clearHideTimer();
+    comboPop.stopAnimation();
+    comboPop.setValue(1);
     setActiveCombo(null);
-  }, [comboAnim]);
+  }, [clearHideTimer, comboPop]);
 
   const showCombo = useCallback(
     (combo: Combo) => {
@@ -161,20 +172,30 @@ export function TimerScreen(props: TimerScreenProps) {
       soundEngine.haptic('light');
       if (s.voiceEnabled) announceComboCallout(combo);
 
-      comboAnim.stopAnimation();
-      comboAnim.setValue(0);
-      Animated.sequence([
-        Animated.spring(comboAnim, { toValue: 1, friction: 5, tension: 140, useNativeDriver: true }),
-        Animated.delay(2800),
-        Animated.timing(comboAnim, { toValue: 0, duration: 280, useNativeDriver: true }),
-      ]).start(({ finished }) => {
-        if (finished) {
-          setActiveCombo((prev) => (prev && prev.key === key ? null : prev));
-        }
-      });
+      // 숨김은 애니메이션 콜백이 아니라 타이머로 관리해 연타 시 이전 타이머를 항상 취소한다.
+      clearHideTimer();
+      comboPop.stopAnimation();
+      comboPop.setValue(0.94);
+      Animated.spring(comboPop, {
+        toValue: 1,
+        friction: 5,
+        tension: 140,
+        useNativeDriver: true,
+      }).start();
+      hideTimerRef.current = setTimeout(() => {
+        hideTimerRef.current = null;
+        setActiveCombo((prev) => (prev && prev.key === key ? null : prev));
+      }, 2800);
     },
-    [comboAnim],
+    [clearHideTimer, comboPop],
   );
+
+  useEffect(() => {
+    return () => {
+      clearHideTimer();
+      comboPop.stopAnimation();
+    };
+  }, [clearHideTimer, comboPop]);
 
   // ---- 타이머 이벤트 처리 --------------------------------------------------
   const handleEvents = (events: TimerEvent[]) => {
@@ -557,7 +578,6 @@ export function TimerScreen(props: TimerScreenProps) {
     subInfo = `다음 라운드 ${info.round + 1} / ${info.totalRounds}`;
   }
 
-  const comboScale = comboAnim.interpolate({ inputRange: [0, 1], outputRange: [0.84, 1] });
   const canConfigure = timer.status === 'idle' && !summary;
 
   return (
@@ -653,10 +673,9 @@ export function TimerScreen(props: TimerScreenProps) {
           <View style={styles.cueArea}>
             {activeCombo ? (
               <Animated.View
-                key={activeCombo.key}
                 style={[
                   styles.comboBanner,
-                  { opacity: comboAnim, transform: [{ scale: comboScale }] },
+                  { opacity: 1, transform: [{ scale: comboPop }] },
                 ]}
               >
                 <CoachAvatar coachId={selectedCoachId} size={46} />
