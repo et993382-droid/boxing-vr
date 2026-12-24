@@ -50,11 +50,13 @@
   - 스탠다드 복싱 · `3분 × 3R` · 휴식 `60초` · 중급
   - HIIT 폭풍 연타 · `30초 × 6R` · 휴식 `20초` · 고강도
   - 스파링 대비 · `2분 × 5R` · 휴식 `45초` · 고급
+- **자율 쉐도우** 카드 — 코치 없이 내 페이스로 하는 자유 타이머. 탭하면 자동 시작 없이 자율 모드 대기 화면이 열려 라운드·휴식·라운드 수를 먼저 조정할 수 있다
 
 ### 2) 타이머 (`TimerScreen` — 실전 훈련)
 - `react-native-svg` 원형 진행 링 + 굵은 tabular 숫자(`03:00`) + 페이즈 배지(`준비` / `라운드` / `휴식` / `완료` / `일시정지`)
 - **실시간 콤보 콜아웃 배너**: **난이도에 따라 콤보 템포가 자동으로 조절**된다 — 첫 콤보는 입문 2.2초 · 중급 1.5초 · 고급 1.2초 뒤, 이후 **방금 부른 콤보의 실제 소요 시간(녹음 음성 길이 + 난이도별 동작 시간 + 콤보 간 휴식)만큼만 확보하고 바로 다음 콤보로 넘어간다**(라운드 종료 1.8초 전까지). 음성 재생 속도는 1.0x 그대로 두고 동작·휴식 간격만 조절한다. `원 · 투 · 훅!` 이 크게 번쩍 등장 — 선택 코치 미니 아바타 + 한 줄 힌트 + `combo_tick.wav` + 햅틱(`expo-haptics`) + 선택형 **실제 코치 음성**(사전 녹음 MP3 37종, `Charon`)
-- **토글 3종** (전역 저장)
+- **자율 쉐도우(Free Shadow) 모드** — 대기 화면의 `모드` 칩(`코치 콤보` ↔ `자율 · 코치 없음`)이나 설정 모달의 `훈련 모드`에서 전환. 자율 모드에서는 **코치 음성·콤보 콜아웃·콤보 자막 배너·코치 한마디가 완전히 꺼지고** 라운드 시작 벨 · 10초 전 딱딱이 · 휴식/종료 신호만 울린다(음성 토글도 숨김). 화면에는 `자율 쉐도우 · 코치 없음` 배지가 표시되고, `음성 안내 없이` 라운드·휴식·라운드 수만 직접 정해 쓸 수 있다. 기록은 기존 스키마 그대로 `자율 쉐도우` 루틴명으로 저장·동기화된다
+- **토글 3종** (전역 저장 · 자율 모드에서는 음성 토글 숨김)
   - 소리 ON/OFF (`expo-audio`)
   - 음성 콜아웃 ON/OFF (사전 녹음 코치 음성 MP3 우선, 내 콤보만 `expo-speech` TTS 폴백)
   - 펀치 카운터 ON/OFF (`expo-sensors` 가속도계 스파이크 감지 + 쿨다운/재무장, 폰 없이 할 때는 꺼 두면 타이머만 깔끔하게 동작)
@@ -167,6 +169,7 @@ src/
     combos.ts                # 펀치 토큰 · 콤보 사전 36종 · 내 콤보 검증/생성
     comboPicker.ts           # 코치·레벨별 콤보 선택기 (coachBias, 직전 콤보 회피, 시드 RNG)
     comboCallout.ts          # 난이도별 콤보 콜아웃 스케줄러 (음성 길이+동작+휴식, LEVEL_TEMPO_PROFILE)
+    freeShadow.ts            # 자율 쉐도우 모드 헬퍼 (코치 개입 차단·콜아웃 게이트·루틴명 규칙)
     timerMachine.ts          # 타이머 상태 머신 (ready→round→rest→finished, clapper, sets, skip)
     punchDetector.ts         # 가속도계 펀치 스파이크 감지기 (저역통과 중력 추정 + 쿨다운 + 재무장)
     streak.ts                # 날짜 키 · 스트릭 · 이번 주(월~일) · 최근 7일 집계
@@ -189,9 +192,9 @@ aws/                         # (선택) AWS SAM 백엔드 — Cognito(Google·�
   template.yaml · src/(handler · auth · sync · db · http).mjs · test/*.test.mjs · samconfig.toml.example
 docs/aws-auth-setup.md       # Google·카카오 콘솔 → sam deploy → 앱 .env/EAS 빌드 가이드
 .env.example                 # EXPO_PUBLIC_* 클라우드 환경변수 예시
-tests/                       # Vitest 15파일 223테스트
-  timerMachine · streak · combos · comboPicker · comboCallout · voicePlayer
-  punchDetector · storage · metrics · assets · authConfig · authOauth · syncEngine · syncApi
+tests/                       # Vitest 17파일 257테스트
+  timerMachine · streak · combos · comboPicker · comboCallout · freeShadow · voicePlayer
+  punchDetector · storage · metrics · assets · authConfig · authOauth · syncEngine · syncApi · ga4 · tts
 ```
 
 ---

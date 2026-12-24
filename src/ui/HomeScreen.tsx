@@ -19,6 +19,8 @@ export interface HomeScreenProps {
   sessions: Session[];
   onStartRoutine: (routine: Routine) => void;
   onOpenCoach: () => void;
+  /** 자율 쉐도우(코치 없음) 타이머를 설정 가능한 대기 상태로 열기 */
+  onOpenFreeShadow: () => void;
 }
 
 const ROUTINE_ICONS: Record<string, IconName> = {
@@ -28,7 +30,13 @@ const ROUTINE_ICONS: Record<string, IconName> = {
   'sparring-prep': 'shield-checkmark-outline',
 };
 
-export function HomeScreen({ selectedCoachId, sessions, onStartRoutine, onOpenCoach }: HomeScreenProps) {
+export function HomeScreen({
+  selectedCoachId,
+  sessions,
+  onStartRoutine,
+  onOpenCoach,
+  onOpenFreeShadow,
+}: HomeScreenProps) {
   const { width } = useWindowDimensions();
   const coach = getCoach(selectedCoachId);
   const today = new Date();
@@ -183,6 +191,29 @@ export function HomeScreen({ selectedCoachId, sessions, onStartRoutine, onOpenCo
         })}
       </View>
 
+      {/* 자율 쉐도우 — 코치 개입 없이 벨 소리만으로 내 페이스 타이머 */}
+      <Card
+        onPress={onOpenFreeShadow}
+        accessibilityLabel="자율 쉐도우 타이머 열기"
+        style={styles.freeCard}
+      >
+        <View style={styles.freeRow}>
+          <View style={styles.freeIcon}>
+            <Ionicons name="mic-off-outline" size={19} color={colors.accent} />
+          </View>
+          <View style={styles.freeInfo}>
+            <View style={styles.freeTitleRow}>
+              <Text style={styles.freeTitle}>자율 쉐도우</Text>
+              <Chip label="코치 없음" tone="accentSoft" style={{ marginLeft: 8 }} />
+            </View>
+            <Text style={styles.freeSub} numberOfLines={2}>
+              코치 음성·콤보 없이 벨 소리만 — 라운드·휴식·라운드 수를 직접 정해 내 페이스로
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.textFaint} />
+        </View>
+      </Card>
+
       <Text style={styles.footer}>라운드마다 코치가 콤보를 불러 주고, 기록은 자동 저장돼요.</Text>
     </ScrollView>
   );
@@ -263,6 +294,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   routineRest: { color: colors.textDim, fontSize: 11, marginTop: 3, fontWeight: '500' },
+  freeCard: { marginTop: spacing.md, padding: spacing.lg - 2 },
+  freeRow: { flexDirection: 'row', alignItems: 'center' },
+  freeIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.accentMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  freeInfo: { flex: 1, marginLeft: spacing.md },
+  freeTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
+  freeTitle: { color: colors.text, fontSize: 16, fontWeight: '800', letterSpacing: -0.4 },
+  freeSub: { color: colors.textDim, fontSize: 11.5, marginTop: 4, fontWeight: '500', lineHeight: 16 },
   footer: {
     color: colors.textFaint,
     fontSize: 11,

@@ -24,6 +24,8 @@ import { CoachScreen } from './src/ui/CoachScreen';
 import { HistoryScreen } from './src/ui/HistoryScreen';
 import type { TabKey } from './src/core/types';
 import type { Routine } from './src/core/routines';
+import { DEFAULT_TIMER_CONFIG } from './src/core/timerMachine';
+import { FREE_SHADOW_ROUTINE_NAME, createFreeShadowConfig } from './src/core/freeShadow';
 
 export default function App() {
   const { data, loaded, actions } = useAppData();
@@ -63,6 +65,19 @@ export default function App() {
     setTab('timer');
   }, []);
 
+  // 자율 쉐도우: 라운드/휴식 설정을 조정할 수 있도록 자동 시작 없이 대기 상태로 연다
+  const openFreeShadow = useCallback(() => {
+    requestSeq.current += 1;
+    setTimerRequest({
+      nonce: requestSeq.current,
+      routineName: FREE_SHADOW_ROUTINE_NAME,
+      level: 'intermediate',
+      config: createFreeShadowConfig(DEFAULT_TIMER_CONFIG),
+      autoStart: false,
+    });
+    setTab('timer');
+  }, []);
+
   const goHome = useCallback(() => setTab('home'), []);
   const openCoach = useCallback(() => setTab('coach'), []);
 
@@ -85,6 +100,7 @@ export default function App() {
                     sessions={data.sessions}
                     onStartRoutine={startRoutine}
                     onOpenCoach={openCoach}
+                    onOpenFreeShadow={openFreeShadow}
                   />
                 </View>
                 <View style={[styles.screen, tab !== 'timer' && styles.hidden]}>

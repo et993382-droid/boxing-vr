@@ -50,10 +50,19 @@ import {
   skipPhase,
   startTimer,
   tickTimer,
+  updateConfig,
   type TimerEvent,
   type TimerState,
 } from '../core/timerMachine';
-import type { CoachId, Combo, Level, Session, TimerConfig } from '../core/types';
+import {
+  FREE_SHADOW_BADGE_TEXT,
+  FREE_SHADOW_PHASE_CUES,
+  createRoundCalloutController,
+  isFreeShadowConfig,
+  nextRoutineNameAfterConfigChange,
+  shouldAnnounceCoachVoice,
+} from '../core/freeShadow';
+import type { CoachId, Combo, Level, Session, TimerConfig, TimerMode } from '../core/types';
 import { soundEngine } from '../audio/soundEngine';
 import { announceClapperCallout, announceComboCallout, stopVoiceCallout } from '../audio/voicePlayer';
 import { trackWorkoutComplete, trackWorkoutStart } from '../analytics/ga4';
@@ -164,13 +173,17 @@ export function TimerScreen(props: TimerScreenProps) {
 
   const showCombo = useCallback(
     (combo: Combo) => {
+      // 자율 모드에서는 콤보 자막 배너·틱·코치 음성을 절대 내지 않는다.
+      if (isFreeShadowConfig(timerRef.current.config)) return;
       comboKeyRef.current += 1;
       const key = comboKeyRef.current;
       setActiveCombo({ combo, key });
       const s = latest.current;
       soundEngine.play('combo_tick');
       soundEngine.haptic('light');
-      if (s.voiceEnabled) announceComboCallout(combo);
+      if (shouldAnnounceCoachVoice(timerRef.current.config.mode, s.voiceEnabled)) {
+        announceComboCallout(combo);
+      }
 
       // 숨김은 애니메이션 콜백이 아니라 타이머로 관리해 연타 시 이전 타이머를 항상 취소한다.
       clearHideTimer();
@@ -201,6 +214,7 @@ export function TimerScreen(props: TimerScreenProps) {
   const handleEvents = (events: TimerEvent[]) => {
     if (events.length === 0) return;
     const cfg = timerRef.current.config;
+    const isFree = isFreeShadowConfig(cfg);
     for (const ev of events) {
       const s = latest.current;
       const coachNow = getCoach(s.selectedCoachId);
@@ -209,18 +223,24 @@ export function TimerScreen(props: TimerScreenProps) {
           soundEngine.play('bell_start');
           soundEngine.haptic('medium');
           hideComboBanner();
-          const picker = createComboPicker({
-            level: metaRef.current.level,
-            coachId: s.selectedCoachId,
-            customCombos: s.customCombos,
-          });
-          const controller = new ComboCalloutController(picker, cfg.roundSec, {
-            level: metaRef.current.level,
-            recoveryGapSec: cfg.comboIntervalSec,
-          });
-          controller.startRound();
-          calloutRef.current = controller;
-          setCueText(pickCoachLine(coachNow.roundCallouts, ev.round - 1));
+          if (isFree) {
+            // 자율 모드: 콜아웃 스케줄러를 만들지 않는다 (코치 음성·콤보 자막·틱 없음)
+            calloutRef.current = null;
+          } else {
+            const picker = createComboPicker({
+              level: metaRef.current.level,
+              coachId: s.selectedCoachId,
+              customCombos: s.customCombos,
+            });
+            calloutRef.current = createRoundCalloutController({
+              mode: cfg.mode,
+              picker,
+              roundSec: cfg.roundSec,
+              level: metaRef.current.level,
+              recoveryGapSec: cfg.comboIntervalSec,
+            });
+            setCueText(pickCoachLine(coachNow.roundCallouts, ev.round - 1));
+          }
           // 첫 라운드가 실제로 시작된 순간에만 훈련 시작 이벤트를 보낸다
           if (ev.round === 1) {
             void trackWorkoutStart({
@@ -237,20 +257,20 @@ export function TimerScreen(props: TimerScreenProps) {
           break;
         }
         case 'restStart': {
-          setCueText(pickCoachLine(coachNow.restTips, ev.round - 1));
+          if (!isFree) setCueText(pickCoachLine(coachNow.restTips, ev.round - 1));
           break;
         }
         case 'clapper': {
           soundEngine.play('clapper_10s');
           soundEngine.haptic('medium');
-          setCueText('10초 남았어요! 마무리!');
-          if (s.voiceEnabled) announceClapperCallout();
+          if (!isFree) setCueText('10초 남았어요! 마무리!');
+          if (shouldAnnounceCoachVoice(cfg.mode, s.voiceEnabled)) announceClapperCallout();
           break;
         }
         case 'finished': {
           soundEngine.play('bell_end');
           soundEngine.haptic('success');
-          setCueText('오늘 훈련 완료! 수고했어요.');
+          if (!isFree) setCueText('오늘 훈련 완료! 수고했어요.');
           break;
         }
         default:
@@ -386,7 +406,7 @@ export function TimerScreen(props: TimerScreenProps) {
       handleEventsRef.current(tr.events);
 
       const st = tr.state;
-      if (st.status === 'round' && calloutRef.current) {
+      if (st.status === 'round' && calloutRef.current && !isFreeShadowConfig(st.config)) {
         const due = calloutRef.current.poll(st.phaseElapsedMs);
         if (due) showCombo(due);
       }
@@ -509,14 +529,36 @@ export function TimerScreen(props: TimerScreenProps) {
 
   const handleApplyConfig = (nextConfig: TimerConfig) => {
     setConfigModalVisible(false);
-    const changed = JSON.stringify(normalizeConfig(nextConfig)) !== JSON.stringify(timerRef.current.config);
-    const baseName = metaRef.current.routineName;
-    const nextName = changed
-      ? baseName.endsWith('커스텀')
-        ? baseName
-        : `${baseName} 커스텀`
-      : baseName;
-    beginSession({ routineName: nextName, level: metaRef.current.level }, nextConfig, false);
+    const normalized = normalizeConfig(nextConfig);
+    const prevConfig = timerRef.current.config;
+    const changed = JSON.stringify(normalized) !== JSON.stringify(prevConfig);
+    const nextName = nextRoutineNameAfterConfigChange({
+      currentName: metaRef.current.routineName,
+      prevMode: prevConfig.mode,
+      nextMode: normalized.mode,
+      configChanged: changed,
+    });
+    beginSession({ routineName: nextName, level: metaRef.current.level }, normalized, false);
+  };
+
+  // 대기 중 모드 칩(코치 콤보 ↔ 자율 · 코치 없음) 전환 — 라운드/휴식 설정은 유지한 채 idle 로 되돌린다.
+  const handleSelectMode = (mode: TimerMode) => {
+    const cur = timerRef.current;
+    if (cur.status !== 'idle' || summary || cur.config.mode === mode) return;
+    hideComboBanner();
+    stopVoiceCallout();
+    calloutRef.current = null;
+    const nextName = nextRoutineNameAfterConfigChange({
+      currentName: metaRef.current.routineName,
+      prevMode: cur.config.mode,
+      nextMode: mode,
+      configChanged: true,
+    });
+    const nextMeta = { ...metaRef.current, routineName: nextName };
+    metaRef.current = nextMeta;
+    setMeta(nextMeta);
+    setTimerBoth(updateConfig(cur, { mode }));
+    if (mode === 'coach') setCueText(getCoach(latest.current.selectedCoachId).tagline);
   };
 
   const handleRepeat = () => {
@@ -540,6 +582,21 @@ export function TimerScreen(props: TimerScreenProps) {
   const info = getRoundInfo(timer);
   const isIdle = timer.status === 'idle';
   const isSummary = summary !== null;
+  const isFree = isFreeShadowConfig(timer.config);
+
+  // 자율 모드 안내 문구 — 코치 대사 대신 상태에 맞는 중립 문구만 보여 준다.
+  let freeCue: string = FREE_SHADOW_PHASE_CUES.idle;
+  if (timer.paused && isActiveTimer(timer)) {
+    freeCue = FREE_SHADOW_PHASE_CUES.paused;
+  } else if (timer.status === 'ready') {
+    freeCue = FREE_SHADOW_PHASE_CUES.ready;
+  } else if (timer.status === 'round') {
+    freeCue = timer.clapperFired ? FREE_SHADOW_PHASE_CUES.clapper : FREE_SHADOW_PHASE_CUES.round;
+  } else if (timer.status === 'rest') {
+    freeCue = FREE_SHADOW_PHASE_CUES.rest;
+  } else if (timer.status === 'finished') {
+    freeCue = FREE_SHADOW_PHASE_CUES.finished;
+  }
 
   const ringSize = Math.min(width - 72, 292);
   const stroke = 18;
@@ -588,15 +645,26 @@ export function TimerScreen(props: TimerScreenProps) {
           {/* 헤더 */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.headerKicker}>실전 훈련</Text>
+              <Text style={styles.headerKicker}>{isFree ? '자율 타이머' : '실전 훈련'}</Text>
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {meta.routineName}
               </Text>
               <View style={styles.headerCoachRow}>
-                <CoachAvatar coachId={selectedCoachId} size={20} />
-                <Text style={styles.headerCoachText} numberOfLines={1}>
-                  {coach.name} · {coach.style}
-                </Text>
+                {isFree ? (
+                  <View style={styles.modeBadge}>
+                    <Ionicons name="mic-off" size={12} color={colors.accent} />
+                    <Text style={styles.modeBadgeText} numberOfLines={1}>
+                      {FREE_SHADOW_BADGE_TEXT}
+                    </Text>
+                  </View>
+                ) : (
+                  <>
+                    <CoachAvatar coachId={selectedCoachId} size={20} />
+                    <Text style={styles.headerCoachText} numberOfLines={1}>
+                      {coach.name} · {coach.style}
+                    </Text>
+                  </>
+                )}
               </View>
             </View>
             <Pressable
@@ -669,9 +737,9 @@ export function TimerScreen(props: TimerScreenProps) {
             </View>
           </View>
 
-          {/* 콤보 콜아웃 배너 / 코치 한마디 */}
+          {/* 콤보 콜아웃 배너 / 코치 한마디 (자율 모드에서는 콤보 배너·코치 아바타 없이 중립 안내만) */}
           <View style={styles.cueArea}>
-            {activeCombo ? (
+            {!isFree && activeCombo ? (
               <Animated.View
                 style={[
                   styles.comboBanner,
@@ -691,15 +759,60 @@ export function TimerScreen(props: TimerScreenProps) {
               </Animated.View>
             ) : (
               <View style={styles.cueRow}>
-                <CoachAvatar coachId={selectedCoachId} size={26} />
+                {isFree ? (
+                  <Ionicons name="timer-outline" size={22} color={colors.accent} />
+                ) : (
+                  <CoachAvatar coachId={selectedCoachId} size={26} />
+                )}
                 <Text style={styles.cueText} numberOfLines={2}>
-                  {cueText}
+                  {isFree ? freeCue : cueText}
                 </Text>
               </View>
             )}
           </View>
 
-          {/* 토글 3종 */}
+          {/* 모드 선택 (대기 중에만) — 코치 콤보 ↔ 자율 · 코치 없음 */}
+          {canConfigure ? (
+            <View style={styles.modeBlock}>
+              <Text style={styles.modeBlockLabel}>모드</Text>
+              <View style={styles.modeSegment}>
+                <Pressable
+                  onPress={() => handleSelectMode('coach')}
+                  accessibilityRole="button"
+                  accessibilityLabel="코치 모드"
+                  accessibilityState={{ selected: !isFree }}
+                  style={[styles.modeOption, !isFree && styles.modeOptionActive]}
+                >
+                  <Ionicons
+                    name="people-outline"
+                    size={14}
+                    color={!isFree ? colors.accentText : colors.textDim}
+                  />
+                  <Text style={[styles.modeOptionText, !isFree && styles.modeOptionTextActive]}>
+                    코치 콤보
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => handleSelectMode('free')}
+                  accessibilityRole="button"
+                  accessibilityLabel="자율 쉐도우 — 코치 없음"
+                  accessibilityState={{ selected: isFree }}
+                  style={[styles.modeOption, isFree && styles.modeOptionActive]}
+                >
+                  <Ionicons
+                    name="mic-off-outline"
+                    size={14}
+                    color={isFree ? colors.accentText : colors.textDim}
+                  />
+                  <Text style={[styles.modeOptionText, isFree && styles.modeOptionTextActive]}>
+                    자율 · 코치 없음
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {/* 토글 (자율 모드에서는 코치 음성을 끈다) */}
           <View style={styles.toggleRow}>
             <ToggleButton
               label="소리"
@@ -708,13 +821,15 @@ export function TimerScreen(props: TimerScreenProps) {
               onPress={() => props.onToggleSound(!soundEnabled)}
               style={styles.toggleItem}
             />
-            <ToggleButton
-              label="음성"
-              icon={voiceEnabled ? 'mic' : 'mic-off'}
-              active={voiceEnabled}
-              onPress={() => props.onToggleVoice(!voiceEnabled)}
-              style={styles.toggleItem}
-            />
+            {!isFree ? (
+              <ToggleButton
+                label="음성"
+                icon={voiceEnabled ? 'mic' : 'mic-off'}
+                active={voiceEnabled}
+                onPress={() => props.onToggleVoice(!voiceEnabled)}
+                style={styles.toggleItem}
+              />
+            ) : null}
             <ToggleButton
               label="펀치"
               icon="hand-left-outline"
@@ -743,7 +858,7 @@ export function TimerScreen(props: TimerScreenProps) {
                         {summary!.completed ? '라운드 완주!' : '훈련 종료'}
                       </Text>
                       <Text style={styles.summarySub}>
-                        {summary!.routineName} · {getCoach(summary!.coachId).name}
+                        {summary!.routineName} · {isFree ? '코치 없음' : getCoach(summary!.coachId).name}
                       </Text>
                     </View>
                     <View style={styles.savedBadge}>
@@ -862,8 +977,10 @@ export function TimerScreen(props: TimerScreenProps) {
               라운드 {timer.config.rounds}개 · {formatClock(timer.config.roundSec * 1000)} 씩 · 휴식{' '}
               {timer.config.restSec}초
               {timer.config.sets > 1 ? ` · ${timer.config.sets}세트` : ''}
-              {'\n'}콤보 템포: {LEVEL_LABELS[meta.level]} · {LEVEL_TEMPO_PROFILE[meta.level].label} (기본 휴식{' '}
-              {LEVEL_TEMPO_PROFILE[meta.level].defaultGapSec}초)
+              {'\n'}
+              {isFree
+                ? '자율 모드 · 코치 음성·콤보 콜아웃·자막 없이 라운드·휴식 벨만 울려요'
+                : `콤보 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} (기본 휴식 ${LEVEL_TEMPO_PROFILE[meta.level].defaultGapSec}초)`}
             </Text>
           ) : null}
         </View>
@@ -893,6 +1010,44 @@ const styles = StyleSheet.create({
   headerTitle: { color: colors.text, fontSize: 22, fontWeight: '900', letterSpacing: -0.5, marginTop: 2 },
   headerCoachRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
   headerCoachText: { color: colors.textDim, fontSize: 12, fontWeight: '600', marginLeft: 6, flexShrink: 1 },
+  modeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.accentMuted,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  modeBadgeText: { color: colors.accent, fontSize: 11.5, fontWeight: '800', marginLeft: 5, letterSpacing: -0.1 },
+  modeBlock: { marginTop: spacing.md },
+  modeBlockLabel: {
+    color: colors.textDim,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+  },
+  modeSegment: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 3,
+    gap: 3,
+  },
+  modeOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+    borderRadius: radius.pill,
+  },
+  modeOptionActive: { backgroundColor: colors.accent },
+  modeOptionText: { color: colors.textDim, fontSize: 12.5, fontWeight: '700', marginLeft: 5 },
+  modeOptionTextActive: { color: colors.accentText, fontWeight: '900' },
   gear: {
     width: 42,
     height: 42,
