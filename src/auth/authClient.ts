@@ -1,16 +1,24 @@
 /**
- * Cognito Hosted UI 로그인 클라이언트 (Google · Kakao, Authorization Code + PKCE).
+ * 소셜 로그인 클라이언트 (Google · Kakao · Naver).
  *
- * 흐름
+ * Google·Kakao — Cognito Hosted UI (Authorization Code + PKCE)
  *   1) code_verifier/state 생성 → authorize URL(identity_provider=Google|Kakao) 을 인앱 브라우저로 연다
  *   2) okboxing://auth/callback?code=...&state=... 로 돌아오면 state 검증 후 /oauth2/token 으로 코드 교환
  *   3) 토큰은 TokenStorage(AsyncStorage 어댑터)에 저장, 만료 전이면 refresh_token 으로 갱신
  *   4) 로그아웃 시 Hosted UI logout(브라우저 쿠키 정리) + 로컬 토큰 삭제
+ *
+ * Naver — Lambda OAuth 어댑터 경유 (네이버는 OIDC discovery 가 없고 Client Secret 이 필요)
+ *   1) POST {apiBase}/auth/naver/start → { state, authorizeUrl } (state 는 서버 DynamoDB 에 TTL 로 저장)
+ *   2) authorizeUrl(nid.naver.com) 을 인앱 브라우저로 연다 → 네이버 로그인 → 서버 콜백을 거쳐
+ *      okboxing://auth/callback?code=<일회용 code>&state=<state> 로 돌아온다 (토큰은 딥링크에 없음)
+ *   3) state 검증 후 POST {apiBase}/auth/naver/exchange { code } → 서명 토큰(access/id) + refresh 토큰
+ *   4) 만료 전이면 POST {apiBase}/auth/naver/refresh 로 회전 갱신, 로그아웃 시 /auth/naver/logout 으로 refresh 토큰 폐기
+ *   ※ 네이버 Client Secret·JWT 서명 키는 서버에만 있다 — 앱에는 어떤 비밀값도 넣지 않는다
  */
 
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
-import { getCloudConfig, isCloudConfigured, LOGOUT_URI, REDIRECT_URI, type CloudConfig } from './config';
+import { getCloudConfig, isCloudConfigured, isNaverEnabled, LOGOUT_URI, REDIRECT_URI, type CloudConfig } from './config';
 import {
   buildAuthorizeUrl,
   buildLogoutUrl,
@@ -22,6 +30,7 @@ import {
   decodeJwtPayload,
   extractNicknameFromClaims,
   parseAuthCallback,
+  parseNaverStartResponse,
   toTokenSet,
   type SocialProvider,
   type StoredAuthSession,
@@ -36,6 +45,7 @@ export type AuthErrorCode =
   | 'STATE_MISMATCH'
   | 'TOKEN_EXCHANGE_FAILED'
   | 'REFRESH_FAILED'
+  | 'NAVER_START_FAILED'
   | 'NETWORK_ERROR';
 
 export class AuthError extends Error {
@@ -59,6 +69,7 @@ export interface AuthClientDeps {
   storage?: TokenStorage;
   getConfig?: () => CloudConfig;
   isConfigured?: () => boolean;
+  isNaverEnabled?: () => boolean;
   fetchImpl?: FetchLike;
   openAuthSession?: OpenAuthSession;
   now?: () => number;
@@ -73,6 +84,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
   const storage = deps.storage ?? createAsyncStorageTokenStorage();
   const getConfig = deps.getConfig ?? getCloudConfig;
   const configured = deps.isConfigured ?? (() => isCloudConfigured());
+  const naverEnabled = deps.isNaverEnabled ?? (() => isNaverEnabled());
   const fetchImpl: FetchLike = deps.fetchImpl ?? ((input, init) => fetch(input, init));
   const openAuthSession: OpenAuthSession =
     deps.openAuthSession ??
@@ -121,8 +133,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     return storage.load();
   }
 
-  async function signIn(provider: SocialProvider): Promise<StoredAuthSession> {
-    if (!configured()) throw new AuthError('NOT_CONFIGURED', '클라우드 설정이 아직 없어요.');
+  async function signInCognito(provider: 'Google' | 'Kakao'): Promise<StoredAuthSession> {
     const config = getConfig();
 
     const verifier = createCodeVerifier(await randomBytes(32));
@@ -168,6 +179,100 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     return session;
   }
 
+  // ── 네이버 로그인 (Lambda OAuth 어댑터 경유) ───────────────────
+  function messageFromBody(data: unknown, fallback: string): string {
+    if (typeof data === 'object' && data !== null) {
+      const obj = data as Record<string, unknown>;
+      if (typeof obj.message === 'string' && obj.message.trim()) return obj.message.trim();
+      if (typeof obj.error_description === 'string' && obj.error_description.trim()) return obj.error_description.trim();
+    }
+    return fallback;
+  }
+
+  async function postNaverApi(
+    config: CloudConfig,
+    path: string,
+    body: unknown,
+  ): Promise<{ ok: boolean; status: number; data: unknown }> {
+    if (!config.apiBase) throw new AuthError('NOT_CONFIGURED', '클라우드 설정이 아직 없어요.');
+    let res: { ok: boolean; status: number; json(): Promise<unknown> };
+    try {
+      res = await fetchImpl(`${config.apiBase}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new AuthError('NETWORK_ERROR', '서버에 연결할 수 없어요. 네트워크를 확인해 주세요.');
+    }
+    let data: unknown = null;
+    try {
+      data = await res.json();
+    } catch {
+      // 본문 없음
+    }
+    return { ok: res.ok, status: res.status, data };
+  }
+
+  async function signInNaver(): Promise<StoredAuthSession> {
+    if (!naverEnabled()) throw new AuthError('NOT_CONFIGURED', '네이버 로그인이 아직 준비되지 않았어요.');
+    const config = getConfig();
+
+    // 1) 서버가 state 생성 + 네이버 authorize URL 조립 (Client Secret 은 서버에만)
+    const startRes = await postNaverApi(config, '/auth/naver/start', {});
+    if (!startRes.ok) {
+      const fallback = startRes.status === 503 ? '네이버 로그인이 아직 준비되지 않았어요.' : '네이버 로그인을 시작하지 못했어요. 다시 시도해 주세요.';
+      throw new AuthError(startRes.status === 503 ? 'NOT_CONFIGURED' : 'NAVER_START_FAILED', messageFromBody(startRes.data, fallback));
+    }
+    const start = parseNaverStartResponse(startRes.data);
+    if (!start.ok) throw new AuthError('NAVER_START_FAILED', '로그인 응답이 올바르지 않아요.');
+
+    // 2) 네이버 로그인 화면 → 서버 콜백 → okboxing://auth/callback?code=<일회용 code>&state=<state>
+    let result: { type: string; url?: string };
+    try {
+      result = await openAuthSession(start.authorizeUrl, REDIRECT_URI);
+    } catch {
+      throw new AuthError('NETWORK_ERROR', '로그인 화면을 열 수 없어요.');
+    }
+    if (result.type !== 'success' || !result.url) throw new AuthError('CANCELLED', '로그인을 취소했어요.');
+
+    const parsed = parseAuthCallback(result.url, start.state);
+    if (!parsed.ok) {
+      if (parsed.error === 'INVALID_STATE') {
+        throw new AuthError('STATE_MISMATCH', '로그인 요청을 확인할 수 없어요. 다시 시도해 주세요.');
+      }
+      if (parsed.error === 'MISSING_CODE' || parsed.error === 'UNEXPECTED_REDIRECT') {
+        throw new AuthError('INVALID_CALLBACK', '로그인 응답이 올바르지 않아요.');
+      }
+      // 서버가 딥링크에 실어 보낸 error_description (네이버 거부·토큰 교환 실패 등)
+      throw new AuthError('INVALID_CALLBACK', parsed.error);
+    }
+
+    // 3) 일회용 code 를 서명 토큰(access/id) + refresh 토큰으로 교환
+    const exRes = await postNaverApi(config, '/auth/naver/exchange', { code: parsed.code });
+    if (!exRes.ok) {
+      throw new AuthError('TOKEN_EXCHANGE_FAILED', messageFromBody(exRes.data, '로그인에 실패했어요. 다시 시도해 주세요.'));
+    }
+    const tokens = toTokenSet(exRes.data, now());
+    if (!tokens) throw new AuthError('TOKEN_EXCHANGE_FAILED', '토큰 응답 형식이 올바르지 않아요.');
+
+    const claims = decodeJwtPayload(tokens.idToken);
+    const session: StoredAuthSession = {
+      provider: 'Naver',
+      tokens,
+      userSub: typeof claims?.sub === 'string' ? claims.sub : null,
+      nickname: extractNicknameFromClaims(claims),
+    };
+    await storage.save(session);
+    return session;
+  }
+
+  async function signIn(provider: SocialProvider): Promise<StoredAuthSession> {
+    if (!configured()) throw new AuthError('NOT_CONFIGURED', '클라우드 설정이 아직 없어요.');
+    if (provider === 'Naver') return signInNaver();
+    return signInCognito(provider);
+  }
+
   async function refresh(session: StoredAuthSession): Promise<StoredAuthSession> {
     if (!session.tokens.refreshToken) {
       await storage.clear();
@@ -175,19 +280,37 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     }
     const config = getConfig();
     let tokens: TokenSet;
-    try {
-      tokens = await postToken(
-        config,
-        buildRefreshRequestBody({ refreshToken: session.tokens.refreshToken, clientId: config.clientId }),
-      );
-    } catch (err) {
-      if (err instanceof AuthError && err.code === 'NETWORK_ERROR') throw err;
-      await storage.clear();
-      throw new AuthError('REFRESH_FAILED', '로그인이 만료됐어요. 다시 로그인해 주세요.');
+    if (session.provider === 'Naver') {
+      // 네이버 로그인 — 서버 /auth/naver/refresh 로 회전 갱신 (refresh 토큰은 1회용)
+      let refreshed: { ok: boolean; status: number; data: unknown };
+      try {
+        refreshed = await postNaverApi(config, '/auth/naver/refresh', { refresh_token: session.tokens.refreshToken });
+      } catch (err) {
+        if (err instanceof AuthError && err.code === 'NETWORK_ERROR') throw err;
+        await storage.clear();
+        throw new AuthError('REFRESH_FAILED', '로그인이 만료됐어요. 다시 로그인해 주세요.');
+      }
+      const parsedTokens = refreshed.ok ? toTokenSet(refreshed.data, now()) : null;
+      if (!parsedTokens) {
+        await storage.clear();
+        throw new AuthError('REFRESH_FAILED', '로그인이 만료됐어요. 다시 로그인해 주세요.');
+      }
+      tokens = parsedTokens;
+    } else {
+      try {
+        tokens = await postToken(
+          config,
+          buildRefreshRequestBody({ refreshToken: session.tokens.refreshToken, clientId: config.clientId }),
+        );
+      } catch (err) {
+        if (err instanceof AuthError && err.code === 'NETWORK_ERROR') throw err;
+        await storage.clear();
+        throw new AuthError('REFRESH_FAILED', '로그인이 만료됐어요. 다시 로그인해 주세요.');
+      }
     }
     const nextTokens: TokenSet = {
       ...tokens,
-      // Cognito 가 새 refresh_token 을 주지 않으면 기존 값을 유지한다
+      // 갱신 응답에 새 refresh_token 이 없으면 기존 값을 유지한다
       refreshToken: tokens.refreshToken ?? session.tokens.refreshToken,
     };
     const claims = decodeJwtPayload(nextTokens.idToken);
@@ -218,12 +341,27 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     await storage.clear();
   }
 
-  /** 로그아웃 — Hosted UI 세션 쿠키 정리(best effort) 후 로컬 토큰 삭제 */
+  /** 로그아웃 — 공급자 세션 정리(best effort) 후 로컬 토큰 삭제 */
   async function signOut(): Promise<void> {
     try {
       if (configured()) {
         const config = getConfig();
-        if (config.cognitoDomain && config.clientId) {
+        const session = await storage.load().catch(() => null);
+        if (session?.provider === 'Naver') {
+          // 네이버 로그인: 서버에 저장된 refresh 토큰 폐기 (실패해도 로컬 삭제는 진행)
+          if (session.tokens.refreshToken && config.apiBase) {
+            try {
+              await fetchImpl(`${config.apiBase}/auth/naver/logout`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ refresh_token: session.tokens.refreshToken }),
+              });
+            } catch {
+              // best effort
+            }
+          }
+        } else if (config.cognitoDomain && config.clientId) {
+          // Cognito Hosted UI 세션 쿠키 정리(best effort)
           const url = buildLogoutUrl({ domain: config.cognitoDomain, clientId: config.clientId, logoutUri: LOGOUT_URI });
           await openAuthSession(url, LOGOUT_URI).catch(() => undefined);
         }

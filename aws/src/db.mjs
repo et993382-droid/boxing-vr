@@ -18,7 +18,7 @@
  */
 
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 
 export const GSI1 = 'gsi1';
 
@@ -64,6 +64,39 @@ export function isConditionalCheckFailed(e) {
 export async function getItem(pk, sk) {
   const res = await getClient().send(new GetCommand({ TableName: table(), Key: { pk, sk } }));
   return res.Item ?? null;
+}
+
+/**
+ * OAuth state·일회용 코드·refresh 토큰용 단순 저장 (LWW·gsi1 미사용 항목).
+ * 같은 키가 이미 있으면 덮어쓰지 않고 실패한다 (확률상 불가능한 무작위 키 충돌 방어).
+ */
+export async function putItem(item) {
+  await getClient().send(new PutCommand({
+    TableName: table(),
+    Item: item,
+    ConditionExpression: 'attribute_not_exists(pk)',
+  }));
+  return { ok: true };
+}
+
+/**
+ * 조건부 삭제로 항목을 원자적으로 1회 소비한다.
+ * 조건(attribute_exists(pk))이 어긋나면 null — 이미 사용·만료·없음.
+ * 반환값은 삭제되기 전 원본 아이템(ALL_OLD).
+ */
+export async function deleteItem(pk, sk) {
+  try {
+    const res = await getClient().send(new DeleteCommand({
+      TableName: table(),
+      Key: { pk, sk },
+      ConditionExpression: 'attribute_exists(pk)',
+      ReturnValues: 'ALL_OLD',
+    }));
+    return res.Attributes ?? null;
+  } catch (e) {
+    if (isConditionalCheckFailed(e)) return null;
+    throw e;
+  }
 }
 
 /**
@@ -113,5 +146,7 @@ export function createDynamoRepo() {
     get: getItem,
     putIfNewer,
     queryByGsi1,
+    put: putItem,
+    delete: deleteItem,
   };
 }

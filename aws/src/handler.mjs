@@ -2,20 +2,28 @@
  * OK복싱 트레이너 API — Lambda 진입점 (단일 함수 라우터)
  *
  * 라우트
- *   GET  /health     인증 없음 — 헬스체크
- *   GET  /me         프로필 조회
- *   PUT  /me         프로필 갱신 (nickname · preferredCoachId · preferredLevel 만 수정 가능)
- *   GET  /sync       ?since=<ms> 증분 조회
- *   POST /sync       배치 멱등 upsert(LWW) + ?since 증분 응답
+ *   GET  /health              인증 없음 — 헬스체크
+ *   GET  /me                  프로필 조회                      (Bearer: Cognito JWT 또는 네이버 HS256 토큰)
+ *   PUT  /me                  프로필 갱신                      (동일)
+ *   GET  /sync                ?since=<ms> 증분 조회              (동일)
+ *   POST /sync                배치 멱등 upsert(LWW) + ?since   (동일)
  *
- * 인증은 API Gateway HTTP API 의 Cognito JWT Authorizer 가 먼저 처리하고,
- * 이 핸들러는 event.requestContext.authorizer.jwt.claims.sub 로만 사용자를 식별한다.
+ *   네이버 로그인 OAuth 어댑터 (공개 · Lambda 가 Client Secret 을 들고 네이버와 통신)
+ *   POST /auth/naver/start    state 생성 + 네이버 authorize URL 반환
+ *   GET  /auth/naver/callback 네이버 콜백 → state 검증 → 1회용 code 를 okboxing:// 딥링크로 302
+ *   POST /auth/naver/exchange 1회용 code → 서명 토큰(access/id) + refresh 토큰
+ *   POST /auth/naver/refresh  refresh 토큰 회전 갱신
+ *   POST /auth/naver/logout   refresh 토큰 폐기 (멱등)
+ *
+ * 인증은 API Gateway HTTP API 의 Lambda authorizer(src/authorizer.mjs)가 먼저 처리하고,
+ * 이 핸들러는 event.requestContext.authorizer 로만 사용자를 식별한다.
  */
 
-import { bodyOf, json, methodOf, pathOf, preflight, queryOf } from './http.mjs';
+import { bodyOf, json, methodOf, pathOf, preflight, queryOf, redirect } from './http.mjs';
 import { getUser } from './auth.mjs';
 import { createDynamoRepo } from './db.mjs';
 import { getMe, getSync, postSync, putMe } from './sync.mjs';
+import { createNaverAuth, naverConfigFromEnv } from './naver.mjs';
 
 function normalizePath(raw) {
   const path = typeof raw === 'string' && raw.length > 0 ? raw : '/';
@@ -37,10 +45,46 @@ function badRequest(result) {
 }
 
 /**
- * @param {{ repo: { get: Function, putIfNewer: Function, queryByGsi1: Function }, now?: () => number, stage?: string }} deps
+ * @param {{
+ *   repo: { get: Function, putIfNewer: Function, queryByGsi1: Function, put: Function, delete: Function },
+ *   now?: () => number,
+ *   stage?: string,
+ *   naver?: ReturnType<typeof naverConfigFromEnv>,
+ *   fetchImpl?: typeof fetch,
+ * }} deps
  */
-export function createHandler({ repo, now = () => Date.now(), stage = process.env.STAGE || 'dev' }) {
+export function createHandler({ repo, now = () => Date.now(), stage = process.env.STAGE || 'dev', naver = naverConfigFromEnv(), fetchImpl } = {}) {
   if (!repo) throw new Error('createHandler: repo is required');
+  const naverAuth = createNaverAuth({ repo, config: naver, now, ...(fetchImpl ? { fetchImpl } : {}) });
+
+  /** 네이버 OAuth 어댑터 라우트 — JWT 없이 접근하는 공개 경로 (처리했으면 응답, 아니면 null) */
+  async function handleNaverRoute(path, method, event) {
+    if (path === '/auth/naver/start') {
+      if (method !== 'POST') return json(405, { error: 'METHOD_NOT_ALLOWED' });
+      const result = await naverAuth.start();
+      return json(result.status, result.body, result.status === 200 ? { 'Cache-Control': 'no-store' } : {});
+    }
+    if (path === '/auth/naver/callback') {
+      if (method !== 'GET') return json(405, { error: 'METHOD_NOT_ALLOWED' });
+      const result = await naverAuth.callback(queryOf(event));
+      return redirect(result.location);
+    }
+    if (path === '/auth/naver/exchange' || path === '/auth/naver/refresh' || path === '/auth/naver/logout') {
+      if (method !== 'POST') return json(405, { error: 'METHOD_NOT_ALLOWED' });
+      const body = bodyOf(event);
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        return json(400, { error: 'INVALID_BODY', details: ['JSON 본문이 필요합니다.'] });
+      }
+      const result =
+        path === '/auth/naver/exchange'
+          ? await naverAuth.exchange(body)
+          : path === '/auth/naver/refresh'
+            ? await naverAuth.refresh(body)
+            : await naverAuth.logout(body);
+      return json(result.status, result.body, { 'Cache-Control': 'no-store' });
+    }
+    return null;
+  }
 
   return async function handle(event) {
     const pre = preflight(event);
@@ -54,6 +98,12 @@ export function createHandler({ repo, now = () => Date.now(), stage = process.en
       if (path === '/health') {
         if (method !== 'GET') return json(405, { error: 'METHOD_NOT_ALLOWED' });
         return json(200, { ok: true, service: 'okboxing-api', stage, time: now() });
+      }
+
+      // ── 네이버 로그인 OAuth 어댑터 (공개 경로) ─────────────────────
+      if (path.startsWith('/auth/naver/')) {
+        const handled = await handleNaverRoute(path, method, event);
+        return handled ?? json(404, { error: 'NOT_FOUND' });
       }
 
       // ── 이하 모든 경로는 JWT 필수 ──────────────────────────────────

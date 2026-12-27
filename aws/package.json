@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "OK복싱 트레이너 — Cognito(Google·카카오) 소셜 로그인 + DynamoDB 운동 기록 동기화 백엔드 (AWS SAM)",
+  "description": "OK복싱 트레이너 — Cognito(Google·카카오) + 네이버 로그인(Lambda OAuth 어댑터) + DynamoDB 운동 기록 동기화 백엔드 (AWS SAM)",
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "check": "for f in src/*.mjs test/*.mjs; do node --check \"$f\" || exit 1; done",

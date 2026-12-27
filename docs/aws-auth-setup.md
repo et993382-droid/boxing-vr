@@ -1,7 +1,11 @@
-# OK복싱 트레이너 — AWS Cognito(Google · 카카오) + DynamoDB 동기화 설정 가이드
+# OK복싱 트레이너 — AWS Cognito(Google · 카카오) + 네이버 로그인 + DynamoDB 동기화 설정 가이드
 
-이 문서는 `aws/template.yaml`(AWS SAM) 스택을 배포하고, 앱에서 **Google · 카카오 로그인 + 운동 기록/스트릭/내 콤보 클라우드 동기화**를 켜는 순서를 다룹니다.
+이 문서는 `aws/template.yaml`(AWS SAM) 스택을 배포하고, 앱에서 **Google · 카카오 · 네이버 로그인 + 운동 기록/스트릭/내 콤보 클라우드 동기화**를 켜는 순서를 다룹니다.
 스택 구성은 모두모아(`work/modumoa/aws/template.yaml`)와 같습니다: **SAM `nodejs22.x` arm64 + HTTP API + DynamoDB On-Demand(단일 테이블) + Cognito**.
+
+- **Google · 카카오** — Cognito Hosted UI(OIDC/소셜 공급자) + PKCE
+- **네이버** — 네이버는 표준 OIDC discovery(`/.well-known/openid-configuration`)·JWKS 가 없어 Cognito OIDC IdP 에 바로 붙지 않습니다.
+  그래서 Lambda 가 Client Secret 을 지니고 네이버와 OAuth 2.0 을 대신 처리하는 **OAuth 어댑터**(`/auth/naver/start` → `/callback` → `/exchange` → `/refresh`)를 씁니다. 앱에는 비밀값이 전혀 들어가지 않습니다.
 
 > 로그인하지 않거나 `.env` 가 비어 있으면 앱은 기존과 100% 동일한 **로컬 저장 모드**로 동작합니다.
 
@@ -11,7 +15,7 @@
 
 - Node.js 22 (앱·백엔드 테스트 모두 Node 22 기준)
 - AWS CLI v2 (자격 증명 설정 완료) · **AWS SAM CLI** (`sam --version`)
-- Google Cloud Console 계정, Kakao Developers 앱
+- Google Cloud Console 계정, Kakao Developers 앱, Naver Developers 앱
 - (앱 빌드용) EAS CLI (`npm i -g eas-cli`, `eas login`)
 
 스택은 **dev/prod** 를 파라미터로 구분합니다. 아래 예시는 `dev` 기준입니다.
@@ -41,13 +45,18 @@ sam deploy --guided
 | Parameter `EnableKakao` | `false` (이번 단계는 끔) |
 | Parameter `GoogleClientId` / `GoogleClientSecret` | 빈 값 |
 | Parameter `KakaoClientId` / `KakaoClientSecret` | 빈 값 |
+| Parameter `EnableNaver` | `false` (이번 단계는 끔) |
+| Parameter `NaverClientId` / `NaverClientSecret` | 빈 값 |
+| Parameter `NaverJwtSecret` | 빈 값 |
 | Parameter `CognitoDomainPrefix` | 빈 값(자동 `okboxing-<계정ID>-dev`) 또는 전 세계 유일한 접두사 |
 | Deploy artifacts to S3 / Create IAM role | 기본값(Y) |
 
-배포가 끝나면 **Outputs** 에서 아래 두 값을 확인합니다. (AWS 콘솔 → CloudFormation → `okboxing-dev` → Outputs)
+배포가 끝나면 **Outputs** 에서 아래 값을 확인합니다. (AWS 콘솔 → CloudFormation → `okboxing-dev` → Outputs)
 
 - `CognitoDomain` — 예: `okboxing-123456789012-dev.auth.ap-northeast-2.amazoncognito.com`
 - `CognitoIdpRedirectUri` — 예: `https://okboxing-123456789012-dev.auth.ap-northeast-2.amazoncognito.com/oauth2/idpresponse`
+- `ApiUrl` — 예: `https://xxxxxxxxxx.execute-api.ap-northeast-2.amazonaws.com` (앱의 `EXPO_PUBLIC_API_BASE`)
+- `NaverCallbackUrl` — 예: `https://xxxxxxxxxx.execute-api.ap-northeast-2.amazonaws.com/auth/naver/callback` (**3-B단계 네이버 콜백 URL 로 그대로 등록**)
 
 > `samconfig.toml` 은 `aws/samconfig.toml.example` 을 참고해 만드세요. **계정 ID·클라이언트 시크릿을 samconfig.toml 에 적어 커밋하지 마세요** (`.gitignore` 에 포함됨). NoEcho 파라미터 시크릿은 `--guided` 또는 배포 시 입력으로 넣습니다.
 
@@ -90,6 +99,47 @@ sam deploy --guided
 
 ---
 
+## 3-B단계. 네이버 로그인 — Naver Developers 앱 등록 + Lambda OAuth 어댑터 설정
+
+네이버는 OIDC discovery·ID 토큰(JWKS)을 제공하지 않아 Cognito OIDC 공급자로 붙일 수 없습니다.
+대신 **Lambda 가 Client Secret 을 들고 네이버와 OAuth 2.0 을 대신 처리**합니다:
+
+```
+앱  ── POST /auth/naver/start ─────────▶ Lambda : state(10분 TTL) 생성 → 네이버 authorize URL 반환
+앱  ── 인앱 브라우저로 authorize URL 오픈 ▶ nid.naver.com 로그인·동의
+네이버 ─ GET /auth/naver/callback ───────▶ Lambda : state 1회 소비·만료 검사
+                                                 → Client Secret 으로 네이버 토큰 교환 → /v1/nid/me 프로필 조회
+                                                 → 일회용 code(2분 TTL) 발급 → 302 okboxing://auth/callback?code=..&state=..
+앱  ── POST /auth/naver/exchange {code} ─▶ Lambda : code 1회 소비 → HS256 서명 토큰(access/id) + refresh 토큰
+앱  ── POST /auth/naver/refresh {refresh_token} ─▶ 회전(rotating) 갱신     (Google·카카오의 refresh_token 흐름과 동일)
+앱  ── POST /auth/naver/logout  {refresh_token} ─▶ refresh 토큰 폐기
+```
+
+1. [Naver Developers](https://developers.naver.com/) → **Application → 애플리케이션 등록**
+   - 애플리케이션 이름: 예) `OK복싱 트레이너`
+   - **사용 API**: `네이버 로그인` 선택
+   - **권한·제공 정보**: `닉네임`, `프로필 사진`(또는 기본 제공 항목)이면 충분합니다. **이메일은 선택하지 않아도 됩니다** — 앱은 이메일 없이 `response.id`(애플리케이션별 고유 식별자)로 `sub = naver:<id>` 를 만들고 `pk = USER#naver:<id>` 로 데이터를 격리합니다.
+   - **로그인 오픈 API 서비스 환경**: `PC 웹`(또는 `모바일 웹`) 선택 후 **Callback URL** 에 1단계 Outputs 의 `NaverCallbackUrl` 을 **글자 하나까지 그대로** 입력:
+     `https://<ApiUrl 호스트>/auth/naver/callback`  (예: `https://xxxxxxxxxx.execute-api.ap-northeast-2.amazonaws.com/auth/naver/callback`, `https`·슬래시 주의)
+   - ※ Naver Developers 는 등록한 Callback URL 과 정확히 일치하는 주소로만 리다이렉트합니다. `api-gateway` 기본 도메인이 바뀌면 다시 등록하세요.
+2. 등록 후 **내 애플리케이션 → 개요** 에서 **Client ID** 와 **Client Secret** 을 확인합니다 → 각각 `NaverClientId`, `NaverClientSecret`.
+3. 네이버 토큰과는 별개로, Lambda 가 앱에 줄 **자체 HS256 서명 키** `NaverJwtSecret` 을 만듭니다(32자 이상). 예:
+
+   ```bash
+   openssl rand -base64 48
+   ```
+
+   - `NaverJwtSecret` 은 `NoEcho` 파라미터라 스택 어디에도 평문으로 남지 않습니다. 회전하고 싶을 때만 새 값으로 재배포하면 **기존 네이버 로그인 토큰이 모두 만료**됩니다(재로그인 필요).
+
+> **보안 원칙**
+> - `NaverClientSecret` · `NaverJwtSecret` 은 **Lambda(서버) 환경변수에만** 있습니다. 앱 `.env`·번들(`EXPO_PUBLIC_*`)·`eas.json` 에는 절대 넣지 마세요.
+> - 앱 딥링크(`okboxing://auth/callback`)에는 **일회용 code·state 만** 실립니다. 네이버 토큰·프로필·네이버 id 는 딥링크에 뜬 적이 없습니다(서버→서버 통신).
+> - state 는 32바이트 무작위로 DynamoDB 에 10분 TTL 저장 후 콜백에서 **조건부 삭제(1회 소비)** 하며 만료를 검사합니다 (CSRF·재전송 방어).
+> - 일회용 code(2분 TTL)·refresh 토큰(30일 TTL)도 DynamoDB 에 **SHA-256 해시만 키로** 저장하고 교환 시 원자적으로 1회 소비합니다. 네이버 접근 토큰은 프로필 조회 직후 폐기(best effort)하고 저장하지 않습니다.
+> - `NaverJwtSecret` 으로 서명한 토큰은 `iss=okboxing-naver`, `aud=okboxing-app`, `token_use=access`, `sub=naver:<id>` 이고, **access 토큰만** API Bearer 인증에 쓸 수 있습니다(ID 토큰 거부).
+
+---
+
 ## 4단계. 소셜 공급자를 켜서 `sam deploy` 재배포
 
 이제 발급받은 키로 스택을 다시 배포합니다.
@@ -109,10 +159,18 @@ sam deploy --guided   # 또는 기존 samconfig 를 쓰고 parameter_overrides �
 | `EnableKakao` | `true` (카카오 켤 때) |
 | `KakaoClientId` | 3단계의 REST API 키 |
 | `KakaoClientSecret` | 3단계의 Client Secret |
+| `EnableNaver` | `true` (네이버 켤 때) |
+| `NaverClientId` | 3-B단계의 Client ID |
+| `NaverClientSecret` | 3-B단계의 Client Secret |
+| `NaverJwtSecret` | 3-B단계에서 만든 HS256 서명 키(32자 이상, `openssl rand -base64 48`) |
 | `CognitoDomainPrefix` | 1단계와 **동일하게** (빈 값이면 자동 생성된 접두사가 유지됨) |
 
-- 한쪽만 켜도 됩니다(`EnableGoogle=false` / `EnableKakao=false`).
+- 한쪽만 켜도 됩니다(`EnableGoogle=false` / `EnableKakao=false` / `EnableNaver=false`).
 - 재배포 후 앱 클라이언트(`BoxingUserPoolClient`)의 `SupportedIdentityProviders` 가 켠 공급자에 맞게 갱신됩니다.
+- **인증 구조 변경 안내**: HTTP API 는 라우트당 authorizer 를 하나만 둘 수 있어, `/me`·`/sync` 는 기존 기본 Cognito JWT authorizer 대신 **Lambda authorizer(`BoxingAuthorizerFunction`)** 가 검증합니다. 이 authorizer 는
+  - Google·카카오 **Cognito JWT** 를 기존과 **같은 규칙**(RS256 서명=JWKS, `iss`, `client_id`/`aud`, `token_use`, `exp`)으로 검증하고,
+  - 네이버 로그인의 **HS256 서명 토큰**을 `NaverJwtSecret` 으로 검증합니다.
+  결과는 간이 응답(payload 2.0)으로 `event.requestContext.authorizer.lambda` 컨텍스트에 전달되고, authorizer 캐시는 끕니다(`ReauthorizeEvery: 0`). `EnableNaver=false` 여도 이 authorizer 로 동기화는 그대로 동작합니다.
 
 재배포 후 **Outputs** 전체:
 
@@ -122,6 +180,7 @@ sam deploy --guided   # 또는 기존 samconfig 를 쓰고 parameter_overrides �
 | `CognitoDomain` | `EXPO_PUBLIC_COGNITO_DOMAIN` |
 | `UserPoolClientId` | `EXPO_PUBLIC_COGNITO_CLIENT_ID` |
 | `Region` (또는 `ap-northeast-2`) | `EXPO_PUBLIC_COGNITO_REGION` |
+| `NaverCallbackUrl` | (서버 전용 — Naver Developers Callback URL 에 등록하는 값, 앱에는 넣지 않음) |
 
 ### 동작 확인 (선택)
 
@@ -129,7 +188,9 @@ sam deploy --guided   # 또는 기존 samconfig 를 쓰고 parameter_overrides �
 API=$(aws cloudformation describe-stacks --stack-name okboxing-dev \
   --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)
 curl "$API/health"          # {"ok":true,"service":"okboxing-api","stage":"dev",...}
-curl -i "$API/me"           # 401 UNAUTHORIZED (JWT 없음)
+curl -i "$API/me"           # 401 (Bearer 토큰 없음 — Lambda authorizer 가 거부)
+curl -s -X POST "$API/auth/naver/start"   # EnableNaver=true 면 {"state":"..","authorizeUrl":"https://nid.naver.com/oauth2.0/authorize?.."}
+# EnableNaver=false 면 503 {"error":"NAVER_DISABLED",...}
 ```
 
 ---
@@ -147,10 +208,12 @@ EXPO_PUBLIC_API_BASE=https://xxxxxxxxxx.execute-api.ap-northeast-2.amazonaws.com
 EXPO_PUBLIC_COGNITO_DOMAIN=okboxing-123456789012-dev.auth.ap-northeast-2.amazoncognito.com
 EXPO_PUBLIC_COGNITO_CLIENT_ID=<UserPoolClientId>
 EXPO_PUBLIC_COGNITO_REGION=ap-northeast-2
+EXPO_PUBLIC_ENABLE_NAVER=true
 ```
 
-- 네 값 중 하나라도 비어 있으면 앱은 **"클라우드 연결 전 · 로컬 저장 모드"** 로만 표시됩니다.
-- 이 값들은 `EXPO_PUBLIC_` 접두사라 번들에 포함됩니다. **클라이언트 시크릿·AWS 키는 절대 넣지 마세요.**
+- 처음 네 값 중 하나라도 비어 있으면 앱은 **"클라우드 연결 전 · 로컬 저장 모드"** 로만 표시됩니다.
+- `EXPO_PUBLIC_ENABLE_NAVER` 는 선택 항목입니다 — `true` 일 때만 **네이버로 시작** 버튼이 보이고, 비어 있거나 `false` 면 기존 화면(Google · 카카오) 그대로입니다.
+- 이 값들은 `EXPO_PUBLIC_` 접두사라 번들에 포함됩니다. **클라이언트 시크릿·`NaverJwtSecret`·AWS 키는 절대 넣지 마세요** (네이버 관련 비밀값은 모두 Lambda 에만 있습니다).
 
 2. EAS 빌드에도 같은 값을 넘깁니다. (`.env` 는 EAS 빌드 서버에 자동 업로드되지 않습니다)
 
@@ -160,6 +223,7 @@ eas env:create --name EXPO_PUBLIC_API_BASE --value "$API_URL" --environment prev
 eas env:create --name EXPO_PUBLIC_COGNITO_DOMAIN --value "$COGNITO_DOMAIN" --environment preview --visibility plaintext
 eas env:create --name EXPO_PUBLIC_COGNITO_CLIENT_ID --value "$CLIENT_ID" --environment preview --visibility plaintext
 eas env:create --name EXPO_PUBLIC_COGNITO_REGION --value "ap-northeast-2" --environment preview --visibility plaintext
+eas env:create --name EXPO_PUBLIC_ENABLE_NAVER --value "true" --environment preview --visibility plaintext
 ```
 
 또는 `eas.json` 의 `build.preview.env` / `build.production.env` 에 같은 키를 직접 넣어도 됩니다.
@@ -176,8 +240,9 @@ eas build --platform android --profile production
 > 기존 설치본은 OTA 로는 반영되지 않으니 **새로 빌드한 APK/AAB 를 설치**해야 로그인이 동작합니다.
 
 4. 앱에서 **기록 탭 상단 카드** 확인:
-   - 설정 완료 → **Google로 시작** / **카카오로 시작** 버튼 표시
-   - 로그인 후 → 닉네임(탭해서 편집) · 이용 등급 라벨 · 마지막 동기화 시각 · **지금 동기화** · **로그아웃**
+   - 설정 완료 → **Google로 시작** / **카카오로 시작** (+ `EXPO_PUBLIC_ENABLE_NAVER=true` 면 **네이버로 시작**(브랜드 컬러 `#03C75A`, 흰 글씨) 버튼 추가)
+   - 로그인 후 → 닉네임(탭해서 편집) · 이용 등급 라벨 · 마지막 동기화 시각 · **지금 동기화** · **로그아웃** (Google·카카오·네이버 모두 동일)
+   - 네이버 로그인도 토큰 만료 전 자동 갱신(`/auth/naver/refresh` 회전) · 로그아웃 시 refresh 토큰 폐기(`/auth/naver/logout`)가 Google·카카오와 같은 흐름으로 동작합니다.
 
 ### 로컬에서 웹 번들로 빠르게 확인 (선택)
 
@@ -189,17 +254,24 @@ npx expo start --android    # 개발 빌드/에뮬레이터. .env 값이 인라�
 
 ## API 요약
 
-모든 보호 경로는 Cognito JWT(`Authorization: Bearer <access_token>`)가 필요하며,
-데이터는 JWT `sub` 기준 `pk = USER#<sub>` 로만 격리됩니다 (요청 본문의 `sub`/`pk` 는 무시).
+모든 보호 경로는 `Authorization: Bearer <access_token>` 이 필요하며,
+데이터는 검증된 토큰의 `sub` 기준 `pk = USER#<sub>` 로만 격리됩니다 (요청 본문의 `sub`/`pk` 는 무시).
+`sub` 는 Google·카카오면 Cognito `sub`(UUID), 네이버 로그인이면 `naver:<response.id>` 입니다.
 
 | Method | Path | 인증 | 설명 |
 |---|---|---|---|
 | GET | `/health` | 없음 | 헬스체크 |
-| GET | `/me` | JWT | 프로필 조회 — `nickname`, `preferredCoachId`, `preferredLevel`, `entitlement`·`gymCode`(읽기 전용), `updatedAt` |
-| PUT | `/me` | JWT | 프로필 부분 갱신 — `nickname`·`preferredCoachId`·`preferredLevel` 만 수정 가능 (`entitlement`·`gymCode` 는 서버가 무시) |
-| GET | `/sync?since=<ms>` | JWT | `since` 초과 변경분(프로필·세션·내 콤보, 톰스톤 포함) 증분 조회 |
-| POST | `/sync` | JWT | 배치 멱등 upsert(`updatedAt` LWW, 동시각은 톰스톤 우선, `deletedAt` 소프트 삭제·90일 TTL) + `since` 초과분 응답 |
+| GET | `/me` | Bearer | 프로필 조회 — `nickname`, `preferredCoachId`, `preferredLevel`, `entitlement`·`gymCode`(읽기 전용), `updatedAt` |
+| PUT | `/me` | Bearer | 프로필 부분 갱신 — `nickname`·`preferredCoachId`·`preferredLevel` 만 수정 가능 (`entitlement`·`gymCode` 는 서버가 무시) |
+| GET | `/sync?since=<ms>` | Bearer | `since` 초과 변경분(프로필·세션·내 콤보, 톰스톤 포함) 증분 조회 |
+| POST | `/sync` | Bearer | 배치 멱등 upsert(`updatedAt` LWW, 동시각은 톰스톤 우선, `deletedAt` 소프트 삭제·90일 TTL) + `since` 초과분 응답 |
+| POST | `/auth/naver/start` | 없음 | 네이버 로그인 시작 — `{ state, authorizeUrl, expiresIn }` (state 10분 TTL) |
+| GET | `/auth/naver/callback` | 없음 | 네이버 콜백 — state 검증 후 `302 okboxing://auth/callback?code=<일회용 code>&state=<state>` (오류는 `?error=..&error_description=..`) |
+| POST | `/auth/naver/exchange` | 없음 | `{ code }` → `{ access_token, id_token, refresh_token, token_type, expires_in }` (code 2분 TTL·1회용) |
+| POST | `/auth/naver/refresh` | 없음 | `{ refresh_token }` → 새 토큰 세트 (회전, 30일) |
+| POST | `/auth/naver/logout` | 없음 | `{ refresh_token }` → refresh 토큰 폐기(멱등) |
 
+- `Bearer` 인증은 Lambda authorizer 가 **Cognito JWT(Google·카카오, RS256)** 와 **네이버 HS256 토큰**을 모두 검증합니다. 실패는 401.
 - 축소/삭제는 `deletedAt`(ms) 톰스톤으로 전파되며, 같은 시각에는 삭제가 이깁니다.
 - 응답의 `serverTime` 을 다음 요청의 `since` 로 사용합니다.
 
@@ -210,11 +282,15 @@ npx expo start --android    # 개발 빌드/에뮬레이터. .env 값이 인라�
 | 증상 | 확인 |
 |---|---|
 | 기록 탭에 "클라우드 연결 전 · 로컬 저장 모드" | `.env` 네 값이 모두 있는지, 새 네이티브 빌드인지 확인 |
+| Google·카카오만 보이고 **네이버로 시작** 버튼이 안 보임 | `.env`/EAS 에 `EXPO_PUBLIC_ENABLE_NAVER=true` 가 들어갔는지, 새 JS 번들(재빌드)인지 확인 |
+| 네이버 로그인 시 503 `NAVER_DISABLED` | `EnableNaver=true` 와 `NaverClientId`·`NaverClientSecret`·`NaverJwtSecret`(32자 이상)·`NaverCallbackUrl` 이 채워진 스택인지 확인 |
 | 브라우저에 `redirect_mismatch` | Google/Kakao 에 등록한 Redirect URI 가 `https://<CognitoDomain>/oauth2/idpresponse` 와 정확히 같은지(슬래시·http 포함) |
+| 네이버 화면 뒤 `invalid_state` 오류 | 로그인을 10분 안에 마쳤는지 확인(재시도). state 는 1회용이라 뒤로 가기·새로고침으로 재사용할 수 없습니다 |
+| 네이버 Developers 에서 Callback URL 불일치 | Naver Developers 에 등록한 URL 이 Outputs `NaverCallbackUrl` 과 글자 하나까지 같은지(`https`, 끝 슬래시 없음) 확인 |
 | 로그인 후 `unauthorized_client` / 공급자 오류 | `EnableGoogle`/`EnableKakao` 가 `true` 로 재배포됐는지, Outputs `UserPoolClientId` 가 최신인지 확인 |
 | 카카오 로그인 후 이메일이 없다는 오류 | 정상입니다. 앱은 `sub` 로 식별하므로 이메일을 비즈앱 설정하지 않아도 됩니다 |
 | `sam deploy` 에서 도메인 충돌 | `CognitoDomainPrefix` 는 전 세계 유일해야 합니다. 다른 접두사로 재배포 |
-| 401 `UNAUTHORIZED` | access token 만료 → 앱에서 **지금 동기화**(자동 갱신 포함) 또는 재로그인 |
+| 401 `UNAUTHORIZED` | access token 만료 → 앱에서 **지금 동기화**(자동 갱신 포함) 또는 재로그인. 네이버는 `/auth/naver/refresh` 가 401 이면 재로그인 필요 |
 | 오프라인인데 기록이 사라짐 | 동기화 실패 시 로컬 AppData 는 건드리지 않습니다. 기록 탭의 로컬 기록을 확인하고 네트워크 복구 후 **지금 동기화** |
 
 ---

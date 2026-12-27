@@ -73,3 +73,24 @@ export function isCloudConfigured(input: CloudConfigInput = readCloudEnv()): boo
 export function getCloudConfig(): CloudConfig {
   return resolveCloudConfig();
 }
+
+// ---------------------------------------------------------------------------
+// 네이버 로그인 (선택) — EXPO_PUBLIC_ENABLE_NAVER
+// ---------------------------------------------------------------------------
+/**
+ * 네이버 로그인 버튼 표시 플래그. 'true' / '1' / 'yes' / 'on' 일 때만 켜진다.
+ * 비어 있거나 false 면 기존 화면(Google · 카카오만) 그대로.
+ *
+ * ※ 네이버 Client ID·Client Secret·JWT 서명 키는 앱 번들에 절대 넣지 않는다 — 모두 Lambda(서버)에만 있고,
+ *    앱은 서버의 /auth/naver/start 가 돌려주는 authorize URL 만 연다.
+ */
+export function parseEnableFlag(value: unknown): boolean {
+  if (value === true) return true;
+  if (typeof value !== 'string') return false;
+  const flag = value.trim().toLowerCase();
+  return flag === 'true' || flag === '1' || flag === 'yes' || flag === 'on';
+}
+
+export function isNaverEnabled(raw: string | undefined = process.env.EXPO_PUBLIC_ENABLE_NAVER): boolean {
+  return parseEnableFlag(raw);
+}

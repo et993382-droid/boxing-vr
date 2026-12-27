@@ -188,7 +188,7 @@ src/
   ui/
     BottomTabBar.tsx · HomeScreen.tsx · TimerScreen.tsx · TimerConfigModal.tsx
     CoachScreen.tsx · HistoryScreen.tsx · AccountSyncCard.tsx · ErrorBoundary.tsx · components.tsx
-aws/                         # (선택) AWS SAM 백엔드 — Cognito(Google·카카오) + DynamoDB 동기화
+aws/                         # (선택) AWS SAM 백엔드 — Cognito(Google·카카오) + 네이버 로그인 어댑터 + DynamoDB 동기화
   template.yaml · src/(handler · auth · sync · db · http).mjs · test/*.test.mjs · samconfig.toml.example
 docs/aws-auth-setup.md       # Google·카카오 콘솔 → sam deploy → 앱 .env/EAS 빌드 가이드
 .env.example                 # EXPO_PUBLIC_* 클라우드 환경변수 예시
@@ -254,13 +254,14 @@ npx eas-cli build -p android --profile preview
 
 ---
 
-## 9. 클라우드 동기화 (선택) — AWS Cognito(Google · 카카오) + DynamoDB
+## 9. 클라우드 동기화 (선택) — AWS Cognito(Google · 카카오) + 네이버 로그인 + DynamoDB
 
-로그인하지 않아도 앱은 기존과 **100% 동일한 로컬 저장 모드**로 동작합니다. `.env` 에 `EXPO_PUBLIC_*` 네 값을 넣고 배포한 경우에만 기록 탭 상단 카드에 **Google로 시작 / 카카오로 시작** 버튼이 나타납니다.
+로그인하지 않아도 앱은 기존과 **100% 동일한 로컬 저장 모드**로 동작합니다. `.env` 에 `EXPO_PUBLIC_*` 네 값을 넣고 배포한 경우에만 기록 탭 상단 카드에 **Google로 시작 / 카카오로 시작** 버튼이 나타납니다. `.env` 에 `EXPO_PUBLIC_ENABLE_NAVER=true` 를 더하면 같은 줄에 **네이버로 시작**(브랜드 컬러 `#03C75A`) 버튼이 추가됩니다.
 
 - 스택: `aws/template.yaml` — 모두모아와 동일한 **AWS SAM `nodejs22.x` arm64 + HTTP API + DynamoDB On-Demand(단일 테이블 `pk`/`sk` + `gsi1`) + Cognito User Pool**
-- 로그인: Cognito Hosted UI **Authorization Code + PKCE** (`okboxing://auth/callback`, 스코프 `openid profile`, `sub` 기반 식별 — 이메일 필수 아님)
-- API: `GET /health` · `GET/PUT /me` · `GET/POST /sync` — 데이터는 JWT `sub` 기준 `pk = USER#<sub>` 로만 격리
+- 로그인(Google·카카오): Cognito Hosted UI **Authorization Code + PKCE** (`okboxing://auth/callback`, 스코프 `openid profile`, `sub` 기반 식별 — 이메일 필수 아님)
+- 로그인(네이버): 네이버는 OIDC discovery/JWKS 가 없어 **Lambda OAuth 2.0 어댑터**(`/auth/naver/start` → `/callback` → `/exchange` → `/refresh` → `/logout`)로 처리. Client Secret·`NaverJwtSecret` 은 Lambda 서버에만 있고, 앱 딥링크에는 일회용 code 만 실립니다. 사용자 식별은 `sub = naver:<response.id>` → `pk = USER#naver:<id>`
+- API: `GET /health` · `GET/PUT /me` · `GET/POST /sync` — 데이터는 토큰 `sub` 기준 `pk = USER#<sub>` 로만 격리. 보호 경로는 Lambda authorizer 가 **Cognito JWT(RS256)** 와 **네이버 HS256 토큰**을 모두 검증
 - 병합: `updatedAt` LWW, 동시각은 톰스톤(`deletedAt`) 우선 소프트 삭제(90일 TTL), `since` 증분 조회
 - 프로필 확장 슬롯(읽기 전용): `entitlement`(`free | gym_member | lifetime_pro`) · `gymCode` — 클라이언트가 올려도 서버가 무시
 - 설정 가이드: [`docs/aws-auth-setup.md`](docs/aws-auth-setup.md)

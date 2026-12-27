@@ -12,7 +12,10 @@ import {
   createOAuthState,
   decodeJwtPayload,
   extractNicknameFromClaims,
+  isNaverAuthorizeUrl,
+  isSocialProvider,
   parseAuthCallback,
+  parseNaverStartResponse,
   parseQueryString,
   parseStoredAuthSession,
   toTokenSet,
@@ -178,9 +181,64 @@ describe('토큰 응답 · 저장 세션', () => {
       nickname: '은선',
     };
     expect(parseStoredAuthSession(JSON.parse(JSON.stringify(session)))).toEqual(session);
-    expect(parseStoredAuthSession({ ...session, provider: 'Naver' })).toBeNull();
+    // 네이버 로그인 세션도 같은 모양으로 저장·복원된다
+    const naver = { ...session, provider: 'Naver', userSub: 'naver:nv_abc123' };
+    expect(parseStoredAuthSession(JSON.parse(JSON.stringify(naver)))).toEqual(naver);
+    expect(parseStoredAuthSession({ ...session, provider: 'Apple' })).toBeNull();
     expect(parseStoredAuthSession({ ...session, tokens: { accessToken: 'at' } })).toBeNull();
     expect(parseStoredAuthSession(null)).toBeNull();
+  });
+});
+
+describe('네이버 로그인 — start 응답 / authorize URL 검증', () => {
+  const STATE = 'S'.repeat(43);
+  const AUTHORIZE = `https://nid.naver.com/oauth2.0/authorize?response_type=code&client_id=nv_client&redirect_uri=${encodeURIComponent(
+    'https://abc.execute-api.ap-northeast-2.amazonaws.com/auth/naver/callback',
+  )}&state=${STATE}`;
+
+  it('SocialProvider 에 Naver 가 포함된다', () => {
+    expect(isSocialProvider('Naver')).toBe(true);
+    expect(isSocialProvider('Google')).toBe(true);
+    expect(isSocialProvider('Kakao')).toBe(true);
+    expect(isSocialProvider('Apple')).toBe(false);
+    expect(isSocialProvider(null)).toBe(false);
+  });
+
+  it('정상 start 응답 { state, authorizeUrl } 을 통과시킨다', () => {
+    expect(parseNaverStartResponse({ state: STATE, authorizeUrl: AUTHORIZE, expiresIn: 600 })).toEqual({
+      ok: true,
+      state: STATE,
+      authorizeUrl: AUTHORIZE,
+    });
+    expect(isNaverAuthorizeUrl(AUTHORIZE)).toBe(true);
+  });
+
+  it('네이버 주소가 아니거나 state·client_id·redirect_uri 가 어긋나면 거부한다', () => {
+    const q = (url: string) => parseQueryString(url.slice(url.indexOf('?') + 1));
+    expect(isNaverAuthorizeUrl('https://evil.example/oauth2.0/authorize?x=1')).toBe(false);
+    expect(isNaverAuthorizeUrl('http://nid.naver.com/oauth2.0/authorize?x=1')).toBe(false);
+    expect(isNaverAuthorizeUrl('https://nid.naver.com/oauth2.0/authorize')).toBe(false);
+    expect(isNaverAuthorizeUrl(undefined)).toBe(false);
+
+    // 다른 호스트로 유도
+    expect(parseNaverStartResponse({ state: STATE, authorizeUrl: AUTHORIZE.replace('nid.naver.com', 'evil.example') })).toEqual({
+      ok: false,
+      error: 'UNSAFE_AUTHORIZE_URL',
+    });
+    // authorize URL 안의 state 가 응답 state 와 다름
+    expect(parseNaverStartResponse({ state: STATE, authorizeUrl: AUTHORIZE.replace(STATE, 'T'.repeat(43)) })).toEqual({
+      ok: false,
+      error: 'STATE_MISMATCH',
+    });
+    // state 형식이 깨짐
+    expect(parseNaverStartResponse({ state: 'short', authorizeUrl: AUTHORIZE })).toEqual({ ok: false, error: 'INVALID_STATE' });
+    // 필수 파라미터 누락
+    expect(parseNaverStartResponse({ state: STATE, authorizeUrl: `https://nid.naver.com/oauth2.0/authorize?state=${STATE}` })).toEqual({
+      ok: false,
+      error: 'INVALID_AUTHORIZE_URL',
+    });
+    expect(parseNaverStartResponse(null)).toEqual({ ok: false, error: 'INVALID_START_RESPONSE' });
+    expect(q(AUTHORIZE).response_type).toBe('code');
   });
 });
 
