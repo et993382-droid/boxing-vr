@@ -61,21 +61,20 @@ export function createMemoryRepo(seed = []) {
   };
 }
 
-export function makeEvent({ method = 'GET', path = '/', sub, claims, body, query } = {}) {
+export function makeEvent({ method = 'GET', path = '/', sub, claims, body, query, domainName, stage, headers } = {}) {
   const authorizerClaims = claims ?? (sub ? { sub } : undefined);
   const event = {
     rawPath: path,
     queryStringParameters: query ?? null,
     isBase64Encoded: false,
   };
-  if (authorizerClaims) {
-    event.requestContext = {
-      http: { method: method.toUpperCase() },
-      authorizer: { jwt: { claims: authorizerClaims } },
-    };
-  } else {
-    event.requestContext = { http: { method: method.toUpperCase() } };
-  }
+  // API Gateway HTTP API(payload 2.0)는 requestContext.domainName · stage 를 직접 채워 준다
+  const requestContext = { http: { method: method.toUpperCase() } };
+  if (domainName !== undefined) requestContext.domainName = domainName;
+  if (stage !== undefined) requestContext.stage = stage;
+  if (authorizerClaims) requestContext.authorizer = { jwt: { claims: authorizerClaims } };
+  event.requestContext = requestContext;
+  if (headers !== undefined) event.headers = headers;
   if (body !== undefined) {
     event.body = typeof body === 'string' ? body : JSON.stringify(body);
   }

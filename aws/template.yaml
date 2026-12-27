@@ -284,7 +284,12 @@ Resources:
           NAVER_CLIENT_ID: !Ref NaverClientId
           NAVER_CLIENT_SECRET: !Ref NaverClientSecret
           NAVER_JWT_SECRET: !Ref NaverJwtSecret
-          NAVER_CALLBACK_URL: !Sub 'https://${BoxingApi}.execute-api.${AWS::Region}.amazonaws.com/auth/naver/callback'
+          # NAVER_CALLBACK_URL 은 여기 두지 않는다 — !Sub '${BoxingApi}...' 를 넣으면
+          # BoxingFunction → BoxingApi, BoxingApi(OpenAPI 통합) → BoxingFunction 의
+          # 순환 의존성이 생겨 changeset 생성이 실패한다.
+          # 콜백 URL 은 /auth/naver/start 가 요청의 requestContext.domainName(+ stage)에서
+          # 유도한다 (aws/src/naver.mjs deriveCallbackUrl). Naver Developers 에 등록할 값은
+          # 아래 Outputs.NaverCallbackUrl 과 같다.
           NAVER_ISSUER: okboxing-naver
           NAVER_AUDIENCE: okboxing-app
       Events:

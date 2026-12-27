@@ -19,7 +19,7 @@
  * 이 핸들러는 event.requestContext.authorizer 로만 사용자를 식별한다.
  */
 
-import { bodyOf, json, methodOf, pathOf, preflight, queryOf, redirect } from './http.mjs';
+import { bodyOf, json, methodOf, pathOf, preflight, queryOf, redirect, requestContextOf } from './http.mjs';
 import { getUser } from './auth.mjs';
 import { createDynamoRepo } from './db.mjs';
 import { getMe, getSync, postSync, putMe } from './sync.mjs';
@@ -61,7 +61,9 @@ export function createHandler({ repo, now = () => Date.now(), stage = process.en
   async function handleNaverRoute(path, method, event) {
     if (path === '/auth/naver/start') {
       if (method !== 'POST') return json(405, { error: 'METHOD_NOT_ALLOWED' });
-      const result = await naverAuth.start();
+      // 콜백 URL 은 템플릿 env 가 아니라 API Gateway 가 채운 requestContext.domainName·stage 에서 유도한다
+      // (BoxingApi → BoxingFunction 단방향 유지 — BoxingFunction 이 BoxingApi 를 참조하면 순환 의존성)
+      const result = await naverAuth.start(requestContextOf(event));
       return json(result.status, result.body, result.status === 200 ? { 'Cache-Control': 'no-store' } : {});
     }
     if (path === '/auth/naver/callback') {
