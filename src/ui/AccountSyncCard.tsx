@@ -2,7 +2,7 @@
  * 기록 탭 상단 — 클라우드 로그인 · 동기화 카드.
  *
  * - 미설정: "클라우드 연결 전 · 로컬 저장 모드" 안내만 보여 준다 (기능은 기존과 100% 동일)
- * - 설정 + 로그아웃: Google로 시작 / 카카오로 시작
+ * - 설정 + 로그아웃: Google로 시작 / 카카오로 시작 (+ EXPO_PUBLIC_ENABLE_NAVER=true 면 네이버로 시작)
  * - 로그인 후: 닉네임(편집) · 이용 등급(읽기 전용) · 마지막 동기화 시각 · 지금 동기화 · 로그아웃
  */
 
@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing } from '../theme';
+import { isNaverEnabled } from '../auth/config';
 import type { SyncedDataPatch } from '../core/storage';
 import {
   ENTITLEMENT_LABELS,
@@ -59,6 +60,8 @@ export function AccountSyncCard({ data, onApplySyncedData }: AccountSyncCardProp
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
+  // 네이버 로그인 버튼은 EXPO_PUBLIC_ENABLE_NAVER=true 일 때만 표시 (비어 있거나 false 면 기존 화면 그대로)
+  const naverEnabled = isNaverEnabled();
 
   // ── 미설정: 로컬 저장 모드 ────────────────────────────────────
   if (!configured) {
@@ -98,7 +101,7 @@ export function AccountSyncCard({ data, onApplySyncedData }: AccountSyncCardProp
           <View style={styles.headText}>
             <Text style={styles.title}>클라우드 동기화</Text>
             <Text style={styles.desc}>
-              Google 또는 카카오로 시작하면 운동 기록·스트릭·내 콤보가 기기 간에 이어져요.
+              {naverEnabled ? 'Google · 카카오 · 네이버로 시작하면' : 'Google 또는 카카오로 시작하면'} 운동 기록·스트릭·내 콤보가 기기 간에 이어져요.
             </Text>
           </View>
         </View>
@@ -111,8 +114,10 @@ export function AccountSyncCard({ data, onApplySyncedData }: AccountSyncCardProp
             accessibilityState={{ disabled: syncing }}
             style={({ pressed }) => [styles.providerBtn, styles.googleBtn, pressed && styles.pressed, syncing && styles.disabled]}
           >
-            <Ionicons name="logo-google" size={16} color="#1F1F1F" />
-            <Text style={[styles.providerText, { color: '#1F1F1F' }]}>Google로 시작</Text>
+            <Ionicons name="logo-google" size={14} color="#1F1F1F" />
+            <Text style={[styles.providerText, { color: '#1F1F1F' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
+              Google로 시작
+            </Text>
           </Pressable>
           <Pressable
             onPress={() => void signIn('Kakao')}
@@ -122,9 +127,26 @@ export function AccountSyncCard({ data, onApplySyncedData }: AccountSyncCardProp
             accessibilityState={{ disabled: syncing }}
             style={({ pressed }) => [styles.providerBtn, styles.kakaoBtn, pressed && styles.pressed, syncing && styles.disabled]}
           >
-            <Ionicons name="chatbubble-ellipses" size={16} color="#191600" />
-            <Text style={[styles.providerText, { color: '#191600' }]}>카카오로 시작</Text>
+            <Ionicons name="chatbubble-ellipses" size={14} color="#191600" />
+            <Text style={[styles.providerText, { color: '#191600' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
+              카카오로 시작
+            </Text>
           </Pressable>
+          {naverEnabled ? (
+            <Pressable
+              onPress={() => void signIn('Naver')}
+              disabled={syncing}
+              accessibilityRole="button"
+              accessibilityLabel="네이버로 시작"
+              accessibilityState={{ disabled: syncing }}
+              style={({ pressed }) => [styles.providerBtn, styles.naverBtn, pressed && styles.pressed, syncing && styles.disabled]}
+            >
+              <Text style={styles.naverLogo}>N</Text>
+              <Text style={[styles.providerText, { color: '#FFFFFF' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
+                네이버로 시작
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
         {syncing ? <Text style={styles.statusText}>로그인 화면 여는 중…</Text> : null}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
@@ -274,17 +296,19 @@ const styles = StyleSheet.create({
   },
   providerRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: spacing.sm,
     marginTop: spacing.md,
   },
   providerBtn: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 88,
     minHeight: 44,
     borderRadius: radius.pill,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: 6,
   },
   googleBtn: {
     backgroundColor: '#FFFFFF',
@@ -292,11 +316,22 @@ const styles = StyleSheet.create({
   kakaoBtn: {
     backgroundColor: '#FEE500',
   },
+  naverBtn: {
+    backgroundColor: '#03C75A',
+  },
+  naverLogo: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '900',
+    lineHeight: 16,
+    marginRight: 5,
+  },
   providerText: {
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
-    marginLeft: 6,
+    marginLeft: 4,
     letterSpacing: -0.2,
+    flexShrink: 1,
   },
   pressed: {
     opacity: 0.82,

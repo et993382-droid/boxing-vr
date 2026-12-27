@@ -17,6 +17,20 @@ export function json(statusCode, data, extraHeaders = {}) {
   };
 }
 
+/** 302 리다이렉트 — 네이버 콜백 → 앱 딥링크(okboxing://) 전달에만 쓴다. 응답은 캐시하지 않는다 */
+export function redirect(location, extraHeaders = {}) {
+  return {
+    statusCode: 302,
+    headers: {
+      Location: location,
+      'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      ...extraHeaders,
+    },
+    body: '',
+  };
+}
+
 export function methodOf(event) {
   return (event?.requestContext?.http?.method ?? event?.httpMethod ?? 'GET').toUpperCase();
 }

@@ -1,13 +1,16 @@
 /**
- * 인증 컨텍스트 추출 (API Gateway HTTP API v2 JWT Authorizer)
+ * 인증 컨텍스트 추출 (API Gateway HTTP API · Lambda authorizer)
  *
- * - API Gateway 가 Cognito User Pool 의 JWT 를 검증한 뒤
- *   event.requestContext.authorizer.jwt.claims 에 클레임을 넣어준다.
+ * - API Gateway 가 authorizer(src/authorizer.mjs)로 토큰을 검증한 뒤 클레임을 컨텍스트에 넣어준다.
+ *     · HTTP API Lambda authorizer(간이 응답): event.requestContext.authorizer.lambda
+ *     · (호환) HTTP API 기본 JWT authorizer:   event.requestContext.authorizer.jwt.claims
+ *     · (호환) REST API / Lambda authorizer:    event.requestContext.authorizer.claims
  * - 모든 데이터는 이 JWT 의 sub 만 기준으로 격리한다 (요청 본문의 sub/pk 는 절대 신뢰하지 않는다).
+ * - Google·카카오는 Cognito sub(UUID), 네이버 로그인은 Lambda 가 발급한 서명 토큰의 sub `naver:<id>` 를 쓴다.
  */
 
-/** Cognito sub 는 UUID — URL-safe 문자만 허용해 key injection 을 원천 차단한다 */
-export const SUB_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+/** Cognito sub(UUID) 는 물론 네이버 로그인 `naver:<id>` 도 허용 — URL-safe 문자만이라 key injection 을 원천 차단한다 */
+export const SUB_PATTERN = /^(?:naver:)?[A-Za-z0-9_-]{1,128}$/;
 
 export function authClaims(event) {
   const authorizer = event?.requestContext?.authorizer;
@@ -18,6 +21,19 @@ export function authClaims(event) {
   }
   // REST API / Lambda authorizer 호환
   if (authorizer.claims && typeof authorizer.claims === 'object') return authorizer.claims;
+  // HTTP API Lambda authorizer(간이 응답) — 컨텍스트는 authorizer.lambda 로 들어온다
+  if (authorizer.lambda && typeof authorizer.lambda === 'object' && !Array.isArray(authorizer.lambda)) {
+    const lambda = authorizer.lambda;
+    if (typeof lambda.claims === 'string') {
+      try {
+        const parsed = JSON.parse(lambda.claims);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+      } catch {
+        // 무시
+      }
+    }
+    if (typeof lambda.sub === 'string') return lambda;
+  }
   return null;
 }
 

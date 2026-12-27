@@ -6,8 +6,10 @@ import {
   REDIRECT_URI,
   getCloudConfig,
   isCloudConfigured,
+  isNaverEnabled,
   normalizeApiBase,
   normalizeCognitoDomain,
+  parseEnableFlag,
   readCloudEnv,
   resolveCloudConfig,
 } from '../src/auth/config';
@@ -17,6 +19,7 @@ const ENV_KEYS = [
   'EXPO_PUBLIC_COGNITO_DOMAIN',
   'EXPO_PUBLIC_COGNITO_CLIENT_ID',
   'EXPO_PUBLIC_COGNITO_REGION',
+  'EXPO_PUBLIC_ENABLE_NAVER',
 ] as const;
 
 const saved: Record<string, string | undefined> = {};
@@ -117,5 +120,34 @@ describe('auth config — 미설정 폴백', () => {
 
     expect(isCloudConfigured()).toBe(true);
     expect(getCloudConfig()).toEqual(VALID);
+  });
+});
+
+describe('auth config — 네이버 로그인 선택 플래그 (EXPO_PUBLIC_ENABLE_NAVER)', () => {
+  it('비어 있거나 false 류 값이면 꺼짐 — 기존 화면 유지', () => {
+    expect(isNaverEnabled()).toBe(false);
+    expect(isNaverEnabled(undefined)).toBe(false);
+    expect(isNaverEnabled('')).toBe(false);
+    expect(isNaverEnabled('false')).toBe(false);
+    expect(isNaverEnabled('0')).toBe(false);
+    expect(isNaverEnabled('no')).toBe(false);
+    expect(isNaverEnabled('off')).toBe(false);
+    expect(parseEnableFlag(undefined)).toBe(false);
+    expect(parseEnableFlag(1)).toBe(false);
+  });
+
+  it('true · 1 · yes · on (대소문자·공백 무시) 이면 켜짐', () => {
+    for (const value of ['true', 'TRUE', ' True ', '1', 'yes', 'YES', 'on', 'On']) {
+      expect(isNaverEnabled(value), value).toBe(true);
+    }
+    expect(parseEnableFlag(true)).toBe(true);
+    process.env.EXPO_PUBLIC_ENABLE_NAVER = 'true';
+    expect(isNaverEnabled()).toBe(true);
+  });
+
+  it('네이버 플래그는 클라우드 설정 충족 여부(isCloudConfigured)를 바꾸지 않는다', () => {
+    process.env.EXPO_PUBLIC_ENABLE_NAVER = 'true';
+    expect(readCloudEnv()).toEqual({ apiBase: '', cognitoDomain: '', clientId: '', region: '' });
+    expect(isCloudConfigured()).toBe(false);
   });
 });

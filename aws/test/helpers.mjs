@@ -35,6 +35,25 @@ export function createMemoryRepo(seed = []) {
         .filter((it) => it.gsi1pk === pk && it.gsi1sk >= from)
         .map((it) => structuredClone(it));
     },
+    /** OAuth state·일회용 코드·refresh 토큰용 단순 저장 (이미 있으면 실패) */
+    async put(item) {
+      const key = k(item.pk, item.sk);
+      if (store.has(key)) {
+        const err = new Error('ConditionalCheckFailedException');
+        err.name = 'ConditionalCheckFailedException';
+        throw err;
+      }
+      store.set(key, structuredClone(item));
+      return { ok: true };
+    },
+    /** 조건부 삭제 — 항목이 있을 때만 지우고 원본을 돌려준다 (없으면 null) */
+    async delete(pk, sk) {
+      const key = k(pk, sk);
+      const cur = store.get(key);
+      if (!cur) return null;
+      store.delete(key);
+      return structuredClone(cur);
+    },
     /** 테스트 확인용 — 저장된 아이템 원본 목록 */
     entries() {
       return [...store.values()];

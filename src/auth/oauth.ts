@@ -2,6 +2,7 @@
  * OAuth 2.0 Authorization Code + PKCE 순수 헬퍼 (React Native·Expo 비의존).
  *
  * - Cognito Hosted UI authorize/logout URL 생성 (Google · Kakao)
+ * - 네이버 로그인: 서버(/auth/naver/start)가 돌려준 authorize URL·state 검증 (네이버는 Client Secret 이 필요한 서버 경유 흐름)
  * - code_verifier / code_challenge(S256) 생성 (무작위 바이트·SHA-256 해시는 주입받는다)
  * - 콜백(okboxing://auth/callback) 파싱, state 검증
  * - 토큰 응답 파싱, ID 토큰 클레임(nickname 등) 디코딩
@@ -9,11 +10,14 @@
 
 import { LOGOUT_URI, OAUTH_SCOPES, REDIRECT_URI, normalizeCognitoDomain } from './config';
 
-export type SocialProvider = 'Google' | 'Kakao';
+export type SocialProvider = 'Google' | 'Kakao' | 'Naver';
 
 export function isSocialProvider(value: unknown): value is SocialProvider {
-  return value === 'Google' || value === 'Kakao';
+  return value === 'Google' || value === 'Kakao' || value === 'Naver';
 }
+
+/** 네이버 로그인 authorize 엔드포인트 — 앱은 이 주소로만 네이버 로그인 화면을 연다 */
+export const NAVER_AUTHORIZE_ENDPOINT = 'https://nid.naver.com/oauth2.0/authorize';
 
 export interface TokenSet {
   accessToken: string;
@@ -212,6 +216,40 @@ export function parseAuthCallback(url: string, expectedState: string): CallbackP
   if (!expectedState || !params.state || params.state !== expectedState) return { ok: false, error: 'INVALID_STATE' };
   if (!params.code) return { ok: false, error: 'MISSING_CODE' };
   return { ok: true, code: params.code };
+}
+
+// ---------------------------------------------------------------------------
+// 네이버 로그인 — 서버 /auth/naver/start 응답 검증
+// ---------------------------------------------------------------------------
+const NAVER_STATE_PATTERN = /^[A-Za-z0-9_-]{20,128}$/;
+
+export type NaverStartParseResult =
+  | { ok: true; state: string; authorizeUrl: string }
+  | { ok: false; error: string };
+
+/** 서버가 돌려준 authorizeUrl 이 정말 네이버 로그인 주소인지 (다른 호스트로 유도되지 않게) */
+export function isNaverAuthorizeUrl(url: unknown): url is string {
+  return typeof url === 'string' && url.startsWith(`${NAVER_AUTHORIZE_ENDPOINT}?`);
+}
+
+/**
+ * POST /auth/naver/start 응답 { state, authorizeUrl } 검증.
+ * authorizeUrl 은 https://nid.naver.com/oauth2.0/authorize 로 시작해야 하고,
+ * URL 안의 state·response_type=code·client_id 가 응답의 state 와 일관되어야 한다.
+ */
+export function parseNaverStartResponse(raw: unknown): NaverStartParseResult {
+  const obj = asRecord(raw);
+  if (!obj) return { ok: false, error: 'INVALID_START_RESPONSE' };
+  const state = typeof obj.state === 'string' ? obj.state.trim() : '';
+  const authorizeUrl = typeof obj.authorizeUrl === 'string' ? obj.authorizeUrl.trim() : '';
+  if (!NAVER_STATE_PATTERN.test(state)) return { ok: false, error: 'INVALID_STATE' };
+  if (!isNaverAuthorizeUrl(authorizeUrl)) return { ok: false, error: 'UNSAFE_AUTHORIZE_URL' };
+  const params = parseQueryString(authorizeUrl.slice(authorizeUrl.indexOf('?') + 1));
+  if (params.state !== state) return { ok: false, error: 'STATE_MISMATCH' };
+  if (params.response_type !== 'code' || !params.client_id || !params.redirect_uri) {
+    return { ok: false, error: 'INVALID_AUTHORIZE_URL' };
+  }
+  return { ok: true, state, authorizeUrl };
 }
 
 // ---------------------------------------------------------------------------
