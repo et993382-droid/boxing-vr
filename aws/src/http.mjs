@@ -43,6 +43,18 @@ export function queryOf(event) {
   return event?.queryStringParameters ?? {};
 }
 
+/**
+ * API Gateway 가 직접 채우는 신뢰 값(domainName · stage)만 골라 돌려준다.
+ * Host · X-Forwarded-Host 같은 요청 헤더는 위조할 수 있으므로 절대 여기에 싣지 않는다.
+ */
+export function requestContextOf(event) {
+  const rc = event?.requestContext;
+  return {
+    domainName: typeof rc?.domainName === 'string' ? rc.domainName : '',
+    stage: typeof rc?.stage === 'string' ? rc.stage : '',
+  };
+}
+
 /** 본문 파싱 — 실패하면 null */
 export function bodyOf(event) {
   if (!event?.body) return null;

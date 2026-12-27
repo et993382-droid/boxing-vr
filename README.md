@@ -260,7 +260,7 @@ npx eas-cli build -p android --profile preview
 
 - 스택: `aws/template.yaml` — 모두모아와 동일한 **AWS SAM `nodejs22.x` arm64 + HTTP API + DynamoDB On-Demand(단일 테이블 `pk`/`sk` + `gsi1`) + Cognito User Pool**
 - 로그인(Google·카카오): Cognito Hosted UI **Authorization Code + PKCE** (`okboxing://auth/callback`, 스코프 `openid profile`, `sub` 기반 식별 — 이메일 필수 아님)
-- 로그인(네이버): 네이버는 OIDC discovery/JWKS 가 없어 **Lambda OAuth 2.0 어댑터**(`/auth/naver/start` → `/callback` → `/exchange` → `/refresh` → `/logout`)로 처리. Client Secret·`NaverJwtSecret` 은 Lambda 서버에만 있고, 앱 딥링크에는 일회용 code 만 실립니다. 사용자 식별은 `sub = naver:<response.id>` → `pk = USER#naver:<id>`
+- 로그인(네이버): 네이버는 OIDC discovery/JWKS 가 없어 **Lambda OAuth 2.0 어댑터**(`/auth/naver/start` → `/callback` → `/exchange` → `/refresh` → `/logout`)로 처리. Client Secret·`NaverJwtSecret` 은 Lambda 서버에만 있고, 앱 딥링크에는 일회용 code 만 실립니다. 사용자 식별은 `sub = naver:<response.id>` → `pk = USER#naver:<id>`. 콜백 URL 은 템플릿 env 가 아니라 `/auth/naver/start` 가 요청의 `requestContext.domainName`(+ 비-default stage)에서 유도합니다 (`BoxingFunction` 이 `BoxingApi` 를 참조하면 CloudFormation 순환 의존성 — `python3 scripts/check_cfn_cycles.py` 로 검사)
 - API: `GET /health` · `GET/PUT /me` · `GET/POST /sync` — 데이터는 토큰 `sub` 기준 `pk = USER#<sub>` 로만 격리. 보호 경로는 Lambda authorizer 가 **Cognito JWT(RS256)** 와 **네이버 HS256 토큰**을 모두 검증
 - 병합: `updatedAt` LWW, 동시각은 톰스톤(`deletedAt`) 우선 소프트 삭제(90일 TTL), `since` 증분 조회
 - 프로필 확장 슬롯(읽기 전용): `entitlement`(`free | gym_member | lifetime_pro`) · `gymCode` — 클라이언트가 올려도 서버가 무시

@@ -131,6 +131,12 @@ sam deploy --guided
 
    - `NaverJwtSecret` 은 `NoEcho` 파라미터라 스택 어디에도 평문으로 남지 않습니다. 회전하고 싶을 때만 새 값으로 재배포하면 **기존 네이버 로그인 토큰이 모두 만료**됩니다(재로그인 필요).
 
+> **콜백 URL 은 어디서 오나**
+> - 템플릿은 `NAVER_CALLBACK_URL` 환경변수를 **넣지 않습니다** — `!Sub 'https://${BoxingApi}...'` 를 `BoxingFunction` 환경변수에 넣으면 `BoxingFunction → BoxingApi`, `BoxingApi(OpenAPI 통합 uri → ${BoxingFunction.Arn}) → BoxingFunction` **순환 의존성**이 생겨 `sam deploy` changeset 생성이 실패합니다.
+> - 대신 `/auth/naver/start` 가 요청의 `event.requestContext.domainName`(+ 기본 스테이지 `$default` 가 아니면 `stage`)에서 콜백 URL 을 유도합니다 (`aws/src/naver.mjs` `deriveCallbackUrl`). `domainName` 은 API Gateway 가 직접 채우는 신뢰 값이고, `Host`·`X-Forwarded-Host` 헤더는 쓰지 않습니다.
+> - 기본 스테이지는 `https://<API ID>.execute-api.<리전>.amazonaws.com/auth/naver/callback` 이라 아래 Outputs `NaverCallbackUrl` 과 같습니다. `NAVER_CALLBACK_URL` 환경변수를 명시적으로 넣으면(테스트·커스텀 도메인 오버라이드) 그 값이 우선합니다.
+> - 배포 전 템플릿을 고쳤다면 `python3 scripts/check_cfn_cycles.py` 로 순환 0건을 확인하세요 (`aws-sam-translator` 로 실제 변환 후 의존성 그래프 검사).
+
 > **보안 원칙**
 > - `NaverClientSecret` · `NaverJwtSecret` 은 **Lambda(서버) 환경변수에만** 있습니다. 앱 `.env`·번들(`EXPO_PUBLIC_*`)·`eas.json` 에는 절대 넣지 마세요.
 > - 앱 딥링크(`okboxing://auth/callback`)에는 **일회용 code·state 만** 실립니다. 네이버 토큰·프로필·네이버 id 는 딥링크에 뜬 적이 없습니다(서버→서버 통신).
@@ -283,7 +289,8 @@ npx expo start --android    # 개발 빌드/에뮬레이터. .env 값이 인라�
 |---|---|
 | 기록 탭에 "클라우드 연결 전 · 로컬 저장 모드" | `.env` 네 값이 모두 있는지, 새 네이티브 빌드인지 확인 |
 | Google·카카오만 보이고 **네이버로 시작** 버튼이 안 보임 | `.env`/EAS 에 `EXPO_PUBLIC_ENABLE_NAVER=true` 가 들어갔는지, 새 JS 번들(재빌드)인지 확인 |
-| 네이버 로그인 시 503 `NAVER_DISABLED` | `EnableNaver=true` 와 `NaverClientId`·`NaverClientSecret`·`NaverJwtSecret`(32자 이상)·`NaverCallbackUrl` 이 채워진 스택인지 확인 |
+| 네이버 로그인 시 503 `NAVER_DISABLED` | `EnableNaver=true` 와 `NaverClientId`·`NaverClientSecret`·`NaverJwtSecret`(32자 이상)이 채워진 스택인지 확인 |
+| 네이버 로그인 시 500 `NAVER_CALLBACK_UNAVAILABLE` | API Gateway HTTP API 를 거치지 않았거나 `requestContext.domainName` 이 없는 요청입니다. Outputs `ApiUrl` 로 배포된 API 를 호출하는지 확인하세요 (콜백 URL 은 요청 컨텍스트에서 유도됩니다) |
 | 브라우저에 `redirect_mismatch` | Google/Kakao 에 등록한 Redirect URI 가 `https://<CognitoDomain>/oauth2/idpresponse` 와 정확히 같은지(슬래시·http 포함) |
 | 네이버 화면 뒤 `invalid_state` 오류 | 로그인을 10분 안에 마쳤는지 확인(재시도). state 는 1회용이라 뒤로 가기·새로고침으로 재사용할 수 없습니다 |
 | 네이버 Developers 에서 Callback URL 불일치 | Naver Developers 에 등록한 URL 이 Outputs `NaverCallbackUrl` 과 글자 하나까지 같은지(`https`, 끝 슬래시 없음) 확인 |

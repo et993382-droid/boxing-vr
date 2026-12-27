@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHandler } from '../src/handler.mjs';
 import { createAuthorizer } from '../src/authorizer.mjs';
-import { createNaverAuth, naverConfigFromEnv, isNaverReady, NAVER_TOKEN_ENDPOINT, NAVER_PROFILE_ENDPOINT } from '../src/naver.mjs';
+import { createNaverAuth, deriveCallbackUrl, naverConfigFromEnv, isNaverReady, NAVER_TOKEN_ENDPOINT, NAVER_PROFILE_ENDPOINT } from '../src/naver.mjs';
 import { decodeNaverJwt, sha256Hex } from '../src/naverJwt.mjs';
 import { createMemoryRepo, makeEvent } from './helpers.mjs';
 
@@ -137,6 +137,49 @@ test('naverConfigFromEnv / isNaverReady — 기본은 꺼짐, 필수값이 다 �
   assert.equal(isNaverReady({ ...on, clientId: '' }), false);
   assert.equal(isNaverReady({ ...on, callbackUrl: 'okboxing://auth/callback' }), false);
   assert.equal(isNaverReady({ ...on, enabled: false }), false);
+
+  // NAVER_CALLBACK_URL 은 선택 — 비어 있으면 요청의 requestContext.domainName 에서 유도하므로 준비됨
+  assert.equal(isNaverReady({ ...on, callbackUrl: '' }), true);
+  const derived = naverConfigFromEnv({
+    NAVER_ENABLED: 'true',
+    NAVER_CLIENT_ID: CLIENT_ID,
+    NAVER_CLIENT_SECRET: CLIENT_SECRET,
+    NAVER_JWT_SECRET: JWT_SECRET,
+  });
+  assert.equal(derived.callbackUrl, '');
+  assert.equal(isNaverReady(derived), true);
+});
+
+test('deriveCallbackUrl — requestContext.domainName·stage 에서 콜백 URL 을 유도한다', () => {
+  const host = 'abc123.execute-api.ap-northeast-2.amazonaws.com';
+  // HTTP API 기본 스테이지($default)는 URL 경로에 stage 가 붙지 않는다
+  assert.equal(deriveCallbackUrl({ domainName: host, stage: '$default' }), CALLBACK_URL);
+  // stage 가 없거나 비어 있어도 기본 스테이지로 본다
+  assert.equal(deriveCallbackUrl({ domainName: host }), CALLBACK_URL);
+  assert.equal(deriveCallbackUrl({ domainName: host, stage: '' }), CALLBACK_URL);
+  // 이름 있는 스테이지는 /{stage}/auth/naver/callback
+  assert.equal(deriveCallbackUrl({ domainName: host, stage: 'dev' }), `https://${host}/dev/auth/naver/callback`);
+  // 커스텀 도메인도 그대로 호스트만 쓴다
+  assert.equal(deriveCallbackUrl({ domainName: 'api.okboxing.example', stage: '$default' }), 'https://api.okboxing.example/auth/naver/callback');
+
+  // 비어 있거나 호스트·스테이지 이름으로 안전하지 않은 값은 빈 문자열 (엉뚱한 URL 을 만들지 않는다)
+  for (const bad of [
+    {},
+    { domainName: '' },
+    { domainName: '   ' },
+    { domainName: 'evil.example/path' },
+    { domainName: 'evil.example\\path' },
+    { domainName: 'evil.example @attacker.example' },
+    { domainName: 'evil.example?x=1' },
+    { domainName: 'https://evil.example' },
+    { domainName: 'user@evil.example' },
+    { domainName: `${'a'.repeat(256)}.example` },
+    { domainName: host, stage: '../admin' },
+    { domainName: host, stage: 'dev/evil' },
+    { domainName: host, stage: 'dev?x=1' },
+  ]) {
+    assert.equal(deriveCallbackUrl(bad), '', JSON.stringify(bad));
+  }
 });
 
 test('네이버가 꺼져 있으면 /auth/naver/* 는 503 NAVER_DISABLED (기존 경로는 그대로)', async () => {
@@ -199,6 +242,71 @@ test('POST /auth/naver/start — state 를 TTL 로 저장하고 네이버 author
   assert.equal(wrongMethod.statusCode, 405);
   const unknown = await ctx.handler(makeEvent({ method: 'GET', path: '/auth/naver/unknown' }));
   assert.equal(unknown.statusCode, 404);
+});
+
+test('POST /auth/naver/start — NAVER_CALLBACK_URL 이 없으면 requestContext.domainName 에서 콜백 URL 을 유도한다 (Host 헤더 무시)', async () => {
+  const ctx = setup({ naver: { ...NAVER_CONFIG, callbackUrl: '' } });
+  const host = 'abc123.execute-api.ap-northeast-2.amazonaws.com';
+  const res = await ctx.handler(makeEvent({
+    method: 'POST',
+    path: '/auth/naver/start',
+    domainName: host,
+    stage: '$default',
+    // 클라이언트가 위조할 수 있는 헤더는 무시돼야 한다
+    headers: { Host: 'evil.example', 'X-Forwarded-Host': 'evil.example' },
+  }));
+  assert.equal(res.statusCode, 200);
+  const q = parseQuery(parse(res).authorizeUrl);
+  assert.equal(q.redirect_uri, CALLBACK_URL);
+  assert.equal(q.redirect_uri.includes('evil.example'), false);
+
+  // 이름 있는 스테이지면 stage 경로가 붙는다
+  const staged = parse(await ctx.handler(makeEvent({ method: 'POST', path: '/auth/naver/start', domainName: host, stage: 'dev' })));
+  assert.equal(parseQuery(staged.authorizeUrl).redirect_uri, `https://${host}/dev/auth/naver/callback`);
+
+  // domainName 이 없으면 Host 헤더가 있어도 거부한다 — state 도 저장하지 않는다
+  const statesBefore = ctx.repo.entries().filter((it) => it.pk.startsWith('NAVER#STATE#')).length;
+  const noDomain = await ctx.handler(makeEvent({
+    method: 'POST',
+    path: '/auth/naver/start',
+    stage: '$default',
+    headers: { Host: host, 'X-Forwarded-Host': host },
+  }));
+  assert.equal(noDomain.statusCode, 500);
+  assert.equal(parse(noDomain).error, 'NAVER_CALLBACK_UNAVAILABLE');
+  assert.equal(ctx.repo.entries().filter((it) => it.pk.startsWith('NAVER#STATE#')).length, statesBefore);
+});
+
+test('명시적 NAVER_CALLBACK_URL 이 있으면 requestContext.domainName 보다 우선한다', async () => {
+  const explicit = 'https://okboxing.example/auth/naver/callback';
+  const ctx = setup({ naver: { ...NAVER_CONFIG, callbackUrl: explicit } });
+  const res = await ctx.handler(makeEvent({
+    method: 'POST',
+    path: '/auth/naver/start',
+    domainName: 'abc123.execute-api.ap-northeast-2.amazonaws.com',
+    stage: '$default',
+  }));
+  assert.equal(res.statusCode, 200);
+  assert.equal(parseQuery(parse(res).authorizeUrl).redirect_uri, explicit);
+});
+
+test('전체 흐름(유도 모드): NAVER_CALLBACK_URL 없이 start → callback(302) → exchange → 서명 토큰', async () => {
+  const ctx = setup({ naver: { ...NAVER_CONFIG, callbackUrl: '' }, fetchOpts: { naverId: 'nv_abc123', nickname: '은선' } });
+  const host = 'abc123.execute-api.ap-northeast-2.amazonaws.com';
+  const startRes = await ctx.handler(makeEvent({ method: 'POST', path: '/auth/naver/start', domainName: host, stage: '$default' }));
+  assert.equal(startRes.statusCode, 200);
+  const { state, authorizeUrl } = parse(startRes);
+  assert.equal(parseQuery(authorizeUrl).redirect_uri, CALLBACK_URL);
+
+  const cbRes = await ctx.handler(makeEvent({ method: 'GET', path: '/auth/naver/callback', query: { code: 'naver-code-A', state }, domainName: host, stage: '$default' }));
+  assert.equal(cbRes.statusCode, 302);
+  const code = parseQuery(cbRes.headers.Location).code;
+  assert.ok(code);
+
+  const exRes = await ctx.handler(makeEvent({ method: 'POST', path: '/auth/naver/exchange', body: { code }, domainName: host, stage: '$default' }));
+  assert.equal(exRes.statusCode, 200);
+  const tokens = parse(exRes);
+  assert.equal(decodeNaverJwt(tokens.access_token).payload.sub, 'naver:nv_abc123');
 });
 
 // ---------------------------------------------------------------------------
@@ -481,6 +589,21 @@ test('createNaverAuth — repo 가 없으면 예외, 시간을 직접 주입할 
   const res = await auth.start();
   assert.equal(res.status, 200);
   assert.equal(res.body.expiresIn, 600);
+});
+
+test('createNaverAuth — 유도 모드에서는 start(requestContext) 의 domainName 이 있어야 하고, 없으면 500 NAVER_CALLBACK_UNAVAILABLE', async () => {
+  const repo = createMemoryRepo();
+  const auth = createNaverAuth({ repo, config: { ...NAVER_CONFIG, callbackUrl: '' }, now: () => NOW, fetchImpl: createNaverFetch().fetchImpl });
+  assert.equal(auth.ready, true);
+
+  const missing = await auth.start();
+  assert.equal(missing.status, 500);
+  assert.equal(missing.body.error, 'NAVER_CALLBACK_UNAVAILABLE');
+  assert.equal(repo.entries().length, 0);
+
+  const ok = await auth.start({ domainName: 'abc123.execute-api.ap-northeast-2.amazonaws.com', stage: '$default' });
+  assert.equal(ok.status, 200);
+  assert.equal(parseQuery(ok.body.authorizeUrl).redirect_uri, CALLBACK_URL);
 });
 
 test('handler 기본 naver 설정 — 환경변수가 없으면 꺼진 상태로 동작한다', async () => {

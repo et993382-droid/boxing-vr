@@ -8,6 +8,9 @@
  *   1) 앱 → POST /auth/naver/start
  *        · 32바이트 무작위 state 를 만들어 DynamoDB 에 TTL(10분)로 저장
  *        · 네이버 authorize URL(nid.naver.com/oauth2.0/authorize)과 state 를 돌려준다
+ *        · redirect_uri(콜백 URL)는 NAVER_CALLBACK_URL env 가 있으면 그 값,
+ *          없으면 요청의 requestContext.domainName(+ 비-default stage)에서 유도한다
+ *          (템플릿이 BoxingApi 를 참조하지 않도록 — BoxingFunction ↔ BoxingApi 순환 의존성 방지)
  *   2) 앱 → 인앱 브라우저로 authorize URL 오픈 → 네이버 로그인 → 네이버가 callback URL 로 리다이렉트
  *   3) 네이버 → GET /auth/naver/callback?code=...&state=...
  *        · state 를 DynamoDB 에서 원자적으로 1회 소비(조건부 삭제)하고 만료 검사 — CSRF·재전송 차단
@@ -59,11 +62,22 @@ export const STATE_KEY_PREFIX = 'NAVER#STATE#';
 export const CODE_KEY_PREFIX = 'NAVER#CODE#';
 export const REFRESH_KEY_PREFIX = 'NAVER#REFRESH#';
 
+/** 콜백 경로 — API Gateway HTTP API 라우트(/auth/naver/callback)와 같아야 한다 */
+export const NAVER_CALLBACK_PATH = '/auth/naver/callback';
+/** API Gateway HTTP API 의 기본 스테이지 이름 — URL 에 stage 가 붙지 않는다 */
+export const DEFAULT_API_STAGE = '$default';
+
 /** state·일회용 code·refresh 토큰 형식 (base64url 32바이트 = 43자) */
 const OPAQUE_TOKEN_PATTERN = /^[A-Za-z0-9_-]{20,128}$/;
 /** 네이버 인증 코드 — 네이버가 주는 값이라 길이·문자 범위만 느슨하게 확인한다 */
 const NAVER_CODE_PATTERN = /^[A-Za-z0-9._~+/=-]{1,512}$/;
 const NICKNAME_MAX = 24;
+
+/** API Gateway 가 채워 주는 호스트(이름:포트) — 여분의 경로·스킴·공백·@ 등을 거른다 */
+const CALLBACK_HOST_PATTERN =
+  /^(?=.{1,255}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?::\d{1,5})?$/;
+/** 스테이지 이름 ($default 포함) — 경로 구분자·상위 경로·공백 등을 거른다 */
+const STAGE_NAME_PATTERN = /^[A-Za-z0-9_$-]{1,64}$/;
 
 const statePk = (state) => `${STATE_KEY_PREFIX}${state}`;
 const codePk = (code) => `${CODE_KEY_PREFIX}${sha256Hex(code)}`;
@@ -79,6 +93,7 @@ export function naverConfigFromEnv(env = process.env) {
     clientId: String(env.NAVER_CLIENT_ID ?? '').trim(),
     clientSecret: String(env.NAVER_CLIENT_SECRET ?? ''),
     jwtSecret: String(env.NAVER_JWT_SECRET ?? ''),
+    // 선택 — 명시하면 그 값을 우선하고(로컬·테스트·커스텀 도메인 오버라이드), 비어 있으면 요청에서 유도한다
     callbackUrl: String(env.NAVER_CALLBACK_URL ?? '').trim(),
     issuer: String(env.NAVER_ISSUER ?? '').trim() || NAVER_ISSUER,
     audience: String(env.NAVER_AUDIENCE ?? '').trim() || NAVER_AUDIENCE,
@@ -91,13 +106,36 @@ export function naverConfigFromEnv(env = process.env) {
   };
 }
 
+/**
+ * 요청의 API Gateway 신뢰 값(requestContext.domainName · stage)에서 네이버 OAuth 콜백 URL 을 유도한다.
+ *
+ * - domainName 은 API Gateway 가 직접 채워 주는 값이다. Host · X-Forwarded-Host 헤더처럼
+ *   클라이언트가 위조할 수 있는 값은 절대 쓰지 않는다.
+ * - HTTP API 기본 스테이지($default)는 URL 에 stage 가 붙지 않는다.
+ *   → https://{domainName}/auth/naver/callback
+ * - 이름 있는 스테이지면 stage 가 경로에 들어간다.
+ *   → https://{domainName}/{stage}/auth/naver/callback
+ * - 값이 없거나 형식이 호스트/스테이지 이름으로 안전하지 않으면 빈 문자열을 돌려준다.
+ */
+export function deriveCallbackUrl({ domainName, stage } = {}) {
+  const host = typeof domainName === 'string' ? domainName.trim() : '';
+  if (!host || !CALLBACK_HOST_PATTERN.test(host)) return '';
+  const stageName = typeof stage === 'string' ? stage.trim() : '';
+  if (stageName && !STAGE_NAME_PATTERN.test(stageName)) return '';
+  const prefix = stageName && stageName !== DEFAULT_API_STAGE ? `/${stageName}` : '';
+  return `https://${host}${prefix}${NAVER_CALLBACK_PATH}`;
+}
+
 /** 네이버 로그인을 실제로 처리할 수 있는 상태인지 (파라미터가 모두 채워졌는지) */
 export function isNaverReady(config) {
   if (!config || config.enabled !== true) return false;
   if (typeof config.clientId !== 'string' || !config.clientId) return false;
   if (typeof config.clientSecret !== 'string' || !config.clientSecret) return false;
   if (typeof config.jwtSecret !== 'string' || config.jwtSecret.length < MIN_SECRET_LENGTH) return false;
-  if (typeof config.callbackUrl !== 'string' || !/^https:\/\/[^/\s]+/i.test(config.callbackUrl)) return false;
+  // NAVER_CALLBACK_URL 은 선택이다 — 비어 있으면 요청의 requestContext.domainName 에서 유도한다.
+  // 값이 있는데 https URL 이 아니면 잘못된 설정으로 본다.
+  if (typeof config.callbackUrl !== 'string') return false;
+  if (config.callbackUrl && !/^https:\/\/[^/\s]+/i.test(config.callbackUrl)) return false;
   return true;
 }
 
@@ -281,8 +319,28 @@ export function createNaverAuth({ repo, config, now = () => Date.now(), fetchImp
   }
 
   // ── 1) 로그인 시작 ──────────────────────────────────────────────
-  async function start() {
+  /**
+   * authorize URL 에 실을 redirect_uri.
+   * 우선순위: 명시적 NAVER_CALLBACK_URL env → 요청 requestContext.domainName·stage 유도값.
+   * (API Gateway 가 직접 채우는 domainName 만 쓰고 Host 계열 헤더는 쓰지 않는다)
+   */
+  function resolveCallbackUrl(requestContext) {
+    if (cfg.callbackUrl) return cfg.callbackUrl;
+    return deriveCallbackUrl(requestContext);
+  }
+
+  async function start(requestContext = {}) {
     if (!ready) return disabled();
+    const callbackUrl = resolveCallbackUrl(requestContext);
+    if (!callbackUrl) {
+      return {
+        status: 500,
+        body: {
+          error: 'NAVER_CALLBACK_UNAVAILABLE',
+          message: '로그인 콜백 주소를 확인할 수 없어요. 잠시 후 다시 시도해 주세요.',
+        },
+      };
+    }
     // 32바이트 무작위 → base64url 43자 (state 추측 불가)
     const stateValue = randomTokenFn(32);
     if (!OPAQUE_TOKEN_PATTERN.test(stateValue)) throw new Error('naver: invalid state generator');
@@ -298,7 +356,7 @@ export function createNaverAuth({ repo, config, now = () => Date.now(), fetchImp
     });
     const authorizeUrl = buildNaverAuthorizeUrl({
       clientId: cfg.clientId,
-      callbackUrl: cfg.callbackUrl,
+      callbackUrl,
       state: stateValue,
     });
     return { status: 200, body: { state: stateValue, authorizeUrl, expiresIn: cfg.stateTtlSec } };
