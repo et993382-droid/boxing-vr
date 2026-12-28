@@ -2,9 +2,10 @@
  * 세션 요약 지표·칼로리 추정·표시 포맷 (순수 모듈).
  */
 
+import { isDrillId } from './drills';
 import { createId } from './ids';
 import { computeLongestStreak, toDateKey } from './streak';
-import type { CoachId, Level, Session } from './types';
+import type { CoachId, DrillId, Level, Session } from './types';
 
 /** 운동 강도별 MET (복싱 트레이닝 기준 추정치) */
 export const LEVEL_MET: Record<Level, number> = {
@@ -103,6 +104,10 @@ export interface BuildSessionInput {
   punches: number;
   /** 명시하지 않으면 종료 시각 기반으로 만든다 */
   id?: string;
+  /** 드릴 모드 세션이면 드릴 id (옵셔널) */
+  drillId?: DrillId;
+  /** 드릴 표시 이름 (옵셔널) */
+  drillName?: string;
 }
 
 /** 타이머 종료 시 저장할 Session 객체를 만든다. */
@@ -111,7 +116,7 @@ export function buildSession(input: BuildSessionInput): Session {
   const rounds = Math.max(0, Math.trunc(input.completedRounds));
   const totalPlannedRounds = Math.max(0, Math.trunc(input.totalPlannedRounds));
   const calories = estimateCalories(durationSec, input.level);
-  return {
+  const session: Session = {
     id: input.id ?? createId('sess', input.endedAt.getTime()),
     startedAt: input.startedAt.toISOString(),
     endedAt: input.endedAt.toISOString(),
@@ -126,6 +131,12 @@ export function buildSession(input: BuildSessionInput): Session {
     punches: Math.max(0, Math.trunc(input.punches)),
     completed: totalPlannedRounds > 0 && rounds >= totalPlannedRounds,
   };
+  if (isDrillId(input.drillId)) {
+    session.drillId = input.drillId;
+    const drillName = typeof input.drillName === 'string' ? input.drillName.trim().slice(0, 40) : '';
+    if (drillName) session.drillName = drillName;
+  }
+  return session;
 }
 
 /** 기록할 가치가 있는 세션인지 (라운드 1개 완료 또는 60초 이상 운동) */

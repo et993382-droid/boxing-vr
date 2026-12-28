@@ -24,6 +24,7 @@ import { CoachScreen } from './src/ui/CoachScreen';
 import { HistoryScreen } from './src/ui/HistoryScreen';
 import type { TabKey } from './src/core/types';
 import type { Routine } from './src/core/routines';
+import type { DrillDefinition } from './src/core/drills';
 import { DEFAULT_TIMER_CONFIG } from './src/core/timerMachine';
 import { FREE_SHADOW_ROUTINE_NAME, createFreeShadowConfig } from './src/core/freeShadow';
 
@@ -65,6 +66,20 @@ export default function App() {
     setTab('timer');
   }, []);
 
+  // 복싱 드릴 4종: 홈의 드릴 카드를 누르면 해당 드릴 기본 설정으로 바로 시작한다
+  const startDrill = useCallback((drill: DrillDefinition) => {
+    requestSeq.current += 1;
+    setTimerRequest({
+      nonce: requestSeq.current,
+      routineName: drill.name,
+      level: drill.difficulty,
+      config: drill.defaultConfig,
+      autoStart: true,
+      drillId: drill.id,
+    });
+    setTab('timer');
+  }, []);
+
   // 자율 쉐도우: 라운드/휴식 설정을 조정할 수 있도록 자동 시작 없이 대기 상태로 연다
   const openFreeShadow = useCallback(() => {
     requestSeq.current += 1;
@@ -99,6 +114,7 @@ export default function App() {
                     selectedCoachId={data.selectedCoachId}
                     sessions={data.sessions}
                     onStartRoutine={startRoutine}
+                    onStartDrill={startDrill}
                     onOpenCoach={openCoach}
                     onOpenFreeShadow={openFreeShadow}
                   />

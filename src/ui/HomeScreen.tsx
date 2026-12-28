@@ -10,14 +10,18 @@ import { colors, radius, spacing } from '../theme';
 import { getCoach } from '../core/coaches';
 import { greetingForHour } from '../core/metrics';
 import { QUICK_ROUTINES, routineDurationLabel, type Routine } from '../core/routines';
+import type { DrillDefinition } from '../core/drills';
 import { computeCurrentStreak, getWeekDays, toDateKey } from '../core/streak';
 import type { CoachId, Session } from '../core/types';
 import { Card, Chip, CoachAvatar, SectionHeader, type IconName } from './components';
+import { DrillCards } from './DrillCards';
 
 export interface HomeScreenProps {
   selectedCoachId: CoachId;
   sessions: Session[];
   onStartRoutine: (routine: Routine) => void;
+  /** 복싱 드릴 4종 카드에서 바로 시작 */
+  onStartDrill: (drill: DrillDefinition) => void;
   onOpenCoach: () => void;
   /** 자율 쉐도우(코치 없음) 타이머를 설정 가능한 대기 상태로 열기 */
   onOpenFreeShadow: () => void;
@@ -34,6 +38,7 @@ export function HomeScreen({
   selectedCoachId,
   sessions,
   onStartRoutine,
+  onStartDrill,
   onOpenCoach,
   onOpenFreeShadow,
 }: HomeScreenProps) {
@@ -191,6 +196,14 @@ export function HomeScreen({
         })}
       </View>
 
+      {/* 복싱 드릴 4종 — 입문~고급, 추천 코치 태그와 구성 배지, 탭 한 번으로 시작 */}
+      <SectionHeader
+        title="복싱 드릴 4종"
+        subtitle="난이도·추천 코치별 드릴을 골라 시작해 보세요"
+        style={{ marginTop: spacing.xxl }}
+      />
+      <DrillCards variant="full" onSelect={onStartDrill} />
+
       {/* 자율 쉐도우 — 코치 개입 없이 벨 소리만으로 내 페이스 타이머 */}
       <Card
         onPress={onOpenFreeShadow}
@@ -214,7 +227,9 @@ export function HomeScreen({
         </View>
       </Card>
 
-      <Text style={styles.footer}>라운드마다 코치가 콤보를 불러 주고, 기록은 자동 저장돼요.</Text>
+      <Text style={styles.footer}>
+        코치 4인마다 목소리가 달라요 · 드릴 완료 기록도 자동 저장돼요.
+      </Text>
     </ScrollView>
   );
 }

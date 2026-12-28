@@ -5,6 +5,7 @@
 
 import { DEFAULT_COACH_ID, isCoachId } from './coaches';
 import { MAX_CUSTOM_COMBOS, isLevel, sanitizeCustomCombo } from './combos';
+import { isDrillId } from './drills';
 import { isDateKey, toDateKey } from './streak';
 import type { CoachId, Combo, Session } from './types';
 
@@ -62,7 +63,7 @@ export function sanitizeSession(raw: unknown): Session | null {
   const rounds = toNonNegInt(obj.rounds);
   const totalPlannedRounds = toNonNegInt(obj.totalPlannedRounds);
 
-  return {
+  const session: Session = {
     id: obj.id,
     startedAt,
     endedAt,
@@ -83,6 +84,12 @@ export function sanitizeSession(raw: unknown): Session | null {
         ? obj.completed
         : totalPlannedRounds > 0 && rounds >= totalPlannedRounds,
   };
+  // 옵셔널 드릴 필드 — 저장된 값이 유효할 때만 유지한다 (기존 세션 스키마와 호환)
+  if (isDrillId(obj.drillId)) session.drillId = obj.drillId;
+  if (session.drillId && typeof obj.drillName === 'string' && obj.drillName.trim()) {
+    session.drillName = obj.drillName.trim().slice(0, 40);
+  }
+  return session;
 }
 
 /** 저장된 JSON 문자열을 관대하게 해석한다. 깨진 값은 기본값/드롭. */

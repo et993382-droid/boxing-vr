@@ -50,12 +50,16 @@
   - 스탠다드 복싱 · `3분 × 3R` · 휴식 `60초` · 중급
   - HIIT 폭풍 연타 · `30초 × 6R` · 휴식 `20초` · 고강도
   - 스파링 대비 · `2분 × 5R` · 휴식 `45초` · 고급
+- **복싱 드릴 4종** 카드 — 난이도/추천 코치 태그 · 한 줄 설명 · 구성 배지 · `시작` 액션
+  - 잽·스텝 기본기(`jab_step`, 입문, 상명코치 추천) · 디펜스·카운터(`defense_counter`, 중급, 원형코치 추천)
+  - 콤보 사다리(`combo_ladder`, 중급, 관장님 추천) · 피니시 버스트(`finish_burst`, 고급, 진우코치 추천)
 - **자율 쉐도우** 카드 — 코치 없이 내 페이스로 하는 자유 타이머. 탭하면 자동 시작 없이 자율 모드 대기 화면이 열려 라운드·휴식·라운드 수를 먼저 조정할 수 있다
 
 ### 2) 타이머 (`TimerScreen` — 실전 훈련)
 - `react-native-svg` 원형 진행 링 + 굵은 tabular 숫자(`03:00`) + 페이즈 배지(`준비` / `라운드` / `휴식` / `완료` / `일시정지`)
-- **실시간 콤보 콜아웃 배너**: **난이도에 따라 콤보 템포가 자동으로 조절**된다 — 첫 콤보는 입문 2.2초 · 중급 1.5초 · 고급 1.2초 뒤, 이후 **방금 부른 콤보의 실제 소요 시간(녹음 음성 길이 + 난이도별 동작 시간 + 콤보 간 휴식)만큼만 확보하고 바로 다음 콤보로 넘어간다**(라운드 종료 1.8초 전까지). 음성 재생 속도는 1.0x 그대로 두고 동작·휴식 간격만 조절한다. `원 · 투 · 훅!` 이 크게 번쩍 등장 — 선택 코치 미니 아바타 + 한 줄 힌트 + `combo_tick.wav` + 햅틱(`expo-haptics`) + 선택형 **실제 코치 음성**(사전 녹음 MP3 37종, `Charon`)
-- **자율 쉐도우(Free Shadow) 모드** — 대기 화면의 `모드` 칩(`코치 콤보` ↔ `자율 · 코치 없음`)이나 설정 모달의 `훈련 모드`에서 전환. 자율 모드에서는 **코치 음성·콤보 콜아웃·콤보 자막 배너·코치 한마디가 완전히 꺼지고** 라운드 시작 벨 · 10초 전 딱딱이 · 휴식/종료 신호만 울린다(음성 토글도 숨김). 화면에는 `자율 쉐도우 · 코치 없음` 배지가 표시되고, `음성 안내 없이` 라운드·휴식·라운드 수만 직접 정해 쓸 수 있다. 기록은 기존 스키마 그대로 `자율 쉐도우` 루틴명으로 저장·동기화된다
+- **실시간 콤보 콜아웃 배너**: **난이도에 따라 콤보 템포가 자동으로 조절**된다 — 첫 콤보는 입문 2.2초 · 중급 1.5초 · 고급 1.2초 뒤, 이후 **방금 부른 콤보의 실제 소요 시간(녹음 음성 길이 + 난이도별 동작 시간 + 콤보 간 휴식)만큼만 확보하고 바로 다음 콤보로 넘어간다**(라운드 종료 1.8초 전까지). 음성 재생 속도는 1.0x 그대로 두고 동작·휴식 간격만 조절한다. `원 · 투 · 훅!` 이 크게 번쩍 등장 — 선택 코치 미니 아바타 + 한 줄 힌트 + `combo_tick.wav` + 햅틱(`expo-haptics`) + 선택형 **실제 코치 음성**(4인 코치별 보이스 팩 — 관장님 `Charon` · 상명 `ko-kr-assistant-5` · 원형 `ko-kr-storyteller-1` · 진우 `ko-kr-podcaster-9`)
+- **복싱 드릴 모드** — 대기 화면 `모드` 칩의 `드릴`(코치 ↔ 드릴 ↔ 자율)을 고르면 4종 드릴 카드가 나온다. 진행 중에는 드릴명·단계/세트(`버스트 3/6`, `사다리 3타 구간`)·현재 동작 자막이 배너로 표시되고, 피니시 버스트는 `BURST` / `RECOVER` 배지 + 진행바 + 3·2·1 카운트다운 + 전환 벨(`bell_transition.wav`) + 햅틱이 함께 나온다. 완료 세션은 옵셔널 `drillId` 로 기록·동기화된다 (기존 스키마 호환)
+- **자율 쉐도우(Free Shadow) 모드** — 대기 화면의 `모드` 칩(`코치` ↔ `드릴` ↔ `자율`)이나 설정 모달의 `훈련 모드`에서 전환. 자율 모드에서는 **코치 음성·콤보 콜아웃·콤보 자막 배너·코치 한마디가 완전히 꺼지고** 라운드 시작 벨 · 10초 전 딱딱이 · 휴식/종료 신호만 울린다(음성 토글도 숨김). 화면에는 `자율 쉐도우 · 코치 없음` 배지가 표시되고, `음성 안내 없이` 라운드·휴식·라운드 수만 직접 정해 쓸 수 있다. 기록은 기존 스키마 그대로 `자율 쉐도우` 루틴명으로 저장·동기화된다
 - **토글 3종** (전역 저장 · 자율 모드에서는 음성 토글 숨김)
   - 소리 ON/OFF (`expo-audio`)
   - 음성 콜아웃 ON/OFF (사전 녹음 코치 음성 MP3 우선, 내 콤보만 `expo-speech` TTS 폴백)
@@ -63,7 +67,7 @@
 - **라운드/휴식/준비/세트/콤보 간 휴식 커스텀 설정 모달** — +/- 원탭 조정(라운드 1~12, 라운드 시간 15초~10분, 휴식 0~5분, 준비 0~15초, 세트 1~5, 콤보 간 휴식 0.6 / 0.7 / 1.2 / 2 / 3.5초). 콤보 간 휴식은 **난이도별 자동 기본값**(입문 2.0초 · 중급 1.2초 · 고급 0.7초)을 안내하고, 스테퍼로 바꾸면 수동 설정으로 유지된다
 - `expo-keep-awake` 로 훈련 중 화면 꺼짐 방지
 - **라운드 완주/종료 시 자동 기록 저장** + 완료 요약 카드(완료 라운드, 총 시간, 추정 칼로리, 펀치 수) · `한 번 더` / `홈으로`
-- 사운드 큐: 라운드 시작 `bell_start.wav` · 10초 전 딱딱이 `clapper_10s.wav` · 콤보 전환 `combo_tick.wav` · 전체 종료 `bell_end.wav`(3연타)
+- 사운드 큐: 라운드 시작 `bell_start.wav` · 10초 전 딱딱이 `clapper_10s.wav` · 콤보 전환 `combo_tick.wav` · 전체 종료 `bell_end.wav`(3연타) · 드릴 전환 벨 `bell_transition.wav`
 
 ### 3) 코치·콤보 (`CoachScreen`)
 - OK복싱 코치 4인 선택 카드(실제 일러스트 + 스타일/특징) — 선택 시 전역 저장(`AsyncStorage`)
@@ -79,7 +83,7 @@
 
 ---
 
-## 3. 오프라인 사운드 4종 (직접 합성)
+## 3. 오프라인 사운드 5종 (직접 합성)
 
 Python 표준 라이브러리(`wave`, `math`, `struct`)만으로 48kHz · 16bit · mono WAV를 생성해 `assets/sounds/`에 번들합니다.
 
@@ -89,17 +93,20 @@ Python 표준 라이브러리(`wave`, `math`, `struct`)만으로 48kHz · 16bit 
 | `bell_end.wav` | 3.55s | 복싱 벨 3연타 — 딩! 딩! 딩! |
 | `clapper_10s.wav` | 0.66s | 라운드 종료 10초 전 딱딱이 3타 |
 | `combo_tick.wav` | 0.19s | 콤보 전환 시 가볍고 찰진 팝/우드 틱 |
+| `bell_transition.wav` | 0.85s | 피니시 버스트 BURST↔RECOVER 전환 벨 (짧은 복싱 벨 1타) |
 
 ```bash
-npm run sounds        # python3 scripts/generate_sounds.py — 4종 재생성
+npm run sounds        # python3 scripts/generate_sounds.py — 5종 재생성
 npm run sounds:check  # python3 scripts/validate_sounds.py — 형식/길이/피크 검증
 ```
 
 ---
 
-## 3-1. 실제 코치 음성 37종 (사전 녹음 MP3)
+## 3-1. 실제 코치 음성 — 4인 코치별 보이스 팩 200종 (사전 녹음 MP3)
 
-`expo-speech` 기계음 대신 실제 코치처럼 말하는 한국어 음성을 앱에 내장합니다. 단일 목소리 `Charon`(남성, 낮고 묵직·시크한 톤)으로 기본 콤보 36종과 10초 콜아웃 37종 전부를 새로 녹음해 교체했습니다. (PR #4의 `ko-kr-podcaster-9` 음성을 전량 대체)
+`expo-speech` 기계음 대신 실제 코치처럼 말하는 한국어 음성을 앱에 내장합니다. **4인 코치마다 보이스 팩이 다릅니다** — 관장님은 기존 `Charon` 37종을 그대로 쓰고, 상명(`ko-kr-assistant-5`) · 원형(`ko-kr-storyteller-1`) · 진우(`ko-kr-podcaster-9`)는 각 코치의 콤보 36 + 10초 콜아웃 + 드릴 큐 13종을 새로 합성했습니다. 자세한 표·경로·용량은 [`docs/voice-packs.md`](docs/voice-packs.md) 참조.
+- `src/audio/voiceAssets.ts` : `voicePackByCoach[coachId]` · `resolveCoachCueAudio(coachId, cueKey)` (없는 코치 팩은 기본 `Charon`으로 안전 폴백)
+- `src/audio/voiceDurations.ts` : 코치별 실측 길이 — 콤보 템포·드릴 타임라인이 선택 코치의 음성 길이에 맞춰진다
 
 - `assets/voices/combos/<combo.id>.mp3` — 기본 콤보 36종, 문구는 `comboSpeechText(combo)` 그대로 (`원투!`, `원투훅!`, `원투 위빙 훅!` …)
 - `assets/voices/clapper_10s.mp3` — `"10초 남았어요! 마무리!"`
@@ -131,7 +138,7 @@ npm run sounds:check  # python3 scripts/validate_sounds.py — 형식/길이/피
 - Expo SDK 58 (`~58.1.3`) · React 19.3 · React Native 0.88.2 · TypeScript 6
 - `react-native-svg` — 원형 진행 링, 주간/7일 바 차트
 - `@expo/vector-icons` (Ionicons) — 탭바·버튼·카드 아이콘
-- `expo-audio` — WAV 효과음 + 사전 녹음 코치 음성 MP3 37종(지연 생성 + `seekTo(0)` 재사용, LRU 6개 캐시)
+- `expo-audio` — WAV 효과음 + 코치별 사전 녹음 음성 MP3 200종(지연 생성 + `seekTo(0)` 재사용, LRU 6개 캐시)
 - `expo-speech` — 내 콤보·재생 실패 시 한국어 TTS 폴백
 - `expo-sensors` — 가속도계 펀치 카운터
 - `expo-haptics` — 진동 피드백
@@ -155,10 +162,10 @@ app.json                     # 표시 이름 "OK복싱 트레이너", splash/ada
 assets/
   coaches/                   # 코치 4인 512×512 PNG (coach_gwanjang/sangmyung/wonhyung/jinwoo)
   sounds/                    # bell_start · bell_end · clapper_10s · combo_tick (48kHz WAV)
-  voices/                    # 실제 코치 음성 MP3 37종 (combos/*.mp3 36 + clapper_10s.mp3, 24kHz mono 64kbps)
+  voices/                    # 코치별 보이스 팩 200종 (combos/*.mp3 · drills/*.mp3 · clapper_10s.mp3 · packs/<coach>/…, 24kHz mono 64kbps)
   icon.png · adaptive-icon.png · splash.png   # 다크 스튜디오 톤으로 갱신
 scripts/
-  generate_sounds.py         # 사운드 4종 합성 (표준 라이브러리)
+  generate_sounds.py         # 사운드 5종 합성 (표준 라이브러리)
   validate_sounds.py         # WAV 형식/길이/피크 검증
   generate_icons.py          # 아이콘·스플래시 생성 (Pillow, 개발용)
 src/
@@ -208,14 +215,14 @@ npx expo start            # 개발 서버 (Expo Go / development build)
 npm run type-check        # npx tsc --noEmit — 0 errors
 npm test                  # vitest run — 11 files / 175 tests passed
 npm run bundle            # npx expo export --platform android --output-dir dist
-npm run sounds:check      # WAV 4종 48kHz/16bit/mono 검증
+npm run sounds:check      # WAV 5종 48kHz/16bit/mono 검증
 ```
 
 최근 검증 결과 (2026-12-22):
 - `npx tsc --noEmit`: **0 errors**
 - `npm test`: **11 files / 175 tests passed**
-- `npx expo export --platform android`: **성공** — Android Hermes 번들(2.3MB) + 37종 코치 음성 MP3 포함 에셋 생성 확인 (임시 출력 폴더 정리)
-- `npm run sounds:check`: **PASS** (4종 48kHz · 16bit · mono)
+- `npx expo export --platform android`: **성공** — Android Hermes 번들 + 4인 코치 음성 MP3 200종 · WAV 5종 포함 에셋 생성 확인
+- `npm run sounds:check`: **PASS** (5종 48kHz · 16bit · mono)
 
 > 참고: 샌드박스 환경에서는 Node 22 + `--max-workers 1` 로 export 했습니다. 일반 PC에서는 기본 Node LTS 와 기본 옵션으로 동작합니다.
 

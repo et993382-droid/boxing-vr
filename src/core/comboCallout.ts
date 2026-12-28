@@ -9,10 +9,11 @@
  * - 라운드 종료 1.8초 전까지만 호출한다.
  */
 
+import { DEFAULT_COACH_ID, isCoachId } from './coaches';
 import { PUNCH_TOKENS } from './combos';
 import { getComboVoiceDurationMs } from '../audio/voiceDurations';
 import type { ComboPicker } from './comboPicker';
-import type { Combo, Level } from './types';
+import type { CoachId, Combo, Level } from './types';
 
 export interface LevelTempoProfile {
   /** 펀치 1개를 치는 데 걸리는 동작 시간(ms) */
@@ -58,6 +59,8 @@ export type CalloutCombo = Pick<Combo, 'id' | 'tokens'> & { level?: Level };
 export interface EstimateComboWindowOptions {
   /** 템포 프로필 난이도. 미지정 시 combo.level, 그것도 없으면 'intermediate' */
   level?: Level;
+  /** 코치별 보이스 팩 길이(ms)를 쓸 코치 id. 미지정 시 기본(관장님 · Charon) */
+  coachId?: CoachId | string | null;
 }
 
 /** 난이도 문자열을 안전하게 프로필 레벨로 바꾼다. */
@@ -86,7 +89,7 @@ export function estimateComboWindowMs(
 ): number {
   const level = resolveTempoLevel(options.level ?? combo.level);
   const profile = LEVEL_TEMPO_PROFILE[level];
-  const voiceMs = getComboVoiceDurationMs(combo.id) ?? combo.tokens.length * CUSTOM_VOICE_TOKEN_MS;
+  const voiceMs = getComboVoiceDurationMs(combo.id, options.coachId) ?? combo.tokens.length * CUSTOM_VOICE_TOKEN_MS;
   const executeMs = combo.tokens.reduce(
     (sum, token) => sum + (PUNCH_TOKENS[token].kind === 'defense' ? profile.defenseMs : profile.punchMs),
     0,
@@ -101,6 +104,8 @@ export function estimateComboWindowMs(
 export interface ComboCalloutControllerOptions {
   /** 훈련 난이도 — 동작 시간·기본 휴식·첫 콜아웃 시각을 결정한다 (미지정 시 'intermediate') */
   level?: Level;
+  /** 코치별 보이스 팩 길이(ms)를 쓸 코치 id. 미지정 시 기본(관장님 · Charon) */
+  coachId?: CoachId | string | null;
   /**
    * 콤보 간 휴식(초) 수동 오버라이드.
    * 지정하지 않으면(또는 유효하지 않으면) 해당 난이도의 defaultGapSec 를 쓴다.
@@ -128,6 +133,8 @@ export class ComboCalloutController {
   readonly firstCalloutMs: number;
   /** 콤보 간 휴식(초) — 콤보 음성+동작 뒤에만 이만큼 쉰다 */
   readonly recoveryGapSec: number;
+  /** 이 컨트롤러가 사용하는 코치 보이스 id */
+  readonly coachId: CoachId;
 
   constructor(
     picker: ComboPicker,
@@ -142,6 +149,7 @@ export class ComboCalloutController {
     this.profile = LEVEL_TEMPO_PROFILE[this.level];
     this.firstCalloutMs = LEVEL_FIRST_CALLOUT_MS[this.level];
     this.recoveryGapSec = normalizeRecoveryGapSec(opts.recoveryGapSec, this.profile.defaultGapSec);
+    this.coachId = isCoachId(opts.coachId) ? opts.coachId : DEFAULT_COACH_ID;
     this.cutoffMs = this.roundMs - ROUND_END_CUTOFF_MS;
   }
 
@@ -168,7 +176,7 @@ export class ComboCalloutController {
 
     const combo = this.picker.pick();
     this.current = combo;
-    const windowMs = estimateComboWindowMs(combo, this.recoveryGapSec, { level: this.level });
+    const windowMs = estimateComboWindowMs(combo, this.recoveryGapSec, { level: this.level, coachId: this.coachId });
     this.lastWindowMs = windowMs;
     const next = roundElapsedMs + windowMs;
     this.nextAt = next <= this.cutoffMs ? next : null;

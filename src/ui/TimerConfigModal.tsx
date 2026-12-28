@@ -154,7 +154,7 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
-            {/* 훈련 모드: 코치 콤보(기본) ↔ 자율(코치 없음) */}
+            {/* 훈련 모드: 코치 콤보(기본) ↔ 드릴 ↔ 자율(코치 없음) */}
             <View style={styles.modeRow}>
               <Text style={styles.rowLabel}>훈련 모드</Text>
               <View style={styles.modeSegment}>
@@ -162,16 +162,32 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
                   onPress={() => setDraft((prev) => ({ ...prev, mode: 'coach' }))}
                   accessibilityRole="button"
                   accessibilityLabel="코치 콤보 모드"
-                  accessibilityState={{ selected: draft.mode !== 'free' }}
-                  style={[styles.modeOption, draft.mode !== 'free' && styles.modeOptionActive]}
+                  accessibilityState={{ selected: draft.mode === 'coach' }}
+                  style={[styles.modeOption, draft.mode === 'coach' && styles.modeOptionActive]}
                 >
                   <Ionicons
                     name="people-outline"
-                    size={13}
-                    color={draft.mode !== 'free' ? colors.accentText : colors.textDim}
+                    size={12}
+                    color={draft.mode === 'coach' ? colors.accentText : colors.textDim}
                   />
-                  <Text style={[styles.modeOptionText, draft.mode !== 'free' && styles.modeOptionTextActive]}>
-                    코치 콤보
+                  <Text style={[styles.modeOptionText, draft.mode === 'coach' && styles.modeOptionTextActive]}>
+                    코치
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setDraft((prev) => ({ ...prev, mode: 'drill' }))}
+                  accessibilityRole="button"
+                  accessibilityLabel="복싱 드릴 모드"
+                  accessibilityState={{ selected: draft.mode === 'drill' }}
+                  style={[styles.modeOption, draft.mode === 'drill' && styles.modeOptionActive]}
+                >
+                  <Ionicons
+                    name="barbell-outline"
+                    size={12}
+                    color={draft.mode === 'drill' ? colors.accentText : colors.textDim}
+                  />
+                  <Text style={[styles.modeOptionText, draft.mode === 'drill' && styles.modeOptionTextActive]}>
+                    드릴
                   </Text>
                 </Pressable>
                 <Pressable
@@ -183,11 +199,11 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
                 >
                   <Ionicons
                     name="mic-off-outline"
-                    size={13}
+                    size={12}
                     color={draft.mode === 'free' ? colors.accentText : colors.textDim}
                   />
                   <Text style={[styles.modeOptionText, draft.mode === 'free' && styles.modeOptionTextActive]}>
-                    자율 · 코치 없음
+                    자율
                   </Text>
                 </Pressable>
               </View>
@@ -197,6 +213,14 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
                 <Ionicons name="mic-off-outline" size={15} color={colors.accent} />
                 <Text style={styles.freeNoteText}>
                   자율 쉐도우 — 코치 음성·콤보 콜아웃·자막 없이 라운드 시작 벨과 10초 전 알림·휴식 신호만 울려요.
+                </Text>
+              </View>
+            ) : null}
+            {draft.mode === 'drill' ? (
+              <View style={styles.freeNote}>
+                <Ionicons name="barbell-outline" size={15} color={colors.accent} />
+                <Text style={styles.freeNoteText}>
+                  복싱 드릴 — 대기 화면의 드릴 카드 4장에서 종목을 고르세요. 난이도별 템포와 추천 코치 음성이 적용돼요.
                 </Text>
               </View>
             ) : null}

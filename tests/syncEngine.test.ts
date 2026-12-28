@@ -404,3 +404,35 @@ describe('core/storage applySyncedData — 앱 데이터에 반영', () => {
     expect(next.customCombos[0]).not.toHaveProperty('deletedAt');
   });
 });
+
+describe('syncEngine — 드릴 세션 옵셔널 필드 동기화', () => {
+  it('drillId/drillName 이 있는 세션은 로컬 추적·push payload·원격 적용까지 보존된다', () => {
+    const drill = makeSession(7, { routineName: '피니시 버스트', drillId: 'finish_burst', drillName: '피니시 버스트' });
+    const plain = makeSession(8);
+    const state = reconcileLocal(createEmptySyncState(), makeAppData([drill, plain]), 1000);
+    const payload = buildPushPayload(state);
+    const pushed = payload.sessions.find((s) => s.id === 'sess-7');
+    expect(pushed?.drillId).toBe('finish_burst');
+    expect(pushed?.drillName).toBe('피니시 버스트');
+    expect(payload.sessions.find((s) => s.id === 'sess-8')).not.toHaveProperty('drillId');
+
+    // 서버 응답에 실려 온 드릴 세션을 로컬 AppData 로 적용해도 필드가 유지된다
+    const response: SyncResponse = {
+      serverTime: 2000,
+      profile: null,
+      sessions: [{ ...drill, updatedAt: 1500 }],
+      customCombos: [],
+    };
+    const applied = applyServerResponse(state, response, 2000);
+    const next = applySyncedData(createDefaultAppData(), applied.patch);
+    const syncedDrill = next.sessions.find((s) => s.id === 'sess-7');
+    expect(syncedDrill?.drillId).toBe('finish_burst');
+    expect(syncedDrill?.drillName).toBe('피니시 버스트');
+    // 잘못된 drillId 는 sanitize 단계에서 버려진다
+    const bad = applySyncedData(createDefaultAppData(), {
+      sessions: [{ ...makeSession(9), drillId: 'nope' } as unknown as Session],
+      customCombos: [],
+    });
+    expect(bad.sessions[0]).not.toHaveProperty('drillId');
+  });
+});

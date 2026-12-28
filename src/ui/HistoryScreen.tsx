@@ -221,6 +221,7 @@ export function HistoryScreen({
                 </View>
                 <Text style={styles.sessionDate}>{formatSessionDate(s.startedAt)}</Text>
                 <Text style={styles.sessionMeta} numberOfLines={1}>
+                  {s.drillId ? '드릴 · ' : ''}
                   {s.rounds}/{s.totalPlannedRounds}R · {formatClockShort(s.durationSec)} ·{' '}
                   {s.calories}kcal{s.punches > 0 ? ` · 🥊 ${s.punches}` : ''}
                 </Text>
