@@ -29,6 +29,17 @@ import { Accelerometer } from 'expo-sensors';
 import { colors, radius, spacing } from '../theme';
 import { getCoach, pickCoachLine } from '../core/coaches';
 import { LEVEL_LABELS, comboCalloutText } from '../core/combos';
+import { COACH_VOICE_NAMES } from '../audio/voiceDurations';
+import {
+  DRILLS,
+  DrillEngine,
+  getDrillOrDefault,
+  getDrillSnapshot,
+  isDrillConfig,
+  type DrillDefinition,
+  type DrillEvent,
+  type DrillSnapshot,
+} from '../core/drills';
 import { createComboPicker } from '../core/comboPicker';
 import { ComboCalloutController, LEVEL_TEMPO_PROFILE } from '../core/comboCallout';
 import { buildSession, shouldRecordSession } from '../core/metrics';
@@ -62,12 +73,18 @@ import {
   nextRoutineNameAfterConfigChange,
   shouldAnnounceCoachVoice,
 } from '../core/freeShadow';
-import type { CoachId, Combo, Level, Session, TimerConfig, TimerMode } from '../core/types';
+import type { CoachId, Combo, DrillId, Level, Session, TimerConfig, TimerMode } from '../core/types';
 import { soundEngine } from '../audio/soundEngine';
-import { announceClapperCallout, announceComboCallout, stopVoiceCallout } from '../audio/voicePlayer';
+import {
+  announceClapperCallout,
+  announceComboCallout,
+  announceDrillCue,
+  stopVoiceCallout,
+} from '../audio/voicePlayer';
 import { trackWorkoutComplete, trackWorkoutStart } from '../analytics/ga4';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, ToggleButton } from './components';
 import { TimerConfigModal } from './TimerConfigModal';
+import { DrillCards } from './DrillCards';
 
 export interface TimerRequest {
   nonce: number;
@@ -75,6 +92,8 @@ export interface TimerRequest {
   level: Level;
   config: TimerConfig;
   autoStart: boolean;
+  /** 드릴 모드 요청이면 드릴 id */
+  drillId?: DrillId;
 }
 
 export interface TimerScreenProps {
@@ -115,12 +134,16 @@ export function TimerScreen(props: TimerScreenProps) {
   const { width } = useWindowDimensions();
 
   // ---- 타이머 & 세션 메타 -------------------------------------------------
-  const [meta, setMeta] = useState<{ routineName: string; level: Level }>({
+  const [meta, setMeta] = useState<{ routineName: string; level: Level; drillId?: DrillId }>({
     routineName: DEFAULT_ROUTINE.name,
     level: DEFAULT_ROUTINE.level,
   });
   const metaRef = useRef(meta);
   metaRef.current = meta;
+  // 드릴 모드 대기 화면에서 고른 드릴 (다음에 드릴 모드로 전환할 때 유지)
+  const [selectedDrillId, setSelectedDrillId] = useState<DrillId>(DRILLS[0].id);
+  const selectedDrillIdRef = useRef<DrillId>(selectedDrillId);
+  selectedDrillIdRef.current = selectedDrillId;
 
   const [timer, setTimer] = useState<TimerState>(() => createTimerState(DEFAULT_ROUTINE.config));
   const timerRef = useRef(timer);
@@ -147,6 +170,7 @@ export function TimerScreen(props: TimerScreenProps) {
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const calloutRef = useRef<ComboCalloutController | null>(null);
+  const drillEngineRef = useRef<DrillEngine | null>(null);
   const sessionStartedAtRef = useRef<Date | null>(null);
   const finishedHandledRef = useRef(false);
   const lastTickAtRef = useRef<number>(Date.now());
@@ -182,7 +206,7 @@ export function TimerScreen(props: TimerScreenProps) {
       soundEngine.play('combo_tick');
       soundEngine.haptic('light');
       if (shouldAnnounceCoachVoice(timerRef.current.config.mode, s.voiceEnabled)) {
-        announceComboCallout(combo);
+        announceComboCallout(combo, s.selectedCoachId);
       }
 
       // 숨김은 애니메이션 콜백이 아니라 타이머로 관리해 연타 시 이전 타이머를 항상 취소한다.
@@ -226,6 +250,22 @@ export function TimerScreen(props: TimerScreenProps) {
           if (isFree) {
             // 자율 모드: 콜아웃 스케줄러를 만들지 않는다 (코치 음성·콤보 자막·틱 없음)
             calloutRef.current = null;
+            drillEngineRef.current = null;
+          } else if (isDrillConfig(cfg)) {
+            // 드릴 모드: 라운드별 드릴 타임라인 엔진을 새로 만든다 (코치·난이도별 실측 음성 길이 반영)
+            calloutRef.current = null;
+            const drill = getDrillOrDefault(metaRef.current.drillId ?? cfg.drillId ?? selectedDrillIdRef.current);
+            const roundNumber = (Math.max(0, timerRef.current.roundIndex) % Math.max(1, cfg.rounds)) + 1;
+            const engine = new DrillEngine({
+              drillId: drill.id,
+              roundNumber,
+              roundSec: cfg.roundSec,
+              level: metaRef.current.level,
+              coachId: s.selectedCoachId,
+              recoveryGapSec: cfg.comboIntervalSec,
+            });
+            drillEngineRef.current = engine;
+            setCueText(`${engine.timeline.roundNumber}R · ${engine.timeline.roundTitle}`);
           } else {
             const picker = createComboPicker({
               level: metaRef.current.level,
@@ -238,7 +278,9 @@ export function TimerScreen(props: TimerScreenProps) {
               roundSec: cfg.roundSec,
               level: metaRef.current.level,
               recoveryGapSec: cfg.comboIntervalSec,
+              coachId: s.selectedCoachId,
             });
+            drillEngineRef.current = null;
             setCueText(pickCoachLine(coachNow.roundCallouts, ev.round - 1));
           }
           // 첫 라운드가 실제로 시작된 순간에만 훈련 시작 이벤트를 보낸다
@@ -261,10 +303,12 @@ export function TimerScreen(props: TimerScreenProps) {
           break;
         }
         case 'clapper': {
+          // 드릴 모드에서는 드릴 타임라인(전환 벨·카운트다운·단계 안내)이 10초 전 신호를 대신한다
+          if (isDrillConfig(cfg)) break;
           soundEngine.play('clapper_10s');
           soundEngine.haptic('medium');
           if (!isFree) setCueText('10초 남았어요! 마무리!');
-          if (shouldAnnounceCoachVoice(cfg.mode, s.voiceEnabled)) announceClapperCallout();
+          if (shouldAnnounceCoachVoice(cfg.mode, s.voiceEnabled)) announceClapperCallout(s.selectedCoachId);
           break;
         }
         case 'finished': {
@@ -281,11 +325,51 @@ export function TimerScreen(props: TimerScreenProps) {
   const handleEventsRef = useRef(handleEvents);
   handleEventsRef.current = handleEvents;
 
+  // ---- 드릴 이벤트 처리 (음성·벨·햅틱·팝) ----------------------------------
+  // PR #9 방식 그대로: 가시성(opacity)은 항상 1로 두고 팝 느낌만 scale(comboPop)로 준다.
+  const handleDrillEvents = useCallback(
+    (events: DrillEvent[]) => {
+      const s = latest.current;
+      const cfg = timerRef.current.config;
+      for (const ev of events) {
+        if (ev.kind === 'countdown') {
+          soundEngine.play('combo_tick');
+          soundEngine.haptic('light');
+          continue;
+        }
+        if (ev.playBell) soundEngine.play('bell_transition');
+        if (ev.haptic) soundEngine.haptic(ev.haptic);
+        if (ev.cue && ev.haptic === 'light') soundEngine.play('combo_tick');
+        if (ev.cue && shouldAnnounceCoachVoice(cfg.mode, s.voiceEnabled)) {
+          if (ev.cue.kind === 'combo') {
+            announceComboCallout({ id: ev.cue.id, tokens: ev.cue.tokens ?? [] }, s.selectedCoachId);
+          } else {
+            announceDrillCue(ev.cue.id, s.selectedCoachId);
+          }
+        }
+      }
+      if (events.some((ev) => ev.kind !== 'countdown')) {
+        comboPop.stopAnimation();
+        comboPop.setValue(0.94);
+        Animated.spring(comboPop, {
+          toValue: 1,
+          friction: 5,
+          tension: 140,
+          useNativeDriver: true,
+        }).start();
+      }
+    },
+    [comboPop],
+  );
+  const handleDrillEventsRef = useRef(handleDrillEvents);
+  handleDrillEventsRef.current = handleDrillEvents;
+
   // ---- 세션 저장 & 완료 요약 -----------------------------------------------
   const completeWorkout = (finalState: TimerState, manual = false) => {
     if (finishedHandledRef.current) return;
     finishedHandledRef.current = true;
     calloutRef.current = null;
+    drillEngineRef.current = null;
     hideComboBanner();
     stopVoiceCallout();
 
@@ -306,6 +390,8 @@ export function TimerScreen(props: TimerScreenProps) {
 
     const endedAt = new Date();
     const startedAt = sessionStartedAtRef.current ?? new Date(endedAt.getTime() - finalState.elapsedMs);
+    const isDrillSession = finalState.config.mode === 'drill';
+    const sessionDrillId = isDrillSession ? metaRef.current.drillId ?? finalState.config.drillId : undefined;
     const session = buildSession({
       startedAt,
       endedAt,
@@ -316,6 +402,8 @@ export function TimerScreen(props: TimerScreenProps) {
       totalPlannedRounds: finalState.totalRounds,
       elapsedMs: finalState.elapsedMs,
       punches: punchCountRef.current,
+      drillId: sessionDrillId,
+      drillName: sessionDrillId ? metaRef.current.routineName : undefined,
     });
     s.props.onSessionComplete(session);
     void trackWorkoutComplete({
@@ -332,23 +420,30 @@ export function TimerScreen(props: TimerScreenProps) {
 
   // ---- 세션 시작 -----------------------------------------------------------
   const beginSession = (
-    nextMeta: { routineName: string; level: Level },
+    nextMeta: { routineName: string; level: Level; drillId?: DrillId },
     configInput: TimerConfig,
     autoStart: boolean,
   ) => {
     hideComboBanner();
     stopVoiceCallout();
     calloutRef.current = null;
+    drillEngineRef.current = null;
     finishedHandledRef.current = false;
     setSummary(null);
     setPunchCount(0);
     punchCountRef.current = 0;
     sessionStartedAtRef.current = null;
 
-    metaRef.current = nextMeta;
-    setMeta(nextMeta);
-
     const config = normalizeConfig(configInput);
+    // 드릴 모드에서만 drillId 를 메타에 남긴다 (코치·자율 모드로 전환 시 옛 드릴 id 제거)
+    const drillId = config.mode === 'drill' ? nextMeta.drillId ?? config.drillId : undefined;
+    const normalizedMeta = drillId
+      ? { routineName: nextMeta.routineName, level: nextMeta.level, drillId }
+      : { routineName: nextMeta.routineName, level: nextMeta.level };
+    if (drillId) setSelectedDrillId(drillId);
+    metaRef.current = normalizedMeta;
+    setMeta(normalizedMeta);
+
     const base = createTimerState(config);
     if (autoStart) {
       sessionStartedAtRef.current = new Date();
@@ -358,7 +453,11 @@ export function TimerScreen(props: TimerScreenProps) {
       handleEventsRef.current(tr.events);
     } else {
       setTimerBoth(base);
-      setCueText(getCoach(latest.current.selectedCoachId).tagline);
+      if (config.mode === 'drill' && drillId) {
+        setCueText(getDrillOrDefault(drillId).subtitle);
+      } else {
+        setCueText(getCoach(latest.current.selectedCoachId).tagline);
+      }
     }
   };
 
@@ -370,7 +469,7 @@ export function TimerScreen(props: TimerScreenProps) {
 
     const applyRequest = () => {
       beginSession(
-        { routineName: request.routineName, level: request.level },
+        { routineName: request.routineName, level: request.level, drillId: request.drillId },
         request.config,
         request.autoStart,
       );
@@ -406,9 +505,17 @@ export function TimerScreen(props: TimerScreenProps) {
       handleEventsRef.current(tr.events);
 
       const st = tr.state;
-      if (st.status === 'round' && calloutRef.current && !isFreeShadowConfig(st.config)) {
-        const due = calloutRef.current.poll(st.phaseElapsedMs);
-        if (due) showCombo(due);
+      if (st.status === 'round') {
+        if (isDrillConfig(st.config)) {
+          const engine = drillEngineRef.current;
+          if (engine) {
+            const due = engine.poll(st.phaseElapsedMs);
+            if (due.length > 0) handleDrillEventsRef.current(due);
+          }
+        } else if (calloutRef.current && !isFreeShadowConfig(st.config)) {
+          const due = calloutRef.current.poll(st.phaseElapsedMs);
+          if (due) showCombo(due);
+        }
       }
       if (st.status === 'finished' && current.status !== 'finished') {
         completeWorkoutRef.current(st);
@@ -455,8 +562,13 @@ export function TimerScreen(props: TimerScreenProps) {
 
   useEffect(() => {
     if (timer.status === 'idle' && !summary) {
-      setCueText(getCoach(selectedCoachId).tagline);
+      if (isDrillConfig(timer.config)) {
+        setCueText(getDrillOrDefault(meta.drillId ?? timer.config.drillId).subtitle);
+      } else {
+        setCueText(getCoach(selectedCoachId).tagline);
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedCoachId, timer.status, summary]);
 
   useEffect(() => {
@@ -531,6 +643,29 @@ export function TimerScreen(props: TimerScreenProps) {
     setConfigModalVisible(false);
     const normalized = normalizeConfig(nextConfig);
     const prevConfig = timerRef.current.config;
+    if (normalized.mode === 'drill') {
+      // 모달에서 드릴 모드로 바꾼 경우: 고른 드릴(없으면 현재 드릴/첫 드릴)의 기본 설정으로 맞춘다
+      const drill = getDrillOrDefault(
+        prevConfig.mode === 'drill'
+          ? normalized.drillId ?? metaRef.current.drillId ?? selectedDrillIdRef.current
+          : selectedDrillIdRef.current,
+      );
+      if (prevConfig.mode !== 'drill') {
+        beginSession(
+          { routineName: drill.name, level: drill.difficulty, drillId: drill.id },
+          drill.defaultConfig,
+          false,
+        );
+      } else {
+        beginSession(
+          { routineName: drill.name, level: drill.difficulty, drillId: drill.id },
+          { ...normalized, drillId: drill.id },
+          false,
+        );
+      }
+      setSelectedDrillId(drill.id);
+      return;
+    }
     const changed = JSON.stringify(normalized) !== JSON.stringify(prevConfig);
     const nextName = nextRoutineNameAfterConfigChange({
       currentName: metaRef.current.routineName,
@@ -541,19 +676,41 @@ export function TimerScreen(props: TimerScreenProps) {
     beginSession({ routineName: nextName, level: metaRef.current.level }, normalized, false);
   };
 
-  // 대기 중 모드 칩(코치 콤보 ↔ 자율 · 코치 없음) 전환 — 라운드/휴식 설정은 유지한 채 idle 로 되돌린다.
+  // 대기 중 드릴 모드: 드릴 카드를 골라 기본 설정(라운드·난이도·드릴 id)으로 대기 상태를 만든다.
+  const applyDrill = (drill: DrillDefinition) => {
+    const cur = timerRef.current;
+    if (cur.status !== 'idle' || summary) return;
+    beginSession(
+      { routineName: drill.name, level: drill.difficulty, drillId: drill.id },
+      drill.defaultConfig,
+      false,
+    );
+  };
+
+  // 대기 중 모드 칩(코치 콤보 ↔ 드릴 ↔ 자율 · 코치 없음) 전환
   const handleSelectMode = (mode: TimerMode) => {
     const cur = timerRef.current;
     if (cur.status !== 'idle' || summary || cur.config.mode === mode) return;
+    if (mode === 'drill') {
+      applyDrill(getDrillOrDefault(selectedDrillIdRef.current));
+      return;
+    }
     hideComboBanner();
     stopVoiceCallout();
     calloutRef.current = null;
+    drillEngineRef.current = null;
+    const prevMode = cur.config.mode;
     const nextName = nextRoutineNameAfterConfigChange({
       currentName: metaRef.current.routineName,
-      prevMode: cur.config.mode,
+      prevMode,
       nextMode: mode,
       configChanged: true,
     });
+    if (prevMode === 'drill') {
+      // 드릴 → 코치/자율: drillId 를 빼고 라운드/휴식 설정은 유지한 채 모드만 바꾼다
+      beginSession({ routineName: nextName, level: metaRef.current.level }, { ...cur.config, mode }, false);
+      return;
+    }
     const nextMeta = { ...metaRef.current, routineName: nextName };
     metaRef.current = nextMeta;
     setMeta(nextMeta);
@@ -568,6 +725,7 @@ export function TimerScreen(props: TimerScreenProps) {
   const handleGoHome = () => {
     hideComboBanner();
     stopVoiceCallout();
+    drillEngineRef.current = null;
     setSummary(null);
     finishedHandledRef.current = false;
     sessionStartedAtRef.current = null;
@@ -583,6 +741,15 @@ export function TimerScreen(props: TimerScreenProps) {
   const isIdle = timer.status === 'idle';
   const isSummary = summary !== null;
   const isFree = isFreeShadowConfig(timer.config);
+  const isDrill = isDrillConfig(timer.config);
+  const activeDrill = isDrill
+    ? getDrillOrDefault(meta.drillId ?? timer.config.drillId ?? selectedDrillId)
+    : undefined;
+  // 드릴 진행 중 현재 단계/세트·동작 자막·진행바·카운트다운 — phaseElapsedMs 가 매 틱 갱신되어 항상 최신
+  const drillSnap: DrillSnapshot | null =
+    isDrill && timer.status === 'round' && drillEngineRef.current
+      ? getDrillSnapshot(drillEngineRef.current.timeline, timer.phaseElapsedMs)
+      : null;
 
   // 자율 모드 안내 문구 — 코치 대사 대신 상태에 맞는 중립 문구만 보여 준다.
   let freeCue: string = FREE_SHADOW_PHASE_CUES.idle;
@@ -627,10 +794,14 @@ export function TimerScreen(props: TimerScreenProps) {
   } else if (timer.status === 'ready') {
     subInfo = '곧 시작합니다';
   } else if (timer.status === 'round') {
-    subInfo =
-      info.sets > 1
-        ? `세트 ${info.set}/${info.sets} · 라운드 ${info.roundInSet}/${info.roundsPerSet}`
-        : `라운드 ${info.round} / ${info.totalRounds}`;
+    if (isDrill && drillSnap) {
+      subInfo = drillSnap.stepLabel;
+    } else {
+      subInfo =
+        info.sets > 1
+          ? `세트 ${info.set}/${info.sets} · 라운드 ${info.roundInSet}/${info.roundsPerSet}`
+          : `라운드 ${info.round} / ${info.totalRounds}`;
+    }
   } else if (timer.status === 'rest') {
     subInfo = `다음 라운드 ${info.round + 1} / ${info.totalRounds}`;
   }
@@ -645,7 +816,7 @@ export function TimerScreen(props: TimerScreenProps) {
           {/* 헤더 */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.headerKicker}>{isFree ? '자율 타이머' : '실전 훈련'}</Text>
+              <Text style={styles.headerKicker}>{isFree ? '자율 타이머' : isDrill ? '복싱 드릴' : '실전 훈련'}</Text>
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {meta.routineName}
               </Text>
@@ -661,7 +832,9 @@ export function TimerScreen(props: TimerScreenProps) {
                   <>
                     <CoachAvatar coachId={selectedCoachId} size={20} />
                     <Text style={styles.headerCoachText} numberOfLines={1}>
-                      {coach.name} · {coach.style}
+                      {isDrill
+                        ? `${coach.name} · ${COACH_VOICE_NAMES[selectedCoachId]}`
+                        : `${coach.name} · ${coach.style}`}
                     </Text>
                   </>
                 )}
@@ -737,9 +910,69 @@ export function TimerScreen(props: TimerScreenProps) {
             </View>
           </View>
 
-          {/* 콤보 콜아웃 배너 / 코치 한마디 (자율 모드에서는 콤보 배너·코치 아바타 없이 중립 안내만) */}
+          {/* 콤보 콜아웃 배너 / 드릴 배너 / 코치 한마디 (자율 모드에서는 중립 안내만) */}
           <View style={styles.cueArea}>
-            {!isFree && activeCombo ? (
+            {!isFree && isDrill && drillSnap ? (
+              <Animated.View
+                style={[
+                  styles.comboBanner,
+                  drillSnap.badge === 'BURST' && styles.drillBannerBurst,
+                  drillSnap.badge === 'RECOVER' && styles.drillBannerRecover,
+                  { opacity: 1, transform: [{ scale: comboPop }] },
+                ]}
+              >
+                <CoachAvatar coachId={selectedCoachId} size={46} />
+                <View style={styles.comboInfo}>
+                  <View style={styles.drillKickerRow}>
+                    <Text style={styles.comboKicker} numberOfLines={1}>
+                      {activeDrill?.name ?? '드릴'} · {drillSnap.stepLabel}
+                    </Text>
+                    {drillSnap.badge ? (
+                      <View
+                        style={[
+                          styles.drillBadge,
+                          drillSnap.badge === 'BURST' ? styles.drillBadgeBurst : styles.drillBadgeRecover,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.drillBadgeText,
+                            drillSnap.badge === 'BURST' ? styles.drillBadgeTextBurst : styles.drillBadgeTextRecover,
+                          ]}
+                        >
+                          {drillSnap.badge}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View style={styles.drillActionRow}>
+                    <Text style={styles.comboText} numberOfLines={1} adjustsFontSizeToFit>
+                      {drillSnap.actionText}
+                    </Text>
+                    {drillSnap.countdown !== null ? (
+                      <Text style={styles.drillCountdown}>{drillSnap.countdown}</Text>
+                    ) : null}
+                  </View>
+                  <Text style={styles.comboHint} numberOfLines={1}>
+                    {drillSnap.detail}
+                  </Text>
+                  {drillSnap.segmentProgress !== null ? (
+                    <View style={styles.drillProgressTrack}>
+                      <View
+                        style={[
+                          styles.drillProgressFill,
+                          {
+                            width: `${Math.round(drillSnap.segmentProgress * 100)}%` as `${number}%`,
+                            backgroundColor:
+                              drillSnap.badge === 'BURST' ? colors.danger : colors.accent,
+                          },
+                        ]}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              </Animated.View>
+            ) : !isFree && activeCombo ? (
               <Animated.View
                 style={[
                   styles.comboBanner,
@@ -771,7 +1004,7 @@ export function TimerScreen(props: TimerScreenProps) {
             )}
           </View>
 
-          {/* 모드 선택 (대기 중에만) — 코치 콤보 ↔ 자율 · 코치 없음 */}
+          {/* 모드 선택 (대기 중에만) — 코치 콤보 ↔ 드릴 ↔ 자율 · 코치 없음 */}
           {canConfigure ? (
             <View style={styles.modeBlock}>
               <Text style={styles.modeBlockLabel}>모드</Text>
@@ -780,16 +1013,37 @@ export function TimerScreen(props: TimerScreenProps) {
                   onPress={() => handleSelectMode('coach')}
                   accessibilityRole="button"
                   accessibilityLabel="코치 모드"
-                  accessibilityState={{ selected: !isFree }}
-                  style={[styles.modeOption, !isFree && styles.modeOptionActive]}
+                  accessibilityState={{ selected: timer.config.mode === 'coach' }}
+                  style={[styles.modeOption, timer.config.mode === 'coach' && styles.modeOptionActive]}
                 >
                   <Ionicons
                     name="people-outline"
-                    size={14}
-                    color={!isFree ? colors.accentText : colors.textDim}
+                    size={13}
+                    color={timer.config.mode === 'coach' ? colors.accentText : colors.textDim}
                   />
-                  <Text style={[styles.modeOptionText, !isFree && styles.modeOptionTextActive]}>
-                    코치 콤보
+                  <Text
+                    style={[
+                      styles.modeOptionText,
+                      timer.config.mode === 'coach' && styles.modeOptionTextActive,
+                    ]}
+                  >
+                    코치
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => handleSelectMode('drill')}
+                  accessibilityRole="button"
+                  accessibilityLabel="드릴 모드"
+                  accessibilityState={{ selected: isDrill }}
+                  style={[styles.modeOption, isDrill && styles.modeOptionActive]}
+                >
+                  <Ionicons
+                    name="barbell-outline"
+                    size={13}
+                    color={isDrill ? colors.accentText : colors.textDim}
+                  />
+                  <Text style={[styles.modeOptionText, isDrill && styles.modeOptionTextActive]}>
+                    드릴
                   </Text>
                 </Pressable>
                 <Pressable
@@ -801,14 +1055,24 @@ export function TimerScreen(props: TimerScreenProps) {
                 >
                   <Ionicons
                     name="mic-off-outline"
-                    size={14}
+                    size={13}
                     color={isFree ? colors.accentText : colors.textDim}
                   />
                   <Text style={[styles.modeOptionText, isFree && styles.modeOptionTextActive]}>
-                    자율 · 코치 없음
+                    자율
                   </Text>
                 </Pressable>
               </View>
+              {isDrill ? (
+                <View style={styles.drillPicker}>
+                  <Text style={styles.modeBlockLabel}>드릴 선택</Text>
+                  <DrillCards
+                    variant="compact"
+                    selectedDrillId={meta.drillId ?? timer.config.drillId ?? selectedDrillId}
+                    onSelect={applyDrill}
+                  />
+                </View>
+              ) : null}
             </View>
           ) : null}
 
@@ -855,10 +1119,19 @@ export function TimerScreen(props: TimerScreenProps) {
                   <View style={styles.summaryHead}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.summaryTitle}>
-                        {summary!.completed ? '라운드 완주!' : '훈련 종료'}
+                        {summary!.completed
+                          ? summary!.drillId
+                            ? '드릴 완주!'
+                            : '라운드 완주!'
+                          : '훈련 종료'}
                       </Text>
                       <Text style={styles.summarySub}>
-                        {summary!.routineName} · {isFree ? '코치 없음' : getCoach(summary!.coachId).name}
+                        {summary!.routineName} ·{' '}
+                        {isFree
+                          ? '코치 없음'
+                          : summary!.drillId
+                            ? `드릴 · ${getCoach(summary!.coachId).name}`
+                            : getCoach(summary!.coachId).name}
                       </Text>
                     </View>
                     <View style={styles.savedBadge}>
@@ -980,7 +1253,9 @@ export function TimerScreen(props: TimerScreenProps) {
               {'\n'}
               {isFree
                 ? '자율 모드 · 코치 음성·콤보 콜아웃·자막 없이 라운드·휴식 벨만 울려요'
-                : `콤보 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} (기본 휴식 ${LEVEL_TEMPO_PROFILE[meta.level].defaultGapSec}초)`}
+                : isDrill
+                  ? `드릴 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} · 보이스 ${COACH_VOICE_NAMES[selectedCoachId]} (${coach.name})`
+                  : `콤보 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} (기본 휴식 ${LEVEL_TEMPO_PROFILE[meta.level].defaultGapSec}초)`}
             </Text>
           ) : null}
         </View>
@@ -1048,6 +1323,32 @@ const styles = StyleSheet.create({
   modeOptionActive: { backgroundColor: colors.accent },
   modeOptionText: { color: colors.textDim, fontSize: 12.5, fontWeight: '700', marginLeft: 5 },
   modeOptionTextActive: { color: colors.accentText, fontWeight: '900' },
+  drillPicker: { marginTop: spacing.md },
+  drillBannerBurst: { borderColor: colors.danger },
+  drillBannerRecover: { borderColor: colors.accent },
+  drillKickerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  drillBadge: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 2, marginLeft: spacing.sm },
+  drillBadgeBurst: { backgroundColor: colors.dangerMuted },
+  drillBadgeRecover: { backgroundColor: colors.accentMuted },
+  drillBadgeText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.8 },
+  drillBadgeTextBurst: { color: colors.danger },
+  drillBadgeTextRecover: { color: colors.accent },
+  drillActionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  drillCountdown: {
+    color: colors.accent,
+    fontSize: 26,
+    fontWeight: '900',
+    marginLeft: spacing.sm,
+    fontVariant: ['tabular-nums'],
+  },
+  drillProgressTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.track,
+    overflow: 'hidden',
+    marginTop: 7,
+  },
+  drillProgressFill: { height: 6, borderRadius: 3 },
   gear: {
     width: 42,
     height: 42,

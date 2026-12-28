@@ -22,6 +22,7 @@ import { gsi1Sk, TOMBSTONE_TTL_SECONDS } from './db.mjs';
 export const COACH_IDS = ['gwanjang', 'sangmyung', 'wonhyung', 'jinwoo'];
 export const LEVELS = ['beginner', 'intermediate', 'advanced'];
 export const PUNCH_TOKENS = ['jab', 'straight', 'hook', 'upper', 'slip', 'weave'];
+export const DRILL_IDS = ['jab_step', 'defense_counter', 'combo_ladder', 'finish_burst'];
 
 export const MAX_SESSIONS = 300;
 export const MAX_CUSTOM_COMBOS = 30;
@@ -142,6 +143,12 @@ export function validateSessionRecord(raw) {
     return { ok: false, error: '라운드·시간·칼로리·펀치 수는 0 이상의 정수여야 합니다.' };
   }
   if (typeof raw.completed !== 'boolean') return { ok: false, error: 'completed 는 불리언이어야 합니다.' };
+  // 옵셔널 드릴 필드 — 있으면 알려진 드릴 id 여야 한다 (기존 세션에는 없어도 됨)
+  let drillId = null;
+  if (raw.drillId !== undefined && raw.drillId !== null) {
+    if (!DRILL_IDS.includes(raw.drillId)) return { ok: false, error: 'drillId 값이 올바르지 않습니다.' };
+    drillId = raw.drillId;
+  }
 
   const updatedAt = toInt(raw.updatedAt);
   if (updatedAt === null || updatedAt <= 0) return { ok: false, error: 'updatedAt 은 양의 정수(ms)여야 합니다.' };
@@ -169,6 +176,7 @@ export function validateSessionRecord(raw) {
       calories,
       punches,
       completed: raw.completed,
+      ...(drillId ? { drillId } : {}),
       updatedAt,
       deletedAt,
     },

@@ -9,13 +9,60 @@ const { createPlayerMock, speakKoMock, stopSpeakingMock } = vi.hoisted(() => ({
 vi.mock('expo-audio', () => ({ createAudioPlayer: createPlayerMock }));
 vi.mock('../src/audio/tts', () => ({ speakKo: speakKoMock, stopSpeaking: stopSpeakingMock }));
 vi.mock('../src/audio/voiceAssets', () => ({
-  CLAPPER_VOICE_ASSET: 9001,
-  getComboVoiceAsset: (id: string) => (id.startsWith('b-') ? 1000 + id.length : undefined),
+  resolveCoachCueAudio: (coachId: string | null | undefined, cueKey: string) => {
+    const pack = coachId || 'gwanjang';
+    const offset = pack === 'gwanjang' ? 0 : 5000;
+    if (cueKey.startsWith('combo:')) {
+      const id = cueKey.slice('combo:'.length);
+      if (!id.startsWith('b-')) return null;
+      return {
+        requestedCoachId: pack,
+        coachId: pack,
+        voiceName: pack,
+        voiceLabel: '',
+        cueKey,
+        kind: 'combo',
+        id,
+        asset: 1000 + id.length + offset,
+        fallback: false,
+      };
+    }
+    if (cueKey === 'clapper_10s' || cueKey === 'clapper') {
+      return {
+        requestedCoachId: pack,
+        coachId: pack,
+        voiceName: pack,
+        voiceLabel: '',
+        cueKey,
+        kind: 'clapper',
+        id: 'clapper_10s',
+        asset: 9001 + offset,
+        fallback: false,
+      };
+    }
+    if (cueKey.startsWith('drill:')) {
+      const id = cueKey.slice('drill:'.length);
+      if (id === 'missing') return null;
+      return {
+        requestedCoachId: pack,
+        coachId: pack,
+        voiceName: pack,
+        voiceLabel: '',
+        cueKey,
+        kind: 'drill',
+        id,
+        asset: 7000 + id.length + offset,
+        fallback: false,
+      };
+    }
+    return null;
+  },
 }));
 
 import {
   announceClapperCallout,
   announceComboCallout,
+  announceDrillCue,
   coachVoicePlayer,
   stopVoiceCallout,
 } from '../src/audio/voicePlayer';
@@ -64,10 +111,28 @@ describe('voicePlayer — 실제 코치 음성 재생 + TTS 폴백', () => {
     expect(speakKoMock).not.toHaveBeenCalled();
   });
 
+  it('코치를 바꾸면 같은 콤보라도 그 코치 보이스 팩의 에셋을 재생한다', () => {
+    announceComboCallout({ id: 'b-1-2', tokens: ['jab', 'straight'] }, 'sangmyung');
+    expect(createPlayerMock).toHaveBeenCalledWith(1000 + 'b-1-2'.length + 5000);
+    announceClapperCallout('jinwoo');
+    expect(createPlayerMock).toHaveBeenCalledWith(9001 + 5000);
+    announceDrillCue('slip', 'wonhyung');
+    expect(createPlayerMock).toHaveBeenCalledWith(7000 + 'slip'.length + 5000);
+    expect(speakKoMock).not.toHaveBeenCalled();
+  });
+
   it('내 콤보(매핑 없는 id)는 기존 한국어 TTS 로 폴백한다', () => {
     announceComboCallout({ id: 'custom-1', tokens: ['jab', 'straight', 'hook'] });
     expect(createPlayerMock).not.toHaveBeenCalled();
     expect(speakKoMock).toHaveBeenCalledWith('원투훅!');
+  });
+
+  it('드릴 큐 녹음이 없으면 큐 문구를 TTS 로 폴백한다', () => {
+    announceDrillCue('missing', 'gwanjang');
+    expect(createPlayerMock).not.toHaveBeenCalled();
+    expect(speakKoMock).toHaveBeenCalledWith('missing');
+    announceDrillCue('duck');
+    expect(createPlayerMock).toHaveBeenCalledWith(7000 + 'duck'.length);
   });
 
   it('새 콤보가 오면 직전 재생을 멈추고 바로 다음 음성을 재생한다(플레이어 재사용)', () => {

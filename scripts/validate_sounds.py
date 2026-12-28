@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""assets/sounds/*.wav 4종 형식·길이·음량 검증 (표준 라이브러리만 사용)."""
+"""assets/sounds/*.wav 5종 형식·길이·음량 검증 (표준 라이브러리만 사용)."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ EXPECTED = {
     "bell_end.wav": (2.8, 4.5, 0.5, 0.99),
     "clapper_10s.wav": (0.45, 1.0, 0.5, 0.99),
     "combo_tick.wav": (0.10, 0.35, 0.5, 0.99),
+    "bell_transition.wav": (0.60, 1.10, 0.5, 0.99),
 }
 
 

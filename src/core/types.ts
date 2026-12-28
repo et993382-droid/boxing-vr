@@ -9,14 +9,34 @@ export type CoachId = 'gwanjang' | 'sangmyung' | 'wonhyung' | 'jinwoo';
 
 export type PunchTokenId = 'jab' | 'straight' | 'hook' | 'upper' | 'slip' | 'weave';
 
+/** 복싱 드릴 4종 id */
+export type DrillId = 'jab_step' | 'defense_counter' | 'combo_ladder' | 'finish_burst';
+
+/** 드릴 전용 음성 큐 13종 key */
+export type DrillCueKey =
+  | 'jab'
+  | 'step_forward'
+  | 'step_back'
+  | 'guard_up'
+  | 'slip'
+  | 'duck'
+  | 'roll'
+  | 'body_hook'
+  | 'hook_cross'
+  | 'burst'
+  | 'recover'
+  | 'next_stage'
+  | 'ladder_four';
+
 export type Phase = 'idle' | 'ready' | 'round' | 'rest' | 'finished';
 
 /**
  * 타이머 훈련 모드
  * - coach: 코치 콤보 콜아웃·코치 음성·콤보 자막 배너가 나오는 기본 모드
  * - free: 자율 쉐도우(코치 없음) — 코치 개입을 모두 끄고 벨/카운트다운 신호만 유지
+ * - drill: 복싱 드릴 4종(잽·스텝 · 디펜스 카운터 · 콤보 사다리 · 피니시 버스트) 모드
  */
-export type TimerMode = 'coach' | 'free';
+export type TimerMode = 'coach' | 'free' | 'drill';
 
 export type TabKey = 'home' | 'timer' | 'coach' | 'history';
 
@@ -48,8 +68,10 @@ export interface TimerConfig {
   sets: number;
   /** 콤보 간 휴식(초) — 콤보 음성+동작 뒤에만 이만큼 쉬고 다음 콤보로 넘어간다 (난이도별 기본: 입문 2.0 · 중급 1.2 · 고급 0.7초) */
   comboIntervalSec: number;
-  /** 훈련 모드 — 'coach'(기본, 코치 콤보 콜아웃) 또는 'free'(자율 쉐도우 · 코치 없음) */
+  /** 훈련 모드 — 'coach'(기본, 코치 콤보 콜아웃) · 'free'(자율 쉐도우 · 코치 없음) · 'drill'(복싱 드릴) */
   mode: TimerMode;
+  /** 드릴 모드일 때 실행할 드릴 id (mode === 'drill' 일 때만 존재) */
+  drillId?: DrillId;
 }
 
 export interface Session {
@@ -74,4 +96,8 @@ export interface Session {
   punches: number;
   /** 계획한 라운드를 모두 완료했는지 */
   completed: boolean;
+  /** 드릴 모드로 수행한 세션이면 드릴 id (옵셔널 — 기존 저장·동기화 스키마와 호환) */
+  drillId?: DrillId;
+  /** 드릴 표시 이름 (옵셔널) */
+  drillName?: string;
 }

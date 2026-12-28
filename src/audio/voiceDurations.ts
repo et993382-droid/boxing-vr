@@ -1,14 +1,36 @@
 /**
- * 사전 녹음 코치 음성 37종의 실측 길이(ms) 메타데이터 (순수 데이터, RN 의존 없음).
+ * 사전 녹음 코치 음성 실측 길이(ms) 메타데이터 (순수 데이터, RN 의존 없음).
  *
- * - `assets/voices/combos/<combo.id>.mp3` — 기본 콤보 36종 (Charon — 낮고 묵직·시크한 톤)
- * - `assets/voices/clapper_10s.mp3` — "10초 남았어요! 마무리!"
- *
- * 각 MP3의 실제 재생 길이를 ffprobe로 측정해 기록한다.
- * 콤보 콜아웃 스케줄러가 "음성 길이 + 동작 시간 + 휴식"만큼만 확보하고
- * 바로 다음 콤보를 부르는 타이트한 템포를 계산할 때 사용한다.
+ * - 4인 코치별 보이스 팩(36 콤보 + 10초 콜아웃 + 드릴 큐 13종)의 ffprobe 실측 길이를 기록한다.
+ *   · gwanjang(관장님) : Charon — 기존 37종(assets/voices/combos · clapper_10s.mp3) 그대로 + 드릴 큐 추가
+ *   · sangmyung(상명)  : ko-kr-assistant-5 — 따뜻하고 훈훈한 톤
+ *   · wonhyung(원형)   : ko-kr-storyteller-1 — 중후하고 여유 있는 톤
+ *   · jinwoo(진우)     : ko-kr-podcaster-9 — 친근하고 경쾌한 톤
+ * - 콤보 콜아웃 스케줄러(comboCallout)·드릴 엔진(drills)이 '음성 길이 + 동작 시간 + 휴식'으로
+ *   다음 콜아웃 시각을 계산할 때 쓴다.
+ * - 기존 호출부 호환: coachId 를 생략하면 기본 보이스(Charon · 관장님) 길이를 돌려준다.
  */
 
+import { isCoachId } from '../core/coaches';
+import type { CoachId, DrillCueKey } from '../core/types';
+
+export const DEFAULT_VOICE_COACH_ID: CoachId = 'gwanjang';
+
+export const COACH_VOICE_NAMES: Record<CoachId, string> = {
+  gwanjang: 'Charon',
+  sangmyung: 'ko-kr-assistant-5',
+  wonhyung: 'ko-kr-storyteller-1',
+  jinwoo: 'ko-kr-podcaster-9',
+};
+
+export const COACH_VOICE_LABELS: Record<CoachId, string> = {
+  gwanjang: '낮고 묵직·시크',
+  sangmyung: '따뜻하고 훈훈',
+  wonhyung: '중후하고 여유',
+  jinwoo: '친근하고 경쾌',
+};
+
+/** 기본(관장님 · Charon) 콤보 36종 길이 — 기존 export 이름 유지 */
 export const COMBO_VOICE_DURATION_MS: Record<string, number> = {
   'b-1-2': 470,
   'b-1-1': 642,
@@ -50,8 +72,272 @@ export const COMBO_VOICE_DURATION_MS: Record<string, number> = {
 
 export const CLAPPER_VOICE_DURATION_MS = 1261;
 
+/** 코치별 콤보 36종 실측 길이(ms) */
+export const COACH_COMBO_VOICE_DURATION_MS: Record<CoachId, Record<string, number>> = {
+  gwanjang: {
+    'b-1-2': 470,
+    'b-1-1': 642,
+    'b-1-1-2': 728,
+    'b-1-2-1': 614,
+    'b-1-3': 610,
+    'b-2-3': 410,
+    'b-1-2-3': 551,
+    'b-slip-2': 698,
+    'b-weave-3': 534,
+    'b-1-4': 518,
+    'b-1-2-slip': 698,
+    'b-1-1-3': 617,
+    'i-1-2-3-2': 839,
+    'i-1-1-2-3': 757,
+    'i-1-2-slip-2-3': 1092,
+    'i-3-2-1': 585,
+    'i-1-2-weave-3': 876,
+    'i-1-4-3-2': 862,
+    'i-2-3-2': 629,
+    'i-slip-2-3': 711,
+    'i-1-2-3-4': 880,
+    'i-1-1-2-slip-3': 1138,
+    'i-weave-2-3-2': 1028,
+    'i-1-4-1-2': 952,
+    'a-1-2-3-4-3-2': 1277,
+    'a-1-1-2-3-4': 1147,
+    'a-1-2-slip-3-4-2': 1437,
+    'a-1-2-weave-1-4-3-2': 1665,
+    'a-3-2-slip-3-4': 1222,
+    'a-1-4-3-2-weave-2': 1474,
+    'a-1-2-1-2-3-2-3': 1015,
+    'a-1-2-3-slip-2-4-3': 1450,
+    'a-weave-3-2-1-4': 1202,
+    'a-1-1-2-3-slip-4-3-2': 1718,
+    'a-2-3-4-3-2-1': 1114,
+    'a-1-2-3-2-slip-weave-4-3': 1905,
+  },
+  sangmyung: {
+    'b-1-2': 396,
+    'b-1-1': 423,
+    'b-1-1-2': 635,
+    'b-1-2-1': 621,
+    'b-1-3': 386,
+    'b-2-3': 338,
+    'b-1-2-3': 487,
+    'b-slip-2': 651,
+    'b-weave-3': 482,
+    'b-1-4': 478,
+    'b-1-2-slip': 977,
+    'b-1-1-3': 663,
+    'i-1-2-3-2': 715,
+    'i-1-1-2-3': 802,
+    'i-1-2-slip-2-3': 986,
+    'i-3-2-1': 626,
+    'i-1-2-weave-3': 884,
+    'i-1-4-3-2': 885,
+    'i-2-3-2': 564,
+    'i-slip-2-3': 692,
+    'i-1-2-3-4': 857,
+    'i-1-1-2-slip-3': 1000,
+    'i-weave-2-3-2': 904,
+    'i-1-4-1-2': 839,
+    'a-1-2-3-4-3-2': 1135,
+    'a-1-1-2-3-4': 996,
+    'a-1-2-slip-3-4-2': 1158,
+    'a-1-2-weave-1-4-3-2': 1301,
+    'a-3-2-slip-3-4': 946,
+    'a-1-4-3-2-weave-2': 1192,
+    'a-1-2-1-2-3-2-3': 1241,
+    'a-1-2-3-slip-2-4-3': 1564,
+    'a-weave-3-2-1-4': 1300,
+    'a-1-1-2-3-slip-4-3-2': 1964,
+    'a-2-3-4-3-2-1': 1132,
+    'a-1-2-3-2-slip-weave-4-3': 1932,
+  },
+  wonhyung: {
+    'b-1-2': 383,
+    'b-1-1': 504,
+    'b-1-1-2': 805,
+    'b-1-2-1': 570,
+    'b-1-3': 477,
+    'b-2-3': 402,
+    'b-1-2-3': 587,
+    'b-slip-2': 603,
+    'b-weave-3': 585,
+    'b-1-4': 567,
+    'b-1-2-slip': 623,
+    'b-1-1-3': 633,
+    'i-1-2-3-2': 984,
+    'i-1-1-2-3': 660,
+    'i-1-2-slip-2-3': 905,
+    'i-3-2-1': 600,
+    'i-1-2-weave-3': 834,
+    'i-1-4-3-2': 921,
+    'i-2-3-2': 618,
+    'i-slip-2-3': 621,
+    'i-1-2-3-4': 1001,
+    'i-1-1-2-slip-3': 1231,
+    'i-weave-2-3-2': 1130,
+    'i-1-4-1-2': 810,
+    'a-1-2-3-4-3-2': 1452,
+    'a-1-1-2-3-4': 1131,
+    'a-1-2-slip-3-4-2': 1325,
+    'a-1-2-weave-1-4-3-2': 1641,
+    'a-3-2-slip-3-4': 1274,
+    'a-1-4-3-2-weave-2': 1363,
+    'a-1-2-1-2-3-2-3': 995,
+    'a-1-2-3-slip-2-4-3': 1251,
+    'a-weave-3-2-1-4': 1083,
+    'a-1-1-2-3-slip-4-3-2': 1534,
+    'a-2-3-4-3-2-1': 929,
+    'a-1-2-3-2-slip-weave-4-3': 1503,
+  },
+  jinwoo: {
+    'b-1-2': 329,
+    'b-1-1': 345,
+    'b-1-1-2': 552,
+    'b-1-2-1': 705,
+    'b-1-3': 394,
+    'b-2-3': 327,
+    'b-1-2-3': 550,
+    'b-slip-2': 578,
+    'b-weave-3': 476,
+    'b-1-4': 575,
+    'b-1-2-slip': 660,
+    'b-1-1-3': 760,
+    'i-1-2-3-2': 846,
+    'i-1-1-2-3': 858,
+    'i-1-2-slip-2-3': 931,
+    'i-3-2-1': 610,
+    'i-1-2-weave-3': 1049,
+    'i-1-4-3-2': 847,
+    'i-2-3-2': 618,
+    'i-slip-2-3': 720,
+    'i-1-2-3-4': 914,
+    'i-1-1-2-slip-3': 1037,
+    'i-weave-2-3-2': 959,
+    'i-1-4-1-2': 867,
+    'a-1-2-3-4-3-2': 1251,
+    'a-1-1-2-3-4': 1072,
+    'a-1-2-slip-3-4-2': 1257,
+    'a-1-2-weave-1-4-3-2': 1494,
+    'a-3-2-slip-3-4': 1035,
+    'a-1-4-3-2-weave-2': 1333,
+    'a-1-2-1-2-3-2-3': 1359,
+    'a-1-2-3-slip-2-4-3': 1701,
+    'a-weave-3-2-1-4': 2003,
+    'a-1-1-2-3-slip-4-3-2': 1700,
+    'a-2-3-4-3-2-1': 1195,
+    'a-1-2-3-2-slip-weave-4-3': 1888,
+  },
+};
+
+/** 코치별 '10초 남았어요! 마무리!' 길이(ms) */
+export const COACH_CLAPPER_VOICE_DURATION_MS: Record<CoachId, number> = {
+  gwanjang: 1261,
+  sangmyung: 1154,
+  wonhyung: 1191,
+  jinwoo: 1376,
+};
+
+/** 코치별 드릴 전용 큐 13종 실측 길이(ms) */
+export const DRILL_CUE_DURATION_MS: Record<CoachId, Record<DrillCueKey, number>> = {
+  gwanjang: {
+    jab: 229,
+    step_forward: 764,
+    step_back: 626,
+    guard_up: 556,
+    slip: 342,
+    duck: 471,
+    roll: 472,
+    body_hook: 482,
+    hook_cross: 682,
+    burst: 1349,
+    recover: 536,
+    next_stage: 722,
+    ladder_four: 991,
+  },
+  sangmyung: {
+    jab: 203,
+    step_forward: 557,
+    step_back: 442,
+    guard_up: 567,
+    slip: 282,
+    duck: 327,
+    roll: 415,
+    body_hook: 395,
+    hook_cross: 635,
+    burst: 1499,
+    recover: 541,
+    next_stage: 575,
+    ladder_four: 862,
+  },
+  wonhyung: {
+    jab: 242,
+    step_forward: 557,
+    step_back: 540,
+    guard_up: 640,
+    slip: 548,
+    duck: 402,
+    roll: 628,
+    body_hook: 449,
+    hook_cross: 781,
+    burst: 1406,
+    recover: 662,
+    next_stage: 594,
+    ladder_four: 863,
+  },
+  jinwoo: {
+    jab: 175,
+    step_forward: 542,
+    step_back: 489,
+    guard_up: 700,
+    slip: 399,
+    duck: 460,
+    roll: 432,
+    body_hook: 631,
+    hook_cross: 644,
+    burst: 1268,
+    recover: 557,
+    next_stage: 560,
+    ladder_four: 876,
+  },
+};
+
+function resolveCoachId(coachId?: CoachId | string | null): CoachId {
+  return isCoachId(coachId) ? coachId : DEFAULT_VOICE_COACH_ID;
+}
+
 /** 실측 녹음 음성이 있는 기본 콤보의 길이(ms). 없으면 undefined (내 콤보). */
-export function getComboVoiceDurationMs(comboId: string): number | undefined {
-  if (!Object.prototype.hasOwnProperty.call(COMBO_VOICE_DURATION_MS, comboId)) return undefined;
-  return COMBO_VOICE_DURATION_MS[comboId];
+export function getComboVoiceDurationMs(
+  comboId: string,
+  coachId?: CoachId | string | null,
+): number | undefined {
+  const coach = resolveCoachId(coachId);
+  const pack = COACH_COMBO_VOICE_DURATION_MS[coach] ?? COACH_COMBO_VOICE_DURATION_MS[DEFAULT_VOICE_COACH_ID];
+  if (!Object.prototype.hasOwnProperty.call(pack, comboId)) {
+    if (coach !== DEFAULT_VOICE_COACH_ID) {
+      const def = COACH_COMBO_VOICE_DURATION_MS[DEFAULT_VOICE_COACH_ID];
+      return Object.prototype.hasOwnProperty.call(def, comboId) ? def[comboId] : undefined;
+    }
+    return undefined;
+  }
+  return pack[comboId];
+}
+
+/** 코치별 10초 전 콜아웃 길이(ms) */
+export function getClapperVoiceDurationMs(coachId?: CoachId | string | null): number {
+  const coach = resolveCoachId(coachId);
+  return COACH_CLAPPER_VOICE_DURATION_MS[coach] ?? CLAPPER_VOICE_DURATION_MS;
+}
+
+/** 코치별 드릴 큐 길이(ms) — 없으면 기본(관장님) 팩에서 찾는다 */
+export function getDrillCueDurationMs(
+  coachId: CoachId | string | null | undefined,
+  cueKey: DrillCueKey | string,
+): number | undefined {
+  const coach = resolveCoachId(coachId);
+  const pack = DRILL_CUE_DURATION_MS[coach] ?? DRILL_CUE_DURATION_MS[DEFAULT_VOICE_COACH_ID];
+  if (Object.prototype.hasOwnProperty.call(pack, cueKey)) return (pack as Record<string, number>)[cueKey];
+  if (coach !== DEFAULT_VOICE_COACH_ID) {
+    const def = DRILL_CUE_DURATION_MS[DEFAULT_VOICE_COACH_ID] as Record<string, number>;
+    return Object.prototype.hasOwnProperty.call(def, cueKey) ? def[cueKey] : undefined;
+  }
+  return undefined;
 }

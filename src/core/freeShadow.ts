@@ -8,7 +8,7 @@
 
 import { ComboCalloutController } from './comboCallout';
 import type { ComboPicker } from './comboPicker';
-import type { Level, TimerConfig, TimerMode } from './types';
+import type { CoachId, Level, TimerConfig, TimerMode } from './types';
 
 export const FREE_SHADOW_ROUTINE_NAME = '자율 쉐도우';
 export const COACH_TRAINING_ROUTINE_NAME = '코치 트레이닝';
@@ -24,9 +24,11 @@ export const FREE_SHADOW_PHASE_CUES = {
   finished: '오늘 훈련 완료! 수고했어요.',
 } as const;
 
-/** 저장/입력값에서 모드를 방어적으로 해석한다. 'free' 가 아니면 기본 코치 모드. */
+/** 저장/입력값에서 모드를 방어적으로 해석한다. 'free' · 'drill' 이 아니면 기본 코치 모드. */
 export function resolveTimerMode(value: unknown): TimerMode {
-  return value === 'free' ? 'free' : 'coach';
+  if (value === 'free') return 'free';
+  if (value === 'drill') return 'drill';
+  return 'coach';
 }
 
 export function isFreeShadowConfig(config: Pick<TimerConfig, 'mode'> | null | undefined): boolean {
@@ -57,6 +59,8 @@ export interface RoundCalloutOptions {
   roundSec: number;
   level: Level;
   recoveryGapSec?: number;
+  /** 코치별 보이스 팩 길이(ms)를 쓸 코치 id */
+  coachId?: CoachId | string | null;
 }
 
 /**
@@ -71,6 +75,7 @@ export function createRoundCalloutController(
   const controller = new ComboCalloutController(options.picker, options.roundSec, {
     level: options.level,
     recoveryGapSec: options.recoveryGapSec,
+    coachId: options.coachId,
   });
   controller.startRound();
   return controller;
@@ -85,7 +90,8 @@ export function nextRoutineNameAfterConfigChange(params: {
 }): string {
   const { currentName, prevMode, nextMode, configChanged } = params;
   if (nextMode === 'free') return FREE_SHADOW_ROUTINE_NAME;
-  if (prevMode === 'free') return COACH_TRAINING_ROUTINE_NAME;
+  if (nextMode === 'drill') return currentName;
+  if (prevMode === 'free' || prevMode === 'drill') return COACH_TRAINING_ROUTINE_NAME;
   if (!configChanged) return currentName;
   return currentName.endsWith('커스텀') ? currentName : `${currentName} 커스텀`;
 }

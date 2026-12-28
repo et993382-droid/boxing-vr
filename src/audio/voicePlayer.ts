@@ -1,20 +1,25 @@
 /**
  * 실제 코치 음성 재생기 (expo-audio).
  *
- * - `assets/voices/`에 내장된 사전 녹음 MP3를 `createAudioPlayer` 로 즉시 재생한다.
+ * - `assets/voices/` 에 내장된 코치별 사전 녹음 MP3(콤보 · 10초 콜아웃 · 드릴 큐)를
+ *   `resolveCoachCueAudio(coachId, cueKey)` 로 찾아 `createAudioPlayer` 로 즉시 재생한다.
+ * - 4인 코치마다 보이스 팩이 다르다 (관장님=Charon · 상명=ko-kr-assistant-5 ·
+ *   원형=ko-kr-storyteller-1 · 진우=ko-kr-podcaster-9).
+ * - 해당 코치 팩에 큐가 없으면 기본(관장님 · Charon) 팩으로 안전하게 폴백한다.
  * - 새 콜아웃이 오면 직전 재생을 멈추고 바로 다음 음성을 재생한다.
  * - 플레이어는 지연 생성 + LRU 캐시(최대 6개)로 ExoPlayer/AudioPlayer 를 과도하게 만들지 않는다.
  * - 내 콤보(매핑에 없는 id)나 재생 실패 시에만 기존 expo-speech(speakKo)로 폴백한다.
  */
 
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { DRILL_CUE_TEXT, isDrillCueKey } from '../core/drills';
 import { comboSpeechText } from '../core/combos';
-import type { Combo } from '../core/types';
+import type { CoachId, Combo, DrillCueKey } from '../core/types';
 import { speakKo, stopSpeaking } from './tts';
-import { CLAPPER_VOICE_ASSET, getComboVoiceAsset } from './voiceAssets';
+import { resolveCoachCueAudio } from './voiceAssets';
 
 const MAX_CACHED_PLAYERS = 6;
-const CLAPPER_KEY = '__clapper_10s__';
+const CLAPPER_KEY = 'clapper_10s';
 
 export const CLAPPER_CALLOUT_TEXT = '10초 남았어요! 마무리!';
 
@@ -94,16 +99,31 @@ class CoachVoicePlayer {
     }
   }
 
-  /** 기본 콤보 녹음 음성 재생. 매핑에 없으면(내 콤보) false. */
-  playCombo(comboId: string): boolean {
-    const asset = getComboVoiceAsset(comboId);
-    if (asset === undefined) return false;
-    return this.playAsset(comboId, asset);
+  /**
+   * 코치 + 큐키로 사전 녹음 음성을 재생한다.
+   * - cueKey: 'combo:<id>' · 'clapper_10s' · 'drill:<cueKey>'
+   * - 해당 코치 팩에 없으면 기본(관장님 · Charon) 팩으로 폴백한다.
+   */
+  playCue(coachId: CoachId | string | null | undefined, cueKey: string): boolean {
+    const resolved = resolveCoachCueAudio(coachId, cueKey);
+    if (!resolved) return false;
+    const cacheKey = `${resolved.coachId}|${resolved.kind}|${resolved.id}`;
+    return this.playAsset(cacheKey, resolved.asset);
   }
 
-  /** "10초 남았어요! 마무리!" 녹음 음성 재생 */
-  playClapper(): boolean {
-    return this.playAsset(CLAPPER_KEY, CLAPPER_VOICE_ASSET);
+  /** 기본 콤보 녹음 음성 재생 (선택한 코치 보이스 팩). 매핑에 없으면(내 콤보) false. */
+  playCombo(comboId: string, coachId?: CoachId | string | null): boolean {
+    return this.playCue(coachId, `combo:${comboId}`);
+  }
+
+  /** "10초 남았어요! 마무리!" 녹음 음성 재생 (선택한 코치 보이스 팩) */
+  playClapper(coachId?: CoachId | string | null): boolean {
+    return this.playCue(coachId, CLAPPER_KEY);
+  }
+
+  /** 드릴 전용 큐 재생 (선택한 코치 보이스 팩) */
+  playDrillCue(cueKey: DrillCueKey | string, coachId?: CoachId | string | null): boolean {
+    return this.playCue(coachId, `drill:${cueKey}`);
   }
 
   stop(): void {
@@ -126,16 +146,29 @@ class CoachVoicePlayer {
 
 export const coachVoicePlayer = new CoachVoicePlayer();
 
-/** 콤보 콜아웃: 녹음 음성이 있으면 재생, 없으면(내 콤보 등) TTS 폴백 */
-export function announceComboCallout(combo: Pick<Combo, 'id' | 'tokens'>): void {
-  if (coachVoicePlayer.playCombo(combo.id)) return;
+/** 콤보 콜아웃: 코치 팩에 녹음 음성이 있으면 재생, 없으면(내 콤보 등) TTS 폴백 */
+export function announceComboCallout(
+  combo: Pick<Combo, 'id' | 'tokens'>,
+  coachId?: CoachId | string | null,
+): void {
+  if (coachVoicePlayer.playCombo(combo.id, coachId)) return;
   speakKo(comboSpeechText(combo));
 }
 
-/** 10초 전 콜아웃: 녹음 음성이 있으면 재생, 실패 시 TTS 폴백 */
-export function announceClapperCallout(): void {
-  if (coachVoicePlayer.playClapper()) return;
+/** 10초 전 콜아웃: 코치 팩 녹음 음성이 있으면 재생, 실패 시 TTS 폴백 */
+export function announceClapperCallout(coachId?: CoachId | string | null): void {
+  if (coachVoicePlayer.playClapper(coachId)) return;
   speakKo(CLAPPER_CALLOUT_TEXT);
+}
+
+/** 드릴 큐 콜아웃: 코치 팩 녹음 음성이 있으면 재생, 없으면 TTS 폴백 */
+export function announceDrillCue(
+  cueKey: DrillCueKey | string,
+  coachId?: CoachId | string | null,
+): void {
+  if (coachVoicePlayer.playDrillCue(cueKey, coachId)) return;
+  if (isDrillCueKey(cueKey)) speakKo(DRILL_CUE_TEXT[cueKey]);
+  else speakKo(cueKey);
 }
 
 /** 재생 중인 코치 음성과 TTS 를 모두 멈춘다. */

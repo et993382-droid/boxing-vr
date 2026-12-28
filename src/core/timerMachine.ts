@@ -9,6 +9,7 @@
  */
 
 import { resolveTimerMode } from './freeShadow';
+import { DEFAULT_DRILL_ID, isDrillId } from './drills';
 import type { Phase, TimerConfig } from './types';
 
 export const TIMER_RANGES = {
@@ -75,7 +76,12 @@ export function normalizeConfig(input: Partial<TimerConfig> = {}): TimerConfig {
     defaultComboIntervalSec(roundSec),
   );
   const mode = resolveTimerMode(input.mode);
-  return { rounds, roundSec, restSec, readySec, sets, comboIntervalSec, mode };
+  const base: TimerConfig = { rounds, roundSec, restSec, readySec, sets, comboIntervalSec, mode };
+  if (mode === 'drill') {
+    // 드릴 모드에서만 drillId 를 붙인다 (coach/free 설정 객체의 기존 모양은 그대로 유지)
+    base.drillId = isDrillId(input.drillId) ? input.drillId : DEFAULT_DRILL_ID;
+  }
+  return base;
 }
 
 export interface TimerState {

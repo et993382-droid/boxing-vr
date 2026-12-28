@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""OK복싱 트레이너 오프라인 사운드 4종 생성 스크립트 (표준 라이브러리만 사용).
+"""OK복싱 트레이너 오프라인 사운드 5종 생성 스크립트 (표준 라이브러리만 사용).
 
 생성 파일 (48kHz · 16bit · mono WAV):
-  - assets/sounds/bell_start.wav   : 라운드 시작 — 클래식 복싱 벨 1타 + 긴 울림
-  - assets/sounds/bell_end.wav     : 운동 종료 — 복싱 벨 3연타 (딩! 딩! 딩!)
-  - assets/sounds/clapper_10s.wav  : 라운드 종료 10초 전 — 딱딱이 3타
-  - assets/sounds/combo_tick.wav   : 콤보 전환 — 가볍고 찰진 팝/우드 틱
+  - assets/sounds/bell_start.wav      : 라운드 시작 — 클래식 복싱 벨 1타 + 긴 울림
+  - assets/sounds/bell_end.wav        : 운동 종료 — 복싱 벨 3연타 (딩! 딩! 딩!)
+  - assets/sounds/clapper_10s.wav     : 라운드 종료 10초 전 — 딱딱이 3타
+  - assets/sounds/combo_tick.wav      : 콤보 전환 — 가볍고 찰진 팝/우드 틱
+  - assets/sounds/bell_transition.wav : 드릴 피니시 버스트 전환 벨 — 짧은 복싱 벨 1타 (약 0.85초)
 
 사용법:
     python3 scripts/generate_sounds.py
@@ -210,11 +211,23 @@ def make_combo_tick() -> list[float]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# 4) 전환 벨 (드릴 피니시 버스트 BURST/RECOVER 전환) — 짧은 복싱 벨 1타
+# ---------------------------------------------------------------------------
+def make_bell_transition() -> list[float]:
+    duration = 0.85
+    sig = _bell_strike(duration, base_freq=988.0, detune=1.0, decay=5.2, seed=41)
+    sig = _normalize(sig, 0.88)
+    _fade_edges(sig, fade_in_sec=0.0008, fade_out_sec=0.12)
+    return sig
+
+
 SOUND_BUILDERS = {
     "bell_start.wav": make_bell_start,
     "bell_end.wav": make_bell_end,
     "clapper_10s.wav": make_clapper_10s,
     "combo_tick.wav": make_combo_tick,
+    "bell_transition.wav": make_bell_transition,
 }
 
 

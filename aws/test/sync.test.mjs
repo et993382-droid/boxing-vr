@@ -47,6 +47,35 @@ test('validateSessionRecord accepts a valid session and rejects malformed ones',
   }
 });
 
+test('validateSessionRecord accepts the optional drillId and rejects unknown drill ids', () => {
+  const plain = validateSessionRecord(makeSession('sess-plain'));
+  assert.equal(plain.ok, true);
+  assert.equal('drillId' in plain.value, false);
+
+  const drill = validateSessionRecord(makeSession('sess-drill', { drillId: 'finish_burst' }));
+  assert.equal(drill.ok, true);
+  assert.equal(drill.value.drillId, 'finish_burst');
+  assert.equal(validateSessionRecord(makeSession('sess-x', { drillId: null })).value.drillId, undefined);
+  assert.equal(validateSessionRecord(makeSession('sess-x', { drillId: 'not_a_drill' })).ok, false);
+  assert.equal(validateSessionRecord(makeSession('sess-x', { drillId: 123 })).ok, false);
+});
+
+test('postSync round-trips the optional drillId through DynamoDB items', async () => {
+  const repo = createMemoryRepo();
+  const res = await postSync(
+    repo,
+    SUB_A,
+    { sessions: [makeSession('sess-drill', { updatedAt: 5000, drillId: 'combo_ladder' })] },
+    10_000,
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.value.applied.sessions, 1);
+  const pulled = await getSync(repo, SUB_A, 0, 10_001);
+  assert.equal(pulled.ok, true);
+  assert.equal(pulled.value.sessions[0].drillId, 'combo_ladder');
+  assert.equal(pulled.value.sessions[0].id, 'sess-drill');
+});
+
 test('validateComboRecord accepts custom combos 2..8 tokens and rejects others', () => {
   const ok = validateComboRecord(makeCombo('custom-1'));
   assert.equal(ok.ok, true);
