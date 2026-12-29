@@ -79,6 +79,7 @@
 - **`+ 내 콤보 추가` / 삭제** — 난이도·펀치 순서(2~8개)·이름·한 줄 팁을 입력해 저장. 내 콤보는 해당 레벨 풀과 타이머 콜아웃에 즉시 반영
 
 ### 4) 기록 (`HistoryScreen`)
+- 상단 **클라우드 로그인 · 동기화 카드** (`AccountSyncCard`) — 미설정이면 "클라우드 연결 전 · 로컬 저장 모드", 설정 시 Google · 카카오(+네이버) 로그인, 로그인 후에는 등급 Chip · 닉네임 편집 · 동기화 · 로그아웃 + **이용 등급 안내**(무료 이용 / OK복싱 회원 / 평생 소장 · `영수증 인증` · `₩4,900 · 1회 결제 평생 소장` 진입)
 - 상단 **2×2 요약 지표**: 누적 라운드 / 총 운동 시간 / 추정 소모 칼로리 / 최장 스트릭
 - **최근 7일 바 차트**(`react-native-svg`) — `라운드` ↔ `시간` 토글
 - 최근 세션 히스토리(날짜, 루틴명, 완주/중단, 라운드, 시간, 칼로리, 코치 아바타, 펀치 수)
@@ -278,6 +279,14 @@ npx eas-cli build -p android --profile preview
 - API: `GET /health` · `GET/PUT /me` · `GET/POST /sync` — 데이터는 토큰 `sub` 기준 `pk = USER#<sub>` 로만 격리. 보호 경로는 Lambda authorizer 가 **Cognito JWT(RS256)** 와 **네이버 HS256 토큰**을 모두 검증
 - 병합: `updatedAt` LWW, 동시각은 톰스톤(`deletedAt`) 우선 소프트 삭제(90일 TTL), `since` 증분 조회
 - 프로필 확장 슬롯(읽기 전용): `entitlement`(`free | gym_member | lifetime_pro`) · `gymCode` — 클라이언트가 올려도 서버가 무시
-- 설정 가이드: [`docs/aws-auth-setup.md`](docs/aws-auth-setup.md)
+- **엔타이틀먼트(맛보기 → 로그인 유도 → OK복싱 회원 영수증 무료 해금 / ₩4,900 평생 소장)** — 무료/유료 경계는 단일 정책 파일 `src/core/entitlement.ts`
+  - `.env` 미설정(로컬 저장 모드)이면 모든 기능 open — 기존과 100% 동일. 클라우드 설정 시 비로그인 체험은 **기본 체험 루틴 1라운드(`shadow-beginner` · 1R 제한) + 기본 드릴 1종(`jab_step`)** 뿐이고, 나머지는 라운드 완료 요약 배너·잠긴 카드에서 소셜 로그인(`Google · 카카오 · 네이버`)을 유도합니다
+  - 로그인(free) 사용자는 암기 드릴 4종이 **Pro** 잠금 — 모달에서 `₩4,900 · 1회 결제 평생 소장` 안내 + **OK복싱 회원은 결제 영수증 인증으로 무료 해금**
+  - `GET /entitlement/status` → `{ tier: free | member_receipt | pro_lifetime, source, verifiedAt, priceKrw: 4900 }` · `POST /entitlement/receipt-verify` → 영수증 이미지에서 **가맹점명 · 결제일시 · 승인금액**만 OCR 검증(`RECEIPT_OCR_PROVIDER` 어댑터: `textract` / `http`, 미설정 시 `PROVIDER_NOT_CONFIGURED` · 자동 승인 없음)
+  - 이미지 원본은 S3 · DynamoDB · 로그 어디에도 저장하지 않고 메모리에서 즉시 폐기(0-필). 저장하는 것은 `SHA-256(normalizedMerchant|approvedAt|amount)` 해시뿐이며 `RECEIPT_HASH#<hash>` 조건부 쓰기(`attribute_not_exists`)로 동일 영수증 중복 인증을 차단합니다
+  - `"리뷰"`는 조건이 아닙니다 — **리뷰 작성 조건 없음 · 체육관 회원 자격 확인용** 문구만 표시
+  - 스토어 결제는 실연동 전까지 승인 경로 없음(`EXPO_PUBLIC_ENABLE_STORE_BILLING=false`, `src/entitlement/purchaseAdapter.ts` 는 "준비 중" 안내만)
+  - 상세: [`docs/entitlement-receipt.md`](docs/entitlement-receipt.md)
+- 설정 가이드: [`docs/aws-auth-setup.md`](docs/aws-auth-setup.md) · [`docs/entitlement-receipt.md`](docs/entitlement-receipt.md)
 - 백엔드 테스트: `cd aws && npm install && node --test test/*.test.mjs`
 

@@ -8,6 +8,11 @@
  *   GET  /sync                ?since=<ms> 증분 조회              (동일)
  *   POST /sync                배치 멱등 upsert(LWW) + ?since   (동일)
  *
+ *   엔타이틀먼트 (로그인 필수)
+ *   GET  /entitlement/status         현재 등급 { tier, source, verifiedAt, priceKrw }
+ *   POST /entitlement/receipt-verify OK복싱 결제 영수증 AI 인증 → member_receipt 무료 해금
+ *                                    (이미지 원본은 저장하지 않고 메모리에서 즉시 폐기 · 해시만 조건부 저장으로 중복 차단)
+ *
  *   네이버 로그인 OAuth 어댑터 (공개 · Lambda 가 Client Secret 을 들고 네이버와 통신)
  *   POST /auth/naver/start    state 생성 + 네이버 authorize URL 반환
  *   GET  /auth/naver/callback 네이버 콜백 → state 검증 → 1회용 code 를 okboxing:// 딥링크로 302
@@ -24,6 +29,8 @@ import { getUser } from './auth.mjs';
 import { createDynamoRepo } from './db.mjs';
 import { getMe, getSync, postSync, putMe } from './sync.mjs';
 import { createNaverAuth, naverConfigFromEnv } from './naver.mjs';
+import { entitlementConfigFromEnv, getEntitlement, verifyReceipt } from './entitlement.mjs';
+import { createReceiptOcrProvider } from './receiptOcr.mjs';
 
 function normalizePath(raw) {
   const path = typeof raw === 'string' && raw.length > 0 ? raw : '/';
@@ -51,9 +58,19 @@ function badRequest(result) {
  *   stage?: string,
  *   naver?: ReturnType<typeof naverConfigFromEnv>,
  *   fetchImpl?: typeof fetch,
+ *   entitlementConfig?: ReturnType<typeof entitlementConfigFromEnv>,
+ *   receiptProvider?: ReturnType<typeof createReceiptOcrProvider>,
  * }} deps
  */
-export function createHandler({ repo, now = () => Date.now(), stage = process.env.STAGE || 'dev', naver = naverConfigFromEnv(), fetchImpl } = {}) {
+export function createHandler({
+  repo,
+  now = () => Date.now(),
+  stage = process.env.STAGE || 'dev',
+  naver = naverConfigFromEnv(),
+  fetchImpl,
+  entitlementConfig = entitlementConfigFromEnv(),
+  receiptProvider = createReceiptOcrProvider(process.env, fetchImpl ? { fetchImpl } : {}),
+} = {}) {
   if (!repo) throw new Error('createHandler: repo is required');
   const naverAuth = createNaverAuth({ repo, config: naver, now, ...(fetchImpl ? { fetchImpl } : {}) });
 
@@ -145,6 +162,28 @@ export function createHandler({ repo, now = () => Date.now(), stage = process.en
           return json(200, result.value);
         }
         return json(405, { error: 'METHOD_NOT_ALLOWED' });
+      }
+
+      // ── 엔타이틀먼트: 현재 등급 조회 ────────────────────────────────
+      if (path === '/entitlement/status') {
+        if (method !== 'GET') return json(405, { error: 'METHOD_NOT_ALLOWED' });
+        const status = await getEntitlement(repo, user.sub, { config: entitlementConfig });
+        return json(200, status, { 'Cache-Control': 'no-store' });
+      }
+
+      // ── 엔타이틀먼트: OK복싱 결제 영수증 AI 인증 (리뷰 작성 조건 없음) ──
+      if (path === '/entitlement/receipt-verify') {
+        if (method !== 'POST') return json(405, { error: 'METHOD_NOT_ALLOWED' });
+        const body = bodyOf(event);
+        if (body === null) {
+          return json(400, { error: 'INVALID_BODY', message: 'JSON 본문이 필요합니다.' });
+        }
+        const result = await verifyReceipt(repo, user.sub, body, {
+          provider: receiptProvider,
+          config: entitlementConfig,
+          now: now(),
+        });
+        return json(result.status, result.body, { 'Cache-Control': 'no-store' });
       }
 
       return json(404, { error: 'NOT_FOUND' });

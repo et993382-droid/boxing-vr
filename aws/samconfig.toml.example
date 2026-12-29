@@ -28,3 +28,7 @@ parameter_overrides = "Stage=\"dev\" EnableGoogle=\"false\" EnableKakao=\"false\
 # capabilities = "CAPABILITY_IAM"
 # confirm_changeset = true
 # parameter_overrides = "Stage=\"prod\" EnableGoogle=\"true\" EnableKakao=\"true\""
+
+# 엔타이틀먼트(회원 영수증 AI 인증) — 기본은 OCR 미연결(PROVIDER_NOT_CONFIGURED · 자동 승인 없음).
+# 실연동 시: ReceiptOcrProvider="textract" (또는 "http" + ReceiptOcrApiUrl · ReceiptOcrApiKey=<--guided 입력>)
+# 예) parameter_overrides = "Stage=\"prod\" EnableGoogle=\"true\" ReceiptOcrProvider=\"textract\" ReceiptMerchantKeywords=\"OK복싱,오케이복싱,OKBOXING\""

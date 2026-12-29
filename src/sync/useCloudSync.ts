@@ -27,6 +27,8 @@ import { loadSyncState, saveSyncState } from './syncStorage';
 export interface UseCloudSyncOptions {
   data: SyncableLocalData;
   onApplySyncedData: (patch: SyncedDataPatch) => void;
+  /** 앱 데이터 로드가 끝나고 훅을 활성화할 준비가 됐는지 (기본 true). 준비 전에는 로컬 미러를 건드리지 않는다 */
+  ready?: boolean;
 }
 
 export interface CloudSyncController {
@@ -44,7 +46,7 @@ export interface CloudSyncController {
   updateNickname(nickname: string): Promise<void>;
 }
 
-export function useCloudSync({ data, onApplySyncedData }: UseCloudSyncOptions): CloudSyncController {
+export function useCloudSync({ data, onApplySyncedData, ready = true }: UseCloudSyncOptions): CloudSyncController {
   const configured = isCloudConfigured();
 
   const [loaded, setLoaded] = useState(false);
@@ -66,7 +68,10 @@ export function useCloudSync({ data, onApplySyncedData }: UseCloudSyncOptions): 
   }, []);
 
   // 마운트: 저장된 미러·세션을 읽고 로컬 데이터와 맞춘다 (로컬만 있고 로그인 전이어도 미러는 유지)
+  // ※ ready 가 false 인 동안에는 실행하지 않는다 — 앱 데이터 로드 전에 빈 데이터로 reconcile 하면
+  //    저장된 세션이 전부 톰스톤으로 바뀌는 사고가 나기 때문.
   useEffect(() => {
+    if (!ready) return;
     let alive = true;
     (async () => {
       let reconciled = stateRef.current;
@@ -90,7 +95,7 @@ export function useCloudSync({ data, onApplySyncedData }: UseCloudSyncOptions): 
     return () => {
       alive = false;
     };
-  }, [commitState]);
+  }, [commitState, ready]);
 
   const syncNow = useCallback(async () => {
     if (!configured || syncingRef.current) return;

@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing } from '../theme';
 import { COACH_AVATARS } from '../assets/coaches';
 import type { CoachId } from '../core/types';
+import type { AccessLevel } from '../core/entitlement';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -172,6 +173,23 @@ export function Chip({
       {icon ? <Ionicons name={icon} size={12} color={fg} style={{ marginRight: 3 }} /> : null}
       <Text style={[styles.chipText, { color: fg }, textStyle]} numberOfLines={1}>
         {label}
+      </Text>
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 잠금 배지 (로그인 / Pro)
+// ---------------------------------------------------------------------------
+/** access 가 'open' 이 아니면 로그인 · Pro 잠금 배지를 보여 준다 */
+export function AccessLockBadge({ access, small }: { access: AccessLevel; small?: boolean }) {
+  if (access === 'open') return null;
+  const pro = access === 'pro_required';
+  return (
+    <View style={[styles.lockBadge, pro && styles.lockBadgePro, small && styles.lockBadgeSmall]}>
+      <Ionicons name="lock-closed" size={small ? 9 : 10} color={pro ? colors.accent : colors.textDim} />
+      <Text style={[styles.lockBadgeText, pro && styles.lockBadgeTextPro, small && { fontSize: 9.5 }]}>
+        {pro ? 'Pro' : '로그인'}
       </Text>
     </View>
   );
@@ -428,5 +446,30 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginLeft: 5,
     marginBottom: 4,
+  },
+  lockBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.pill,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    gap: 3,
+  },
+  lockBadgePro: {
+    backgroundColor: colors.accentMuted,
+  },
+  lockBadgeSmall: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  lockBadgeText: {
+    color: colors.textDim,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: -0.1,
+  },
+  lockBadgeTextPro: {
+    color: colors.accent,
   },
 });

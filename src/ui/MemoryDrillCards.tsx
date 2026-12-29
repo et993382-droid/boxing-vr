@@ -18,7 +18,8 @@ import {
   type MemoryDrillDefinition,
 } from '../core/memoryDrills';
 import type { DrillId, Level } from '../core/types';
-import { Chip, CoachAvatar, type IconName } from './components';
+import { AccessLockBadge, Chip, CoachAvatar, type IconName } from './components';
+import type { AccessLevel } from '../core/entitlement';
 
 export type DrillKindTab = 'memory' | 'guide';
 
@@ -64,6 +65,8 @@ export interface MemoryDrillCardsProps {
   variant?: 'full' | 'compact';
   selectedDrillId?: DrillId | null;
   onSelect: (drill: MemoryDrillDefinition) => void;
+  /** 드릴별 접근 등급 (로그인 전 / Pro 잠금 배지 표시용 · 없으면 모두 open) */
+  getAccess?: (drillId: DrillId) => AccessLevel;
 }
 
 function difficultyTone(level: Level): 'accentSoft' | 'danger' | 'neutral' {
@@ -81,7 +84,7 @@ function MemoryBadge({ small }: { small?: boolean }) {
   );
 }
 
-export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect }: MemoryDrillCardsProps) {
+export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect, getAccess }: MemoryDrillCardsProps) {
   if (variant === 'compact') {
     return (
       <View style={styles.compactList}>
@@ -115,6 +118,7 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect }
                   </Text>
                   <Chip label={drill.difficultyLabel} tone={difficultyTone(drill.difficulty)} />
                   <MemoryBadge small />
+                  <AccessLockBadge access={getAccess?.(drill.id) ?? 'open'} small />
                 </View>
                 <Text style={styles.compactSequence} numberOfLines={1}>
                   {memorySequenceText(drill.sequence)}
@@ -142,6 +146,7 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect }
     <View style={styles.fullList}>
       {MEMORY_DRILLS.map((drill) => {
         const coach = getCoach(drill.recommendedCoachId);
+        const access = getAccess?.(drill.id) ?? 'open';
         return (
           <Pressable
             key={drill.id}
@@ -161,6 +166,7 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect }
                   </Text>
                   <Chip label={drill.difficultyLabel} tone={difficultyTone(drill.difficulty)} />
                   <MemoryBadge />
+                  <AccessLockBadge access={access} />
                 </View>
                 <View style={styles.fullCoachRow}>
                   <CoachAvatar coachId={coach.id} size={18} />
@@ -181,8 +187,10 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect }
                 <Text style={styles.fullBadgeText}>{drill.compositionBadge}</Text>
               </View>
               <View style={styles.fullStart}>
-                <Ionicons name="play" size={12} color={colors.accentText} />
-                <Text style={styles.fullStartText}>브리핑 보기</Text>
+                <Ionicons name={access === 'open' ? 'play' : 'lock-closed'} size={12} color={colors.accentText} />
+                <Text style={styles.fullStartText}>
+                  {access === 'open' ? '브리핑 보기' : access === 'pro_required' ? 'Pro' : '로그인'}
+                </Text>
               </View>
             </View>
           </Pressable>
