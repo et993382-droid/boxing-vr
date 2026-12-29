@@ -13,8 +13,9 @@
 
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { DRILL_CUE_TEXT, isDrillCueKey } from '../core/drills';
+import { MEMORY_CUE_TEXT, isMemoryCueKey, type MemoryDrillStep } from '../core/memoryDrills';
 import { comboSpeechText } from '../core/combos';
-import type { CoachId, Combo, DrillCueKey } from '../core/types';
+import type { CoachId, Combo, DrillCueKey, MemoryCueKey } from '../core/types';
 import { speakKo, stopSpeaking } from './tts';
 import { resolveCoachCueAudio } from './voiceAssets';
 
@@ -126,6 +127,11 @@ class CoachVoicePlayer {
     return this.playCue(coachId, `drill:${cueKey}`);
   }
 
+  /** 암기 드릴 전용 단어 큐 재생 (선택한 코치 보이스 팩 — 스트레이트! · 훅! · 위빙!) */
+  playMemoryCue(cueKey: MemoryCueKey | string, coachId?: CoachId | string | null): boolean {
+    return this.playCue(coachId, `memory:${cueKey}`);
+  }
+
   stop(): void {
     this.stopCurrent();
   }
@@ -169,6 +175,34 @@ export function announceDrillCue(
   if (coachVoicePlayer.playDrillCue(cueKey, coachId)) return;
   if (isDrillCueKey(cueKey)) speakKo(DRILL_CUE_TEXT[cueKey]);
   else speakKo(cueKey);
+}
+
+/** 암기 드릴 단어 큐 콜아웃: 코치 팩 녹음 음성이 있으면 재생, 없으면 TTS 폴백 */
+export function announceMemoryCue(
+  cueKey: MemoryCueKey | string,
+  coachId?: CoachId | string | null,
+): void {
+  if (coachVoicePlayer.playMemoryCue(cueKey, coachId)) return;
+  if (isMemoryCueKey(cueKey)) speakKo(MEMORY_CUE_TEXT[cueKey]);
+  else speakKo(cueKey);
+}
+
+/**
+ * 암기 드릴 동작 하나의 코치 음성을 재생한다.
+ * cue.kind 가 'drill' 이면 기존 드릴 큐, 'combo' 면 기존 콤보 MP3, 'memory' 면 암기 전용 단어 큐.
+ */
+export function announceMemoryStep(
+  step: Pick<MemoryDrillStep, 'cue' | 'tokens'>,
+  coachId?: CoachId | string | null,
+): void {
+  const cue = step.cue;
+  if (cue.kind === 'combo') {
+    announceComboCallout({ id: cue.id, tokens: step.tokens }, coachId);
+  } else if (cue.kind === 'drill') {
+    announceDrillCue(cue.id, coachId);
+  } else {
+    announceMemoryCue(cue.id, coachId);
+  }
 }
 
 /** 재생 중인 코치 음성과 TTS 를 모두 멈춘다. */

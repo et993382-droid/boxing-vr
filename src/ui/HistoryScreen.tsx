@@ -15,6 +15,7 @@ import {
 } from '../core/metrics';
 import { getLast7Days, toDateKey, type RecentDay } from '../core/streak';
 import { isFreeShadowRoutineName } from '../core/freeShadow';
+import { isMemoryDrillId } from '../core/drillIds';
 import type { CoachId, Combo, Session } from '../core/types';
 import type { SyncedDataPatch } from '../core/storage';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, SectionHeader } from './components';
@@ -221,7 +222,7 @@ export function HistoryScreen({
                 </View>
                 <Text style={styles.sessionDate}>{formatSessionDate(s.startedAt)}</Text>
                 <Text style={styles.sessionMeta} numberOfLines={1}>
-                  {s.drillId ? '드릴 · ' : ''}
+                  {s.drillId ? (isMemoryDrillId(s.drillId) ? '암기 드릴 · ' : '드릴 · ') : ''}
                   {s.rounds}/{s.totalPlannedRounds}R · {formatClockShort(s.durationSec)} ·{' '}
                   {s.calories}kcal{s.punches > 0 ? ` · 🥊 ${s.punches}` : ''}
                 </Text>

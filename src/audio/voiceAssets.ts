@@ -84,6 +84,13 @@ const GWANJANG_DRILL_ASSETS: Record<string, number> = {
 
 const GWANJANG_CLAPPER_ASSET: number = require('../../assets/voices/clapper_10s.mp3');
 
+// 암기 드릴 전용 단어 큐 3종 (기존 드릴 큐 13종·200파일과 별도 네임스페이스)
+const GWANJANG_MEMORY_ASSETS: Record<string, number> = {
+  straight: require('../../assets/voices/memory/straight.mp3'),
+  hook: require('../../assets/voices/memory/hook.mp3'),
+  weave: require('../../assets/voices/memory/weave.mp3'),
+};
+
 const SANGMYUNG_COMBO_ASSETS: Record<string, number> = {
   'b-1-2': require('../../assets/voices/packs/sangmyung/combos/b-1-2.mp3'),
   'b-1-1': require('../../assets/voices/packs/sangmyung/combos/b-1-1.mp3'),
@@ -140,6 +147,12 @@ const SANGMYUNG_DRILL_ASSETS: Record<string, number> = {
 };
 
 const SANGMYUNG_CLAPPER_ASSET: number = require('../../assets/voices/packs/sangmyung/clapper_10s.mp3');
+
+const SANGMYUNG_MEMORY_ASSETS: Record<string, number> = {
+  straight: require('../../assets/voices/packs/sangmyung/memory/straight.mp3'),
+  hook: require('../../assets/voices/packs/sangmyung/memory/hook.mp3'),
+  weave: require('../../assets/voices/packs/sangmyung/memory/weave.mp3'),
+};
 
 const WONHYUNG_COMBO_ASSETS: Record<string, number> = {
   'b-1-2': require('../../assets/voices/packs/wonhyung/combos/b-1-2.mp3'),
@@ -198,6 +211,12 @@ const WONHYUNG_DRILL_ASSETS: Record<string, number> = {
 
 const WONHYUNG_CLAPPER_ASSET: number = require('../../assets/voices/packs/wonhyung/clapper_10s.mp3');
 
+const WONHYUNG_MEMORY_ASSETS: Record<string, number> = {
+  straight: require('../../assets/voices/packs/wonhyung/memory/straight.mp3'),
+  hook: require('../../assets/voices/packs/wonhyung/memory/hook.mp3'),
+  weave: require('../../assets/voices/packs/wonhyung/memory/weave.mp3'),
+};
+
 const JINWOO_COMBO_ASSETS: Record<string, number> = {
   'b-1-2': require('../../assets/voices/packs/jinwoo/combos/b-1-2.mp3'),
   'b-1-1': require('../../assets/voices/packs/jinwoo/combos/b-1-1.mp3'),
@@ -255,6 +274,12 @@ const JINWOO_DRILL_ASSETS: Record<string, number> = {
 
 const JINWOO_CLAPPER_ASSET: number = require('../../assets/voices/packs/jinwoo/clapper_10s.mp3');
 
+const JINWOO_MEMORY_ASSETS: Record<string, number> = {
+  straight: require('../../assets/voices/packs/jinwoo/memory/straight.mp3'),
+  hook: require('../../assets/voices/packs/jinwoo/memory/hook.mp3'),
+  weave: require('../../assets/voices/packs/jinwoo/memory/weave.mp3'),
+};
+
 export type VoicePack = VoicePackBase<number>;
 
 export const VOICE_PACKS: Record<CoachId, VoicePack> = {
@@ -265,6 +290,7 @@ export const VOICE_PACKS: Record<CoachId, VoicePack> = {
     combos: GWANJANG_COMBO_ASSETS,
     clapper: GWANJANG_CLAPPER_ASSET,
     drillCues: GWANJANG_DRILL_ASSETS,
+    memoryCues: GWANJANG_MEMORY_ASSETS,
   },
   sangmyung: {
     coachId: 'sangmyung',
@@ -273,6 +299,7 @@ export const VOICE_PACKS: Record<CoachId, VoicePack> = {
     combos: SANGMYUNG_COMBO_ASSETS,
     clapper: SANGMYUNG_CLAPPER_ASSET,
     drillCues: SANGMYUNG_DRILL_ASSETS,
+    memoryCues: SANGMYUNG_MEMORY_ASSETS,
   },
   wonhyung: {
     coachId: 'wonhyung',
@@ -281,6 +308,7 @@ export const VOICE_PACKS: Record<CoachId, VoicePack> = {
     combos: WONHYUNG_COMBO_ASSETS,
     clapper: WONHYUNG_CLAPPER_ASSET,
     drillCues: WONHYUNG_DRILL_ASSETS,
+    memoryCues: WONHYUNG_MEMORY_ASSETS,
   },
   jinwoo: {
     coachId: 'jinwoo',
@@ -289,6 +317,7 @@ export const VOICE_PACKS: Record<CoachId, VoicePack> = {
     combos: JINWOO_COMBO_ASSETS,
     clapper: JINWOO_CLAPPER_ASSET,
     drillCues: JINWOO_DRILL_ASSETS,
+    memoryCues: JINWOO_MEMORY_ASSETS,
   },
 };
 

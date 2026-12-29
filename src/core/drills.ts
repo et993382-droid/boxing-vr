@@ -16,10 +16,13 @@
 import { DEFAULT_COACH_ID, isCoachId } from './coaches';
 import { LEVEL_TEMPO_PROFILE, resolveTempoLevel, type LevelTempoProfile } from './comboCallout';
 import { comboSpeechText, getComboById } from './combos';
+import { DRILL_IDS, GUIDE_DRILL_IDS, isDrillId } from './drillIds';
 import { getComboVoiceDurationMs, getDrillCueDurationMs } from '../audio/voiceDurations';
 import type { CoachId, DrillCueKey, DrillId, Level, PunchTokenId, TimerConfig } from './types';
 
-export const DRILL_IDS: DrillId[] = ['jab_step', 'defense_counter', 'combo_ladder', 'finish_burst'];
+// 드릴 id 판별은 drillIds.ts 로 분리했다 (가이드 4종 + 암기 4종 = 8종).
+// 기존 호출부 호환을 위해 DRILL_IDS · isDrillId 를 그대로 재수출한다.
+export { DRILL_IDS, GUIDE_DRILL_IDS, isDrillId };
 export const DEFAULT_DRILL_ID: DrillId = 'jab_step';
 
 export const DRILL_CUE_KEYS: DrillCueKey[] = [
@@ -62,10 +65,6 @@ const DRILL_CUE_TOKENS: Partial<Record<DrillCueKey, PunchTokenId[]>> = {
   hook_cross: ['hook', 'straight'],
   ladder_four: ['jab', 'straight', 'hook', 'hook'],
 };
-
-export function isDrillId(value: unknown): value is DrillId {
-  return typeof value === 'string' && (DRILL_IDS as string[]).includes(value);
-}
 
 export function isDrillCueKey(value: unknown): value is DrillCueKey {
   return typeof value === 'string' && (DRILL_CUE_KEYS as string[]).includes(value);

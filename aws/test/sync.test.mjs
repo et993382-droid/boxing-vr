@@ -55,6 +55,12 @@ test('validateSessionRecord accepts the optional drillId and rejects unknown dri
   const drill = validateSessionRecord(makeSession('sess-drill', { drillId: 'finish_burst' }));
   assert.equal(drill.ok, true);
   assert.equal(drill.value.drillId, 'finish_burst');
+  // 암기 드릴 4종 id 도 유효한 drillId 로 받아들인다 (PR #14)
+  for (const memoryId of ['memory_basic', 'memory_counter', 'memory_combo7', 'memory_finish8']) {
+    const memory = validateSessionRecord(makeSession('sess-memory', { drillId: memoryId }));
+    assert.equal(memory.ok, true, memoryId);
+    assert.equal(memory.value.drillId, memoryId);
+  }
   assert.equal(validateSessionRecord(makeSession('sess-x', { drillId: null })).value.drillId, undefined);
   assert.equal(validateSessionRecord(makeSession('sess-x', { drillId: 'not_a_drill' })).ok, false);
   assert.equal(validateSessionRecord(makeSession('sess-x', { drillId: 123 })).ok, false);
@@ -74,6 +80,18 @@ test('postSync round-trips the optional drillId through DynamoDB items', async (
   assert.equal(pulled.ok, true);
   assert.equal(pulled.value.sessions[0].drillId, 'combo_ladder');
   assert.equal(pulled.value.sessions[0].id, 'sess-drill');
+
+  // 암기 드릴 세션도 drillId 가 그대로 왕복된다
+  const memoryRes = await postSync(
+    repo,
+    SUB_A,
+    { sessions: [makeSession('sess-memory-drill', { updatedAt: 6000, drillId: 'memory_finish8' })] },
+    11_000,
+  );
+  assert.equal(memoryRes.ok, true);
+  const pulledMemory = await getSync(repo, SUB_A, 5001, 11_001);
+  assert.equal(pulledMemory.ok, true);
+  assert.equal(pulledMemory.value.sessions[0].drillId, 'memory_finish8');
 });
 
 test('validateComboRecord accepts custom combos 2..8 tokens and rejects others', () => {

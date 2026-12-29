@@ -15,6 +15,8 @@ export interface VoicePackManifest {
   combos: Record<string, string>;
   clapper: string;
   drillCues: Record<string, string>;
+  /** 암기 드릴 전용 단어 큐 3종 (기존 50종과 별도 — 스트레이트! · 훅! · 위빙!) */
+  memoryCues: Record<string, string>;
 }
 
 export const VOICE_PACK_MANIFEST: Record<CoachId, VoicePackManifest> = {
@@ -76,6 +78,11 @@ export const VOICE_PACK_MANIFEST: Record<CoachId, VoicePackManifest> = {
       'next_stage': 'assets/voices/drills/next_stage.mp3',
       'ladder_four': 'assets/voices/drills/ladder_four.mp3',
     },
+    memoryCues: {
+      straight: 'assets/voices/memory/straight.mp3',
+      hook: 'assets/voices/memory/hook.mp3',
+      weave: 'assets/voices/memory/weave.mp3',
+    },
   },
   sangmyung: {
     coachId: 'sangmyung',
@@ -134,6 +141,11 @@ export const VOICE_PACK_MANIFEST: Record<CoachId, VoicePackManifest> = {
       'recover': 'assets/voices/packs/sangmyung/drills/recover.mp3',
       'next_stage': 'assets/voices/packs/sangmyung/drills/next_stage.mp3',
       'ladder_four': 'assets/voices/packs/sangmyung/drills/ladder_four.mp3',
+    },
+    memoryCues: {
+      straight: 'assets/voices/packs/sangmyung/memory/straight.mp3',
+      hook: 'assets/voices/packs/sangmyung/memory/hook.mp3',
+      weave: 'assets/voices/packs/sangmyung/memory/weave.mp3',
     },
   },
   wonhyung: {
@@ -194,6 +206,11 @@ export const VOICE_PACK_MANIFEST: Record<CoachId, VoicePackManifest> = {
       'next_stage': 'assets/voices/packs/wonhyung/drills/next_stage.mp3',
       'ladder_four': 'assets/voices/packs/wonhyung/drills/ladder_four.mp3',
     },
+    memoryCues: {
+      straight: 'assets/voices/packs/wonhyung/memory/straight.mp3',
+      hook: 'assets/voices/packs/wonhyung/memory/hook.mp3',
+      weave: 'assets/voices/packs/wonhyung/memory/weave.mp3',
+    },
   },
   jinwoo: {
     coachId: 'jinwoo',
@@ -252,6 +269,11 @@ export const VOICE_PACK_MANIFEST: Record<CoachId, VoicePackManifest> = {
       'recover': 'assets/voices/packs/jinwoo/drills/recover.mp3',
       'next_stage': 'assets/voices/packs/jinwoo/drills/next_stage.mp3',
       'ladder_four': 'assets/voices/packs/jinwoo/drills/ladder_four.mp3',
+    },
+    memoryCues: {
+      straight: 'assets/voices/packs/jinwoo/memory/straight.mp3',
+      hook: 'assets/voices/packs/jinwoo/memory/hook.mp3',
+      weave: 'assets/voices/packs/jinwoo/memory/weave.mp3',
     },
   },
 };

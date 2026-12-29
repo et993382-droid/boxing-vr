@@ -9,8 +9,29 @@ export type CoachId = 'gwanjang' | 'sangmyung' | 'wonhyung' | 'jinwoo';
 
 export type PunchTokenId = 'jab' | 'straight' | 'hook' | 'upper' | 'slip' | 'weave';
 
-/** 복싱 드릴 4종 id */
-export type DrillId = 'jab_step' | 'defense_counter' | 'combo_ladder' | 'finish_burst';
+/**
+ * 복싱 드릴 id
+ * - 가이드 드릴 4종(실시간 콜아웃 — PR #13): jab_step · defense_counter · combo_ladder · finish_burst
+ * - 암기 드릴 4종(시퀀스 먼저 보여 주고 신호만): memory_basic · memory_counter · memory_combo7 · memory_finish8
+ */
+export type DrillId =
+  | 'jab_step'
+  | 'defense_counter'
+  | 'combo_ladder'
+  | 'finish_burst'
+  | 'memory_basic'
+  | 'memory_counter'
+  | 'memory_combo7'
+  | 'memory_finish8';
+
+/** 암기 드릴 4종 id */
+export type MemoryDrillId = 'memory_basic' | 'memory_counter' | 'memory_combo7' | 'memory_finish8';
+
+/** 암기 드릴 라운드 진행 방식 — 'guide'(가이드 ON) | 'signal'(자막·음성 힌트 OFF, 신호만) */
+export type MemoryRoundKind = 'guide' | 'signal';
+
+/** 암기 드릴 전용 단어 큐 3종 key (스트레이트! · 훅! · 위빙!) */
+export type MemoryCueKey = 'straight' | 'hook' | 'weave';
 
 /** 드릴 전용 음성 큐 13종 key */
 export type DrillCueKey =
@@ -72,6 +93,12 @@ export interface TimerConfig {
   mode: TimerMode;
   /** 드릴 모드일 때 실행할 드릴 id (mode === 'drill' 일 때만 존재) */
   drillId?: DrillId;
+  /** 암기 드릴일 때만: 라운드별 진행 방식 (1R·2R·3R 순환, 기본 ['guide','signal','signal']) */
+  memoryRoundKinds?: MemoryRoundKind[];
+  /** 암기 드릴 2R(암기 테스트) 신호 간격(초, 3~10) */
+  memorySignalSec?: number;
+  /** 암기 드릴 3R(실전 속도) 신호 간격(초, 3~10) */
+  memorySpeedSignalSec?: number;
 }
 
 export interface Session {

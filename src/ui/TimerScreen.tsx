@@ -40,6 +40,20 @@ import {
   type DrillEvent,
   type DrillSnapshot,
 } from '../core/drills';
+import {
+  MEMORY_DEFAULT_SIGNAL_SEC,
+  MEMORY_DEFAULT_SPEED_SIGNAL_SEC,
+  MemoryDrillEngine,
+  clampMemorySignalSec,
+  getMemoryDrillOrDefault,
+  isMemoryDrillConfig,
+  isMemoryDrillId,
+  normalizeMemoryRoundKinds,
+  resolveMemoryRoundKind,
+  type MemoryDrillDefinition,
+  type MemoryDrillEvent,
+  type MemoryDrillSnapshot,
+} from '../core/memoryDrills';
 import { createComboPicker } from '../core/comboPicker';
 import { ComboCalloutController, LEVEL_TEMPO_PROFILE } from '../core/comboCallout';
 import { buildSession, shouldRecordSession } from '../core/metrics';
@@ -79,12 +93,23 @@ import {
   announceClapperCallout,
   announceComboCallout,
   announceDrillCue,
+  announceMemoryStep,
   stopVoiceCallout,
 } from '../audio/voicePlayer';
 import { trackWorkoutComplete, trackWorkoutStart } from '../analytics/ga4';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, ToggleButton } from './components';
 import { TimerConfigModal } from './TimerConfigModal';
 import { DrillCards } from './DrillCards';
+import {
+  DrillKindTabs,
+  MemoryDrillCards,
+  type DrillKindTab,
+} from './MemoryDrillCards';
+import {
+  MemoryBriefingModal,
+  MemoryDrillSettingsPanel,
+  MemoryRoundBanner,
+} from './MemoryDrillUI';
 
 export interface TimerRequest {
   nonce: number;
@@ -144,6 +169,12 @@ export function TimerScreen(props: TimerScreenProps) {
   const [selectedDrillId, setSelectedDrillId] = useState<DrillId>(DRILLS[0].id);
   const selectedDrillIdRef = useRef<DrillId>(selectedDrillId);
   selectedDrillIdRef.current = selectedDrillId;
+  // 드릴 선택 탭 — 암기 드릴(신호만) ↔ 가이드 드릴(실시간 콜아웃)
+  const [drillTab, setDrillTab] = useState<DrillKindTab>('guide');
+  // 암기 브리핑(프리뷰) 모달 · [힌트 보기] 토글
+  const [briefingVisible, setBriefingVisible] = useState(false);
+  const [hintVisible, setHintVisible] = useState(false);
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [timer, setTimer] = useState<TimerState>(() => createTimerState(DEFAULT_ROUTINE.config));
   const timerRef = useRef(timer);
@@ -171,6 +202,7 @@ export function TimerScreen(props: TimerScreenProps) {
 
   const calloutRef = useRef<ComboCalloutController | null>(null);
   const drillEngineRef = useRef<DrillEngine | null>(null);
+  const memoryEngineRef = useRef<MemoryDrillEngine | null>(null);
   const sessionStartedAtRef = useRef<Date | null>(null);
   const finishedHandledRef = useRef(false);
   const lastTickAtRef = useRef<number>(Date.now());
@@ -179,6 +211,33 @@ export function TimerScreen(props: TimerScreenProps) {
 
   const running = isRunningTimer(timer);
   const coach = getCoach(selectedCoachId);
+
+  // ---- [힌트 보기] 토글 (신호만 라운드) --------------------------------------
+  const clearHintTimer = useCallback(() => {
+    if (hintTimerRef.current !== null) {
+      clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+  }, []);
+
+  // 탭하면 잠깐(3초) 보여 주고 다시 숨긴다
+  const showHintTemporarily = useCallback(() => {
+    clearHintTimer();
+    setHintVisible(true);
+    hintTimerRef.current = setTimeout(() => {
+      hintTimerRef.current = null;
+      setHintVisible(false);
+    }, 3000);
+  }, [clearHintTimer]);
+
+  const toggleHint = useCallback(() => {
+    if (hintVisible) {
+      clearHintTimer();
+      setHintVisible(false);
+    } else {
+      showHintTemporarily();
+    }
+  }, [hintVisible, clearHintTimer, showHintTemporarily]);
 
   // ---- 콤보 배너 ----------------------------------------------------------
   const clearHideTimer = useCallback(() => {
@@ -251,21 +310,45 @@ export function TimerScreen(props: TimerScreenProps) {
             // 자율 모드: 콜아웃 스케줄러를 만들지 않는다 (코치 음성·콤보 자막·틱 없음)
             calloutRef.current = null;
             drillEngineRef.current = null;
+            memoryEngineRef.current = null;
           } else if (isDrillConfig(cfg)) {
-            // 드릴 모드: 라운드별 드릴 타임라인 엔진을 새로 만든다 (코치·난이도별 실측 음성 길이 반영)
+            // 드릴 모드: 라운드별 타임라인 엔진을 새로 만든다 (코치·난이도별 실측 음성 길이 반영)
             calloutRef.current = null;
-            const drill = getDrillOrDefault(metaRef.current.drillId ?? cfg.drillId ?? selectedDrillIdRef.current);
+            const drillId = metaRef.current.drillId ?? cfg.drillId ?? selectedDrillIdRef.current;
             const roundNumber = (Math.max(0, timerRef.current.roundIndex) % Math.max(1, cfg.rounds)) + 1;
-            const engine = new DrillEngine({
-              drillId: drill.id,
-              roundNumber,
-              roundSec: cfg.roundSec,
-              level: metaRef.current.level,
-              coachId: s.selectedCoachId,
-              recoveryGapSec: cfg.comboIntervalSec,
-            });
-            drillEngineRef.current = engine;
-            setCueText(`${engine.timeline.roundNumber}R · ${engine.timeline.roundTitle}`);
+            clearHintTimer();
+            setHintVisible(false);
+            if (isMemoryDrillId(drillId)) {
+              // 암기 드릴: 1R 가이드 → 2R·3R 신호만 타임라인
+              drillEngineRef.current = null;
+              const memEngine = new MemoryDrillEngine({
+                drillId,
+                roundNumber,
+                roundSec: cfg.roundSec,
+                level: metaRef.current.level,
+                coachId: s.selectedCoachId,
+                guideGapSec: cfg.comboIntervalSec,
+                roundKinds: cfg.memoryRoundKinds,
+                signalSec: cfg.memorySignalSec,
+                speedSignalSec: cfg.memorySpeedSignalSec,
+              });
+              memoryEngineRef.current = memEngine;
+              setCueText(memEngine.timeline.roundTitle);
+            } else {
+              // 가이드 드릴(PR #13): 실시간 콜아웃 타임라인 — 기존 그대로
+              memoryEngineRef.current = null;
+              const drill = getDrillOrDefault(drillId);
+              const engine = new DrillEngine({
+                drillId: drill.id,
+                roundNumber,
+                roundSec: cfg.roundSec,
+                level: metaRef.current.level,
+                coachId: s.selectedCoachId,
+                recoveryGapSec: cfg.comboIntervalSec,
+              });
+              drillEngineRef.current = engine;
+              setCueText(`${engine.timeline.roundNumber}R · ${engine.timeline.roundTitle}`);
+            }
           } else {
             const picker = createComboPicker({
               level: metaRef.current.level,
@@ -281,6 +364,7 @@ export function TimerScreen(props: TimerScreenProps) {
               coachId: s.selectedCoachId,
             });
             drillEngineRef.current = null;
+            memoryEngineRef.current = null;
             setCueText(pickCoachLine(coachNow.roundCallouts, ev.round - 1));
           }
           // 첫 라운드가 실제로 시작된 순간에만 훈련 시작 이벤트를 보낸다
@@ -299,7 +383,18 @@ export function TimerScreen(props: TimerScreenProps) {
           break;
         }
         case 'restStart': {
-          if (!isFree) setCueText(pickCoachLine(coachNow.restTips, ev.round - 1));
+          if (isMemoryDrillConfig(cfg)) {
+            // 암기 드릴: 다음 라운드가 신호만인지 미리 알려 준다 (휴식 중 외운 시퀀스를 떠올리게)
+            const nextRound = ev.round + 1;
+            const nextKind = resolveMemoryRoundKind(cfg.memoryRoundKinds, nextRound);
+            setCueText(
+              nextKind === 'signal'
+                ? `다음 ${nextRound}R — 암기 테스트! 외운 시퀀스를 떠올려 — 신호만 울려요.`
+                : `다음 ${nextRound}R — 가이드! 코치 목소리로 한 번 더 익혀요.`,
+            );
+          } else if (!isFree) {
+            setCueText(pickCoachLine(coachNow.restTips, ev.round - 1));
+          }
           break;
         }
         case 'clapper': {
@@ -364,12 +459,59 @@ export function TimerScreen(props: TimerScreenProps) {
   const handleDrillEventsRef = useRef(handleDrillEvents);
   handleDrillEventsRef.current = handleDrillEvents;
 
+  // ---- 암기 드릴 이벤트 처리 (가이드 음성 · 신호 비프/벨 · 팝) ----------------
+  // - guide  : 코치 음성으로 동작 하나를 부른다 (+ 틱·라이트 햅틱)
+  // - signal : 동작 음성 없이 신호만 — 첫 신호는 전환 벨, 이후는 짧은 비프(combo_tick) + 중간 햅틱
+  // - final  : 라운드 종료 10초 전 전환 벨
+  const handleMemoryEvents = useCallback(
+    (events: MemoryDrillEvent[]) => {
+      const s = latest.current;
+      const cfg = timerRef.current.config;
+      let shouldPop = false;
+      for (const ev of events) {
+        if (ev.kind === 'guide') {
+          soundEngine.play('combo_tick');
+          if (ev.haptic) soundEngine.haptic(ev.haptic);
+          if (ev.stepIndex !== null && shouldAnnounceCoachVoice(cfg.mode, s.voiceEnabled)) {
+            const step = memoryEngineRef.current?.timeline.steps[ev.stepIndex];
+            if (step) announceMemoryStep(step, s.selectedCoachId);
+          }
+          shouldPop = true;
+        } else if (ev.kind === 'signal') {
+          if (ev.playBell) soundEngine.play('bell_transition');
+          else soundEngine.play('combo_tick');
+          soundEngine.haptic(ev.haptic ?? 'medium');
+          shouldPop = true;
+        } else if (ev.kind === 'final') {
+          soundEngine.play('bell_transition');
+          if (ev.haptic) soundEngine.haptic(ev.haptic);
+        }
+      }
+      if (shouldPop) {
+        comboPop.stopAnimation();
+        comboPop.setValue(0.94);
+        Animated.spring(comboPop, {
+          toValue: 1,
+          friction: 5,
+          tension: 140,
+          useNativeDriver: true,
+        }).start();
+      }
+    },
+    [comboPop],
+  );
+  const handleMemoryEventsRef = useRef(handleMemoryEvents);
+  handleMemoryEventsRef.current = handleMemoryEvents;
+
   // ---- 세션 저장 & 완료 요약 -----------------------------------------------
   const completeWorkout = (finalState: TimerState, manual = false) => {
     if (finishedHandledRef.current) return;
     finishedHandledRef.current = true;
     calloutRef.current = null;
     drillEngineRef.current = null;
+    memoryEngineRef.current = null;
+    clearHintTimer();
+    setHintVisible(false);
     hideComboBanner();
     stopVoiceCallout();
 
@@ -428,6 +570,10 @@ export function TimerScreen(props: TimerScreenProps) {
     stopVoiceCallout();
     calloutRef.current = null;
     drillEngineRef.current = null;
+    memoryEngineRef.current = null;
+    clearHintTimer();
+    setHintVisible(false);
+    setBriefingVisible(false);
     finishedHandledRef.current = false;
     setSummary(null);
     setPunchCount(0);
@@ -440,7 +586,10 @@ export function TimerScreen(props: TimerScreenProps) {
     const normalizedMeta = drillId
       ? { routineName: nextMeta.routineName, level: nextMeta.level, drillId }
       : { routineName: nextMeta.routineName, level: nextMeta.level };
-    if (drillId) setSelectedDrillId(drillId);
+    if (drillId) {
+      setSelectedDrillId(drillId);
+      setDrillTab(isMemoryDrillId(drillId) ? 'memory' : 'guide');
+    }
     metaRef.current = normalizedMeta;
     setMeta(normalizedMeta);
 
@@ -454,7 +603,11 @@ export function TimerScreen(props: TimerScreenProps) {
     } else {
       setTimerBoth(base);
       if (config.mode === 'drill' && drillId) {
-        setCueText(getDrillOrDefault(drillId).subtitle);
+        setCueText(
+          isMemoryDrillId(drillId)
+            ? getMemoryDrillOrDefault(drillId).subtitle
+            : getDrillOrDefault(drillId).subtitle,
+        );
       } else {
         setCueText(getCoach(latest.current.selectedCoachId).tagline);
       }
@@ -473,6 +626,10 @@ export function TimerScreen(props: TimerScreenProps) {
         request.config,
         request.autoStart,
       );
+      // 암기 드릴은 시작 전에 프리뷰 브리핑 모달을 먼저 띄운다
+      if (!request.autoStart && request.drillId && isMemoryDrillId(request.drillId)) {
+        setBriefingVisible(true);
+      }
     };
 
     if (isActiveTimer(timerRef.current)) {
@@ -507,10 +664,18 @@ export function TimerScreen(props: TimerScreenProps) {
       const st = tr.state;
       if (st.status === 'round') {
         if (isDrillConfig(st.config)) {
-          const engine = drillEngineRef.current;
-          if (engine) {
-            const due = engine.poll(st.phaseElapsedMs);
-            if (due.length > 0) handleDrillEventsRef.current(due);
+          if (isMemoryDrillConfig(st.config)) {
+            const memEngine = memoryEngineRef.current;
+            if (memEngine) {
+              const due = memEngine.poll(st.phaseElapsedMs);
+              if (due.length > 0) handleMemoryEventsRef.current(due);
+            }
+          } else {
+            const engine = drillEngineRef.current;
+            if (engine) {
+              const due = engine.poll(st.phaseElapsedMs);
+              if (due.length > 0) handleDrillEventsRef.current(due);
+            }
           }
         } else if (calloutRef.current && !isFreeShadowConfig(st.config)) {
           const due = calloutRef.current.poll(st.phaseElapsedMs);
@@ -563,7 +728,12 @@ export function TimerScreen(props: TimerScreenProps) {
   useEffect(() => {
     if (timer.status === 'idle' && !summary) {
       if (isDrillConfig(timer.config)) {
-        setCueText(getDrillOrDefault(meta.drillId ?? timer.config.drillId).subtitle);
+        const id = meta.drillId ?? timer.config.drillId;
+        setCueText(
+          isMemoryDrillId(id)
+            ? getMemoryDrillOrDefault(id).subtitle
+            : getDrillOrDefault(id).subtitle,
+        );
       } else {
         setCueText(getCoach(selectedCoachId).tagline);
       }
@@ -578,14 +748,14 @@ export function TimerScreen(props: TimerScreenProps) {
   useEffect(() => {
     return () => {
       stopVoiceCallout();
+      if (hintTimerRef.current !== null) clearTimeout(hintTimerRef.current);
       onRunningChange?.(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ---- 버튼 핸들러 ---------------------------------------------------------
-  const handleStart = () => {
-    if (isActiveTimer(timerRef.current)) return;
+  const startTimerNow = () => {
     hideComboBanner();
     stopVoiceCallout();
     finishedHandledRef.current = false;
@@ -597,6 +767,26 @@ export function TimerScreen(props: TimerScreenProps) {
     setTimerBoth(tr.state);
     setCueText('곧 시작합니다 — 가드 올리고!');
     handleEventsRef.current(tr.events);
+  };
+
+  const handleStart = () => {
+    if (isActiveTimer(timerRef.current)) return;
+    // 암기 드릴은 시작 전에 프리뷰 브리핑(미리 듣기 + 외웠어요, 시작!)을 먼저 보여 준다
+    if (isMemoryDrillConfig(timerRef.current.config)) {
+      setBriefingVisible(true);
+      return;
+    }
+    startTimerNow();
+  };
+
+  const handleBriefingClose = () => {
+    setBriefingVisible(false);
+  };
+
+  const handleBriefingStart = () => {
+    setBriefingVisible(false);
+    if (isActiveTimer(timerRef.current)) return;
+    startTimerNow();
   };
 
   const handlePauseResume = () => {
@@ -645,11 +835,26 @@ export function TimerScreen(props: TimerScreenProps) {
     const prevConfig = timerRef.current.config;
     if (normalized.mode === 'drill') {
       // 모달에서 드릴 모드로 바꾼 경우: 고른 드릴(없으면 현재 드릴/첫 드릴)의 기본 설정으로 맞춘다
-      const drill = getDrillOrDefault(
+      const targetId =
         prevConfig.mode === 'drill'
           ? normalized.drillId ?? metaRef.current.drillId ?? selectedDrillIdRef.current
-          : selectedDrillIdRef.current,
-      );
+          : selectedDrillIdRef.current;
+      if (isMemoryDrillId(targetId)) {
+        const mem = getMemoryDrillOrDefault(targetId);
+        const nextCfg =
+          prevConfig.mode === 'drill' && isMemoryDrillConfig(prevConfig)
+            ? { ...mem.defaultConfig, ...normalized, drillId: mem.id }
+            : mem.defaultConfig;
+        beginSession(
+          { routineName: mem.name, level: mem.difficulty, drillId: mem.id },
+          nextCfg,
+          false,
+        );
+        setSelectedDrillId(mem.id);
+        setDrillTab('memory');
+        return;
+      }
+      const drill = getDrillOrDefault(targetId);
       if (prevConfig.mode !== 'drill') {
         beginSession(
           { routineName: drill.name, level: drill.difficulty, drillId: drill.id },
@@ -664,6 +869,7 @@ export function TimerScreen(props: TimerScreenProps) {
         );
       }
       setSelectedDrillId(drill.id);
+      setDrillTab('guide');
       return;
     }
     const changed = JSON.stringify(normalized) !== JSON.stringify(prevConfig);
@@ -685,6 +891,38 @@ export function TimerScreen(props: TimerScreenProps) {
       drill.defaultConfig,
       false,
     );
+    setDrillTab('guide');
+  };
+
+  const applyMemoryDrill = (drill: MemoryDrillDefinition) => {
+    const cur = timerRef.current;
+    if (cur.status !== 'idle' || summary) return;
+    beginSession(
+      { routineName: drill.name, level: drill.difficulty, drillId: drill.id },
+      drill.defaultConfig,
+      false,
+    );
+    setDrillTab('memory');
+  };
+
+  // 암기 드릴 대기 중 세팅 변경 (라운드별 가이드↔신호만 토글 · 신호 간격 3~10초)
+  const handleToggleMemoryKind = (slot: number) => {
+    const cur = timerRef.current;
+    if (cur.status !== 'idle' || summary || !isMemoryDrillConfig(cur.config)) return;
+    const kinds = normalizeMemoryRoundKinds(cur.config.memoryRoundKinds).slice();
+    kinds[slot] = kinds[slot] === 'guide' ? 'signal' : 'guide';
+    beginSession({ ...metaRef.current }, { ...cur.config, memoryRoundKinds: kinds }, false);
+  };
+
+  const handleAdjustMemorySignal = (
+    key: 'memorySignalSec' | 'memorySpeedSignalSec',
+    delta: 1 | -1,
+  ) => {
+    const cur = timerRef.current;
+    if (cur.status !== 'idle' || summary || !isMemoryDrillConfig(cur.config)) return;
+    const fallback = key === 'memorySignalSec' ? MEMORY_DEFAULT_SIGNAL_SEC : MEMORY_DEFAULT_SPEED_SIGNAL_SEC;
+    const value = clampMemorySignalSec((cur.config[key] ?? fallback) + delta, fallback);
+    beginSession({ ...metaRef.current }, { ...cur.config, [key]: value }, false);
   };
 
   // 대기 중 모드 칩(코치 콤보 ↔ 드릴 ↔ 자율 · 코치 없음) 전환
@@ -692,13 +930,16 @@ export function TimerScreen(props: TimerScreenProps) {
     const cur = timerRef.current;
     if (cur.status !== 'idle' || summary || cur.config.mode === mode) return;
     if (mode === 'drill') {
-      applyDrill(getDrillOrDefault(selectedDrillIdRef.current));
+      const curId = selectedDrillIdRef.current;
+      if (isMemoryDrillId(curId)) applyMemoryDrill(getMemoryDrillOrDefault(curId));
+      else applyDrill(getDrillOrDefault(curId));
       return;
     }
     hideComboBanner();
     stopVoiceCallout();
     calloutRef.current = null;
     drillEngineRef.current = null;
+    memoryEngineRef.current = null;
     const prevMode = cur.config.mode;
     const nextName = nextRoutineNameAfterConfigChange({
       currentName: metaRef.current.routineName,
@@ -726,6 +967,10 @@ export function TimerScreen(props: TimerScreenProps) {
     hideComboBanner();
     stopVoiceCallout();
     drillEngineRef.current = null;
+    memoryEngineRef.current = null;
+    clearHintTimer();
+    setHintVisible(false);
+    setBriefingVisible(false);
     setSummary(null);
     finishedHandledRef.current = false;
     sessionStartedAtRef.current = null;
@@ -742,13 +987,21 @@ export function TimerScreen(props: TimerScreenProps) {
   const isSummary = summary !== null;
   const isFree = isFreeShadowConfig(timer.config);
   const isDrill = isDrillConfig(timer.config);
-  const activeDrill = isDrill
-    ? getDrillOrDefault(meta.drillId ?? timer.config.drillId ?? selectedDrillId)
+  const activeDrillId: DrillId | undefined = isDrill
+    ? meta.drillId ?? timer.config.drillId ?? selectedDrillId
     : undefined;
+  const isMemoryDrill = isDrill && isMemoryDrillId(activeDrillId);
+  const activeMemoryDrill = isMemoryDrill ? getMemoryDrillOrDefault(activeDrillId) : undefined;
+  const activeDrill = isDrill && !isMemoryDrill ? getDrillOrDefault(activeDrillId) : undefined;
   // 드릴 진행 중 현재 단계/세트·동작 자막·진행바·카운트다운 — phaseElapsedMs 가 매 틱 갱신되어 항상 최신
   const drillSnap: DrillSnapshot | null =
-    isDrill && timer.status === 'round' && drillEngineRef.current
+    isDrill && !isMemoryDrill && timer.status === 'round' && drillEngineRef.current
       ? getDrillSnapshot(drillEngineRef.current.timeline, timer.phaseElapsedMs)
+      : null;
+  // 암기 드릴 진행 중 스냅샷 — 가이드: 현재 동작 칩/팁 · 신호만: '외운 시퀀스 실행!' + 신호 배지/진행바
+  const memorySnap: MemoryDrillSnapshot | null =
+    isMemoryDrill && timer.status === 'round' && memoryEngineRef.current
+      ? memoryEngineRef.current.snapshot(timer.phaseElapsedMs)
       : null;
 
   // 자율 모드 안내 문구 — 코치 대사 대신 상태에 맞는 중립 문구만 보여 준다.
@@ -794,7 +1047,9 @@ export function TimerScreen(props: TimerScreenProps) {
   } else if (timer.status === 'ready') {
     subInfo = '곧 시작합니다';
   } else if (timer.status === 'round') {
-    if (isDrill && drillSnap) {
+    if (isMemoryDrill && memorySnap) {
+      subInfo = memorySnap.roundTitle;
+    } else if (isDrill && drillSnap) {
       subInfo = drillSnap.stepLabel;
     } else {
       subInfo =
@@ -816,7 +1071,7 @@ export function TimerScreen(props: TimerScreenProps) {
           {/* 헤더 */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.headerKicker}>{isFree ? '자율 타이머' : isDrill ? '복싱 드릴' : '실전 훈련'}</Text>
+              <Text style={styles.headerKicker}>{isFree ? '자율 타이머' : isMemoryDrill ? '암기 드릴' : isDrill ? '복싱 드릴' : '실전 훈련'}</Text>
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {meta.routineName}
               </Text>
@@ -910,9 +1165,26 @@ export function TimerScreen(props: TimerScreenProps) {
             </View>
           </View>
 
-          {/* 콤보 콜아웃 배너 / 드릴 배너 / 코치 한마디 (자율 모드에서는 중립 안내만) */}
+          {/* 콤보 콜아웃 배너 / 드릴 배너 / 암기 드릴 배너 / 코치 한마디 (자율 모드에서는 중립 안내만) */}
           <View style={styles.cueArea}>
-            {!isFree && isDrill && drillSnap ? (
+            {!isFree && isDrill && isMemoryDrill && activeMemoryDrill && memorySnap ? (
+              <Animated.View
+                style={[
+                  styles.comboBanner,
+                  styles.memoryBanner,
+                  memorySnap.roundKind === 'guide' ? styles.memoryBannerGuide : styles.memoryBannerSignal,
+                  { opacity: 1, transform: [{ scale: comboPop }] },
+                ]}
+              >
+                <MemoryRoundBanner
+                  drill={activeMemoryDrill}
+                  snap={memorySnap}
+                  coachId={selectedCoachId}
+                  hintVisible={hintVisible}
+                  onToggleHint={toggleHint}
+                />
+              </Animated.View>
+            ) : !isFree && isDrill && drillSnap ? (
               <Animated.View
                 style={[
                   styles.comboBanner,
@@ -1066,11 +1338,29 @@ export function TimerScreen(props: TimerScreenProps) {
               {isDrill ? (
                 <View style={styles.drillPicker}>
                   <Text style={styles.modeBlockLabel}>드릴 선택</Text>
-                  <DrillCards
-                    variant="compact"
-                    selectedDrillId={meta.drillId ?? timer.config.drillId ?? selectedDrillId}
-                    onSelect={applyDrill}
-                  />
+                  <DrillKindTabs value={drillTab} onChange={setDrillTab} />
+                  {drillTab === 'memory' ? (
+                    <MemoryDrillCards
+                      variant="compact"
+                      selectedDrillId={activeDrillId ?? null}
+                      onSelect={applyMemoryDrill}
+                    />
+                  ) : (
+                    <DrillCards
+                      variant="compact"
+                      selectedDrillId={activeDrillId ?? null}
+                      onSelect={applyDrill}
+                    />
+                  )}
+                  {isMemoryDrill && activeMemoryDrill ? (
+                    <MemoryDrillSettingsPanel
+                      drill={activeMemoryDrill}
+                      config={timer.config}
+                      onToggleKind={handleToggleMemoryKind}
+                      onAdjustSignal={handleAdjustMemorySignal}
+                      onOpenBriefing={() => setBriefingVisible(true)}
+                    />
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -1121,7 +1411,9 @@ export function TimerScreen(props: TimerScreenProps) {
                       <Text style={styles.summaryTitle}>
                         {summary!.completed
                           ? summary!.drillId
-                            ? '드릴 완주!'
+                            ? isMemoryDrillId(summary!.drillId)
+                              ? '암기 드릴 완주!'
+                              : '드릴 완주!'
                             : '라운드 완주!'
                           : '훈련 종료'}
                       </Text>
@@ -1130,7 +1422,7 @@ export function TimerScreen(props: TimerScreenProps) {
                         {isFree
                           ? '코치 없음'
                           : summary!.drillId
-                            ? `드릴 · ${getCoach(summary!.coachId).name}`
+                            ? `${isMemoryDrillId(summary!.drillId) ? '암기 드릴' : '드릴'} · ${getCoach(summary!.coachId).name}`
                             : getCoach(summary!.coachId).name}
                       </Text>
                     </View>
@@ -1190,7 +1482,7 @@ export function TimerScreen(props: TimerScreenProps) {
             ) : isIdle ? (
               <>
                 <AppButton
-                  label="훈련 시작"
+                  label={isMemoryDrill ? '암기 브리핑 · 시작' : '훈련 시작'}
                   variant="primary"
                   icon="play"
                   onPress={handleStart}
@@ -1253,9 +1545,11 @@ export function TimerScreen(props: TimerScreenProps) {
               {'\n'}
               {isFree
                 ? '자율 모드 · 코치 음성·콤보 콜아웃·자막 없이 라운드·휴식 벨만 울려요'
-                : isDrill
-                  ? `드릴 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} · 보이스 ${COACH_VOICE_NAMES[selectedCoachId]} (${coach.name})`
-                  : `콤보 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} (기본 휴식 ${LEVEL_TEMPO_PROFILE[meta.level].defaultGapSec}초)`}
+                : isMemoryDrill && activeMemoryDrill
+                  ? `암기 드릴 · ${activeMemoryDrill.sequence.length}수 시퀀스 · 1R 가이드 → 2R 신호만 → 3R 실전 속도 · 보이스 ${COACH_VOICE_NAMES[selectedCoachId]} (${coach.name})`
+                  : isDrill
+                    ? `드릴 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} · 보이스 ${COACH_VOICE_NAMES[selectedCoachId]} (${coach.name})`
+                    : `콤보 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} (기본 휴식 ${LEVEL_TEMPO_PROFILE[meta.level].defaultGapSec}초)`}
             </Text>
           ) : null}
         </View>
@@ -1267,6 +1561,15 @@ export function TimerScreen(props: TimerScreenProps) {
         level={meta.level}
         onClose={() => setConfigModalVisible(false)}
         onApply={handleApplyConfig}
+      />
+
+      <MemoryBriefingModal
+        visible={briefingVisible}
+        drill={isMemoryDrill ? activeMemoryDrill ?? null : null}
+        config={timer.config}
+        coachId={selectedCoachId}
+        onClose={handleBriefingClose}
+        onStart={handleBriefingStart}
       />
     </View>
   );
@@ -1324,6 +1627,9 @@ const styles = StyleSheet.create({
   modeOptionText: { color: colors.textDim, fontSize: 12.5, fontWeight: '700', marginLeft: 5 },
   modeOptionTextActive: { color: colors.accentText, fontWeight: '900' },
   drillPicker: { marginTop: spacing.md },
+  memoryBanner: { flexDirection: 'column', alignItems: 'stretch' },
+  memoryBannerGuide: { borderColor: '#5CC8FF' },
+  memoryBannerSignal: { borderColor: colors.accent },
   drillBannerBurst: { borderColor: colors.danger },
   drillBannerRecover: { borderColor: colors.accent },
   drillKickerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

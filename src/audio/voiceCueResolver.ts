@@ -7,8 +7,9 @@
  * cueKey 형식
  *   - 'combo:<comboId>'  예) 'combo:b-1-2'
  *   - 'drill:<cueKey>'   예) 'drill:slip'
+ *   - 'memory:<cueKey>'  예) 'memory:straight' (암기 드릴 전용 단어 큐 3종 — PR #13 큐 13종과 별도)
  *   - 'clapper_10s' (또는 'clapper')
- *   - 접두사 없는 맨몸 키는 콤보 id → 드릴 큐 키 순으로 해석한다.
+ *   - 접두사 없는 맨몸 키는 콤보 id → 드릴 큐 키 → 암기 단어 큐 키 순으로 해석한다.
  *
  * 해당 코치 팩에 큐가 없거나 coachId 가 잘못됐으면 기본(관장님 · Charon) 팩으로 안전하게 폴백한다.
  */
@@ -16,7 +17,7 @@
 import { DEFAULT_COACH_ID, isCoachId } from '../core/coaches';
 import type { CoachId } from '../core/types';
 
-export type VoiceCueKind = 'combo' | 'clapper' | 'drill';
+export type VoiceCueKind = 'combo' | 'clapper' | 'drill' | 'memory';
 
 export interface ParsedVoiceCueKey {
   kind: VoiceCueKind;
@@ -30,6 +31,8 @@ export interface VoicePackBase<T = number> {
   combos: Record<string, T>;
   clapper: T;
   drillCues: Record<string, T>;
+  /** 암기 드릴 전용 단어 큐 3종 (선택 — 없으면 암기 큐만 폴백 불가) */
+  memoryCues?: Record<string, T>;
 }
 
 export interface ResolvedCoachCueAudio<T = number> {
@@ -53,7 +56,7 @@ function hasOwn(obj: Record<string, unknown>, key: string): boolean {
 
 export function parseVoiceCueKey(
   cueKey: string | null | undefined,
-  defaultPack?: Pick<VoicePackBase<unknown>, 'combos' | 'drillCues'>,
+  defaultPack?: Pick<VoicePackBase<unknown>, 'combos' | 'drillCues' | 'memoryCues'>,
 ): ParsedVoiceCueKey | null {
   if (typeof cueKey !== 'string') return null;
   const key = cueKey.trim();
@@ -73,9 +76,16 @@ export function parseVoiceCueKey(
     if (defaultPack && !hasOwn(defaultPack.drillCues, id)) return null;
     return { kind: 'drill', id };
   }
+  if (key.startsWith('memory:')) {
+    const id = key.slice('memory:'.length);
+    if (!id) return null;
+    if (defaultPack && !hasOwn(defaultPack.memoryCues ?? {}, id)) return null;
+    return { kind: 'memory', id };
+  }
   if (!defaultPack) return null;
   if (hasOwn(defaultPack.combos, key)) return { kind: 'combo', id: key };
   if (hasOwn(defaultPack.drillCues, key)) return { kind: 'drill', id: key };
+  if (hasOwn(defaultPack.memoryCues ?? {}, key)) return { kind: 'memory', id: key };
   return null;
 }
 
@@ -84,6 +94,10 @@ function lookupPackAsset<T>(
   parsed: ParsedVoiceCueKey,
 ): T | undefined {
   if (parsed.kind === 'clapper') return pack.clapper;
+  if (parsed.kind === 'memory') {
+    const mem = pack.memoryCues;
+    return mem && hasOwn(mem as Record<string, unknown>, parsed.id) ? mem[parsed.id] : undefined;
+  }
   const map = parsed.kind === 'combo' ? pack.combos : pack.drillCues;
   return hasOwn(map as Record<string, unknown>, parsed.id) ? map[parsed.id] : undefined;
 }
