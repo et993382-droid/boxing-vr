@@ -127,7 +127,7 @@ class CoachVoicePlayer {
     return this.playCue(coachId, `drill:${cueKey}`);
   }
 
-  /** 암기 드릴 전용 단어 큐 재생 (선택한 코치 보이스 팩 — 스트레이트! · 훅! · 위빙!) */
+  /** 암기 드릴 전용 단어 큐 재생 (선택한 코치 보이스 팩 — 투! · 훅! · 위빙!) */
   playMemoryCue(cueKey: MemoryCueKey | string, coachId?: CoachId | string | null): boolean {
     return this.playCue(coachId, `memory:${cueKey}`);
   }

@@ -87,12 +87,13 @@ assets/voices/
 
 | key (`memory:<key>`) | 문구 | 관장님 `Charon` | 상명 `Sadachbia` | 원형 `ko-kr-storyteller-1` | 진우 `ko-kr-podcaster-9` |
 |---|---|---:|---:|---:|---:|
-| `straight` | 스트레이트! | 635ms · 5,804B | 880ms · 7,724B | 630ms · 5,804B | 630ms · 5,804B |
+| `straight` | 투! | 250ms · 2,732B | 279ms · 2,924B | 267ms · 2,924B | 332ms · 3,308B |
 | `hook` | 훅! | 190ms · 2,156B | 460ms · 4,460B | 240ms · 2,540B | 270ms · 2,924B |
 | `weave` | 위빙! | 590ms · 5,420B | 390ms · 3,884B | 400ms · 3,884B | 490ms · 4,652B |
 
 - 경로: 관장님 `assets/voices/memory/<key>.mp3` · 나머지 `assets/voices/packs/<coach>/memory/<key>.mp3`
-- 포맷: MP3 · 24kHz · mono · 64kbps, 앞뒤 무음 트리밍 (기존 드릴 큐와 동일) · **합계 12파일 · 55,056B (약 53.8KB)**
+- 포맷: MP3 · 24kHz · mono · 64kbps, 앞뒤 무음 트리밍 (기존 드릴 큐와 동일) · **합계 12파일 · 41,808B (약 40.8KB)**
+- 2026-12-29 표기 통일: `스트레이트` → `투` — `memory:straight` 4파일을 각 코치 보이스로 **`"투!"`** 재합성(앞뒤 무음 20ms 여백 트림 → 각 코치 팩 볼륨 기준(관장님 −17.1 · 상명 −16.9 · 원형 −16.4 · 진우 −16.3 dB mean)으로 균일화, true peak ≤ −1.5 dBFS). 다른 208파일은 변경 없음.
 - 메타: `voiceDurations.ts` 의 `MEMORY_CUE_DURATION_MS` · `getMemoryCueDurationMs(coachId, key)` / `voiceManifest.ts` 의 `memoryCues` / `voiceAssets.ts` 의 `VOICE_PACKS[coach].memoryCues`
 - 큐 해석: `voiceCueResolver.ts` 의 `parseVoiceCueKey('memory:straight')` → `{ kind: 'memory', id: 'straight' }` (기존 코치 팩에 없으면 기본 관장님 팩으로 폴백)
 - 재생: `announceMemoryCue(key, coachId)` · `announceMemoryStep(step, coachId)` (`voicePlayer.ts`)
@@ -102,10 +103,10 @@ assets/voices/
 
 | id | 이름 | 난이도 | 추천 코치 | 외울 시퀀스 | 기본 구성 |
 |---|---|---|---|---|---|
-| `memory_basic` | 기본 원투·회피 암기 | 입문 | 상명코치 | 잽 → 스트레이트 → 슬립 → 스트레이트 → 훅 → 가드 (6수) | 3R × 2분 · 45초 휴식 |
-| `memory_counter` | 카운터 체인 암기 | 중급 | 원형코치 | 슬립 → 스트레이트 → 훅 → 롤링 → 바디 훅 → 스트레이트 (6수) | 3R × 2분 · 60초 휴식 |
-| `memory_combo7` | 풀 콤보 7수 암기 | 중급 | 관장님 | 잽 → 잽 → 스트레이트 → 훅 → 덕킹 → 스트레이트 → 훅 (7수) | 3R × 2분 · 60초 휴식 |
-| `memory_finish8` | 시합용 8수 피니시 | 고급 | 진우코치 | 원투 → 바디 훅 → 훅 → 위빙 → 스트레이트 → 훅 → 스텝백 → 가드 (8수) | 3R × 2분 · 60초 휴식 |
+| `memory_basic` | 기본 원투·회피 암기 | 입문 | 상명코치 | 잽 → 투 → 슬립 → 투 → 훅 → 가드 (6수) | 3R × 2분 · 45초 휴식 |
+| `memory_counter` | 카운터 체인 암기 | 중급 | 원형코치 | 슬립 → 투 → 훅 → 롤링 → 바디 훅 → 투 (6수) | 3R × 2분 · 60초 휴식 |
+| `memory_combo7` | 풀 콤보 7수 암기 | 중급 | 관장님 | 잽 → 잽 → 투 → 훅 → 덕킹 → 투 → 훅 (7수) | 3R × 2분 · 60초 휴식 |
+| `memory_finish8` | 시합용 8수 피니시 | 고급 | 진우코치 | 원투 → 바디 훅 → 훅 → 위빙 → 투 → 훅 → 스텝백 → 가드 (8수) | 3R × 2분 · 60초 휴식 |
 
 - **1R 익히기 (가이드 ON)**: 시퀀스 칩 + 코치가 천천히 동작을 하나씩 호출 (음성 길이 + 동작 시간 + 1R 가이드 간격, 기본 = 난이도 휴식)
 - **2R 암기 테스트 (신호만!)**: 동작 자막·음성 OFF. 라운드 시작 후 3초 떠올리기(`MEMORY_SIGNAL_LEAD_MS`) 뒤 첫 전환 벨, 이후 기본 6초 간격 비프(`combo_tick`)만 — 화면에는 `외운 시퀀스 실행!` + `신호 N/M` + 진행바 + `[힌트 보기]`(3초 잠깐 표시)만

@@ -42,15 +42,15 @@ const CUSTOM: Combo = {
 describe('combos — 펀치 토큰 사전', () => {
   it('배지/라벨/콜아웃 표기가 명세와 일치한다', () => {
     expect(PUNCH_TOKENS.jab).toMatchObject({ badge: '1', label: '쨉', callout: '원', kind: 'punch' });
-    expect(PUNCH_TOKENS.straight).toMatchObject({ badge: '2', label: '스트레이트', callout: '투', kind: 'punch' });
+    expect(PUNCH_TOKENS.straight).toMatchObject({ badge: '2', label: '투', callout: '투', kind: 'punch' });
     expect(PUNCH_TOKENS.hook).toMatchObject({ badge: '3', label: '훅', callout: '훅', kind: 'punch' });
     expect(PUNCH_TOKENS.upper).toMatchObject({ badge: '4', label: '어퍼', callout: '어퍼', kind: 'punch' });
     expect(PUNCH_TOKENS.slip).toMatchObject({ badge: 'SL', label: '슬립', callout: '슬립', kind: 'defense' });
     expect(PUNCH_TOKENS.weave).toMatchObject({ badge: 'WV', label: '위빙', callout: '위빙', kind: 'defense' });
     expect(PUNCH_TOKEN_ORDER).toEqual(['jab', 'straight', 'hook', 'upper', 'slip', 'weave']);
-    expect(tokenBadgeText('straight')).toBe('2 스트레이트');
+    expect(tokenBadgeText('straight')).toBe('2 투');
     expect(tokenBadgeText('slip')).toBe('SL 슬립');
-    expect(comboTokenBadges(['jab', 'straight', 'hook'])).toEqual(['1 쨉', '2 스트레이트', '3 훅']);
+    expect(comboTokenBadges(['jab', 'straight', 'hook'])).toEqual(['1 쨉', '2 투', '3 훅']);
     expect(comboBadgeSummary({ tokens: ['jab', 'straight', 'hook'] })).toBe('1 · 2 · 3');
   });
 

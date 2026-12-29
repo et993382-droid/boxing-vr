@@ -15,7 +15,7 @@ export interface VoicePackManifest {
   combos: Record<string, string>;
   clapper: string;
   drillCues: Record<string, string>;
-  /** 암기 드릴 전용 단어 큐 3종 (기존 50종과 별도 — 스트레이트! · 훅! · 위빙!) */
+  /** 암기 드릴 전용 단어 큐 3종 (기존 50종과 별도 — 투! · 훅! · 위빙!) */
   memoryCues: Record<string, string>;
 }
 

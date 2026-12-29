@@ -2,7 +2,7 @@
  * 한국어 복싱 콤보 사전 + 펀치 토큰/내 콤보 생성 순수 로직.
  *
  * - 레벨(입문/중급/고급)별 콤보 12종씩 총 36종
- * - 펀치 번호 배지: 1 쨉 · 2 스트레이트 · 3 훅 · 4 어퍼 · SL 슬립 · WV 위빙
+ * - 펀치 번호 배지: 1 쨉 · 2 투 · 3 훅 · 4 어퍼 · SL 슬립 · WV 위빙
  * - 콜아웃 표기: 원 · 투 · 훅! (TTS 도 같은 표기를 읽는다)
  */
 
@@ -12,7 +12,7 @@ export interface PunchTokenInfo {
   id: PunchTokenId;
   /** 배지 숫자/약어 (1, 2, 3, 4, SL, WV) */
   badge: string;
-  /** 동작 이름 (쨉, 스트레이트, ...) */
+  /** 동작 이름 (쨉, 투, ...) */
   label: string;
   /** 콤보 콜아웃 표기 (원, 투, ...) */
   callout: string;
@@ -22,7 +22,7 @@ export interface PunchTokenInfo {
 
 export const PUNCH_TOKENS: Record<PunchTokenId, PunchTokenInfo> = {
   jab: { id: 'jab', badge: '1', label: '쨉', callout: '원', kind: 'punch' },
-  straight: { id: 'straight', badge: '2', label: '스트레이트', callout: '투', kind: 'punch' },
+  straight: { id: 'straight', badge: '2', label: '투', callout: '투', kind: 'punch' },
   hook: { id: 'hook', badge: '3', label: '훅', callout: '훅', kind: 'punch' },
   upper: { id: 'upper', badge: '4', label: '어퍼', callout: '어퍼', kind: 'punch' },
   slip: { id: 'slip', badge: 'SL', label: '슬립', callout: '슬립', kind: 'defense' },
@@ -62,7 +62,7 @@ const BEGINNER_COMBOS: Combo[] = [
     level: 'beginner',
     name: '원 · 투',
     tokens: ['jab', 'straight'],
-    hint: '잽으로 거리를 재고, 스트레이트로 직선을 꽂아!',
+    hint: '잽으로 거리를 재고, 투로 직선을 꽂아!',
     coachIds: ['sangmyung', 'gwanjang'],
   },
   {
@@ -78,7 +78,7 @@ const BEGINNER_COMBOS: Combo[] = [
     level: 'beginner',
     name: '더블 잽 · 투',
     tokens: ['jab', 'jab', 'straight'],
-    hint: '잽-잽으로 리듬을 만든 뒤 스트레이트로 마무리.',
+    hint: '잽-잽으로 리듬을 만든 뒤 투로 마무리.',
     coachIds: ['sangmyung', 'jinwoo'],
   },
   {
@@ -102,7 +102,7 @@ const BEGINNER_COMBOS: Combo[] = [
     level: 'beginner',
     name: '투 · 훅',
     tokens: ['straight', 'hook'],
-    hint: '스트레이트 뒤 자연스럽게 훅으로 연결해.',
+    hint: '투 뒤 자연스럽게 훅으로 연결해.',
     coachIds: ['gwanjang'],
   },
   {
@@ -161,7 +161,7 @@ const INTERMEDIATE_COMBOS: Combo[] = [
     level: 'intermediate',
     name: '원 · 투 · 훅 · 투',
     tokens: ['jab', 'straight', 'hook', 'straight'],
-    hint: '1-2-3 뒤 스트레이트로 한 번 더 밀어붙여.',
+    hint: '1-2-3 뒤 투로 한 번 더 밀어붙여.',
     coachIds: ['sangmyung', 'gwanjang'],
   },
   {
@@ -249,7 +249,7 @@ const INTERMEDIATE_COMBOS: Combo[] = [
     level: 'intermediate',
     name: '원 · 어퍼 · 원 · 투',
     tokens: ['jab', 'upper', 'jab', 'straight'],
-    hint: '어퍼 뒤 잽으로 끊고 스트레이트로 마무리.',
+    hint: '어퍼 뒤 잽으로 끊고 투로 마무리.',
     coachIds: ['gwanjang', 'sangmyung'],
   },
 ];
