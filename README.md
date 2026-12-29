@@ -50,15 +50,18 @@
   - 스탠다드 복싱 · `3분 × 3R` · 휴식 `60초` · 중급
   - HIIT 폭풍 연타 · `30초 × 6R` · 휴식 `20초` · 고강도
   - 스파링 대비 · `2분 × 5R` · 휴식 `45초` · 고급
-- **복싱 드릴 4종** 카드 — 난이도/추천 코치 태그 · 한 줄 설명 · 구성 배지 · `시작` 액션
-  - 잽·스텝 기본기(`jab_step`, 입문, 상명코치 추천) · 디펜스·카운터(`defense_counter`, 중급, 원형코치 추천)
-  - 콤보 사다리(`combo_ladder`, 중급, 관장님 추천) · 피니시 버스트(`finish_burst`, 고급, 진우코치 추천)
+- **복싱 드릴 — `암기 드릴` ↔ `가이드 드릴` 탭** 으로 구분
+  - **암기 드릴 4종** (`암기 드릴` 배지 · 탭하면 프리뷰 브리핑을 먼저 보여 준다): 기본 원투·회피 암기(`memory_basic`, 입문, 상명코치) · 카운터 체인 암기(`memory_counter`, 중급, 원형코치) · 풀 콤보 7수 암기(`memory_combo7`, 중급, 관장님) · 시합용 8수 피니시(`memory_finish8`, 고급, 진우코치). 카드에 외울 시퀀스를 한 줄로 보여 주고, 탭하면 **암기 브리핑(프리뷰) 모달**에서 큰 시퀀스 칩 · `미리 듣기`(순서대로 코치 목소리) · `외웠어요, 시작!` 버튼을 제공한다
+  - **가이드 드릴 4종** — 실시간 콜아웃 루틴(PR #13 그대로) — 난이도/추천 코치 태그 · 한 줄 설명 · 구성 배지 · `시작` 액션
+    - 잽·스텝 기본기(`jab_step`, 입문, 상명코치 추천) · 디펜스·카운터(`defense_counter`, 중급, 원형코치 추천)
+    - 콤보 사다리(`combo_ladder`, 중급, 관장님 추천) · 피니시 버스트(`finish_burst`, 고급, 진우코치 추천)
 - **자율 쉐도우** 카드 — 코치 없이 내 페이스로 하는 자유 타이머. 탭하면 자동 시작 없이 자율 모드 대기 화면이 열려 라운드·휴식·라운드 수를 먼저 조정할 수 있다
 
 ### 2) 타이머 (`TimerScreen` — 실전 훈련)
 - `react-native-svg` 원형 진행 링 + 굵은 tabular 숫자(`03:00`) + 페이즈 배지(`준비` / `라운드` / `휴식` / `완료` / `일시정지`)
 - **실시간 콤보 콜아웃 배너**: **난이도에 따라 콤보 템포가 자동으로 조절**된다 — 첫 콤보는 입문 2.2초 · 중급 1.5초 · 고급 1.2초 뒤, 이후 **방금 부른 콤보의 실제 소요 시간(녹음 음성 길이 + 난이도별 동작 시간 + 콤보 간 휴식)만큼만 확보하고 바로 다음 콤보로 넘어간다**(라운드 종료 1.8초 전까지). 음성 재생 속도는 1.0x 그대로 두고 동작·휴식 간격만 조절한다. `원 · 투 · 훅!` 이 크게 번쩍 등장 — 선택 코치 미니 아바타 + 한 줄 힌트 + `combo_tick.wav` + 햅틱(`expo-haptics`) + 선택형 **실제 코치 음성**(4인 코치별 보이스 팩 — 관장님 `Charon` · 상명 `ko-kr-assistant-5` · 원형 `ko-kr-storyteller-1` · 진우 `ko-kr-podcaster-9`)
-- **복싱 드릴 모드** — 대기 화면 `모드` 칩의 `드릴`(코치 ↔ 드릴 ↔ 자율)을 고르면 4종 드릴 카드가 나온다. 진행 중에는 드릴명·단계/세트(`버스트 3/6`, `사다리 3타 구간`)·현재 동작 자막이 배너로 표시되고, 피니시 버스트는 `BURST` / `RECOVER` 배지 + 진행바 + 3·2·1 카운트다운 + 전환 벨(`bell_transition.wav`) + 햅틱이 함께 나온다. 완료 세션은 옵셔널 `drillId` 로 기록·동기화된다 (기존 스키마 호환)
+- **복싱 드릴 모드(가이드 드릴)** — 대기 화면 `모드` 칩의 `드릴`(코치 ↔ 드릴 ↔ 자율)을 고르면 `암기 드릴` ↔ `가이드 드릴` 탭과 4종 드릴 카드가 나온다. 진행 중에는 드릴명·단계/세트(`버스트 3/6`, `사다리 3타 구간`)·현재 동작 자막이 배너로 표시되고, 피니시 버스트는 `BURST` / `RECOVER` 배지 + 진행바 + 3·2·1 카운트다운 + 전환 벨(`bell_transition.wav`) + 햅틱이 함께 나온다. 완료 세션은 옵셔널 `drillId` 로 기록·동기화된다 (기존 스키마 호환)
+- **암기 드릴 모드(Memory Drill, PR #14)** — 진짜 체육관식 "외워서 치는" 드릴. 대기 화면의 `암기 드릴` 탭에서 4종 중 고르면 **암기 브리핑(프리뷰) 모달**이 먼저 뜬다 — 오늘 외울 전체 시퀀스를 큰 칩/흐름도로 보여 주고, `미리 듣기`(코치 목소리로 순서대로 읽기 · 칩 강조)와 `외웠어요, 시작!` 버튼을 제공한다. 라운드는 기본 3R: **1R 익히기(가이드 ON — 시퀀스 칩 + 코치가 천천히 하나씩 호출) → 2R 암기 테스트(자막·음성 OFF, 시작 후 3초 떠올리기 뒤 신호만 — 기본 6초 간격) → 3R 실전 속도(신호만 + 기본 4초 빠른 신호)**. 신호만 라운드 배너에는 `외운 시퀀스 실행!` + `신호 N/M` 배지 + 다음 신호 진행바 + `힌트 보기` 토글(탭하면 3초 잠깐 보여 주고 다시 숨김)만 뜨고 동작 자막은 절대 노출하지 않는다. 대기 화면에서 라운드별 `가이드 ↔ 신호만` 전환과 신호 간격(3~10초)을 직접 바꿀 수 있다. 완료 세션은 기존 `drillId` (`memory_*`) · `drillName` 으로 기록·동기화된다
 - **자율 쉐도우(Free Shadow) 모드** — 대기 화면의 `모드` 칩(`코치` ↔ `드릴` ↔ `자율`)이나 설정 모달의 `훈련 모드`에서 전환. 자율 모드에서는 **코치 음성·콤보 콜아웃·콤보 자막 배너·코치 한마디가 완전히 꺼지고** 라운드 시작 벨 · 10초 전 딱딱이 · 휴식/종료 신호만 울린다(음성 토글도 숨김). 화면에는 `자율 쉐도우 · 코치 없음` 배지가 표시되고, `음성 안내 없이` 라운드·휴식·라운드 수만 직접 정해 쓸 수 있다. 기록은 기존 스키마 그대로 `자율 쉐도우` 루틴명으로 저장·동기화된다
 - **토글 3종** (전역 저장 · 자율 모드에서는 음성 토글 숨김)
   - 소리 ON/OFF (`expo-audio`)
@@ -102,9 +105,9 @@ npm run sounds:check  # python3 scripts/validate_sounds.py — 형식/길이/피
 
 ---
 
-## 3-1. 실제 코치 음성 — 4인 코치별 보이스 팩 200종 (사전 녹음 MP3)
+## 3-1. 실제 코치 음성 — 4인 코치별 보이스 팩 200종 + 암기 드릴 단어 큐 12종 (사전 녹음 MP3)
 
-`expo-speech` 기계음 대신 실제 코치처럼 말하는 한국어 음성을 앱에 내장합니다. **4인 코치마다 보이스 팩이 다릅니다** — 관장님은 기존 `Charon` 37종을 그대로 쓰고, 상명(`ko-kr-assistant-5`) · 원형(`ko-kr-storyteller-1`) · 진우(`ko-kr-podcaster-9`)는 각 코치의 콤보 36 + 10초 콜아웃 + 드릴 큐 13종을 새로 합성했습니다. 자세한 표·경로·용량은 [`docs/voice-packs.md`](docs/voice-packs.md) 참조.
+`expo-speech` 기계음 대신 실제 코치처럼 말하는 한국어 음성을 앱에 내장합니다. **4인 코치마다 보이스 팩이 다릅니다** — 관장님은 기존 `Charon` 37종을 그대로 쓰고, 상명(`ko-kr-assistant-5`) · 원형(`ko-kr-storyteller-1`) · 진우(`ko-kr-podcaster-9`)는 각 코치의 콤보 36 + 10초 콜아웃 + 드릴 큐 13종을 새로 합성했습니다. 여기에 PR #14 암기 드릴이 쓰는 **단어 큐 3종(스트레이트! · 훅! · 위빙!) × 4인 = 12파일**을 같은 4인 톤으로 추가했습니다(기존 200파일은 경로·내용 그대로, 별도 `memory:` 네임스페이스). 자세한 표·경로·용량은 [`docs/voice-packs.md`](docs/voice-packs.md) 참조.
 - `src/audio/voiceAssets.ts` : `voicePackByCoach[coachId]` · `resolveCoachCueAudio(coachId, cueKey)` (없는 코치 팩은 기본 `Charon`으로 안전 폴백)
 - `src/audio/voiceDurations.ts` : 코치별 실측 길이 — 콤보 템포·드릴 타임라인이 선택 코치의 음성 길이에 맞춰진다
 
@@ -162,7 +165,7 @@ app.json                     # 표시 이름 "OK복싱 트레이너", splash/ada
 assets/
   coaches/                   # 코치 4인 512×512 PNG (coach_gwanjang/sangmyung/wonhyung/jinwoo)
   sounds/                    # bell_start · bell_end · clapper_10s · combo_tick (48kHz WAV)
-  voices/                    # 코치별 보이스 팩 200종 (combos/*.mp3 · drills/*.mp3 · clapper_10s.mp3 · packs/<coach>/…, 24kHz mono 64kbps)
+  voices/                    # 코치별 보이스 팩 200종 (combos/*.mp3 · drills/*.mp3 · clapper_10s.mp3 · packs/<coach>/…) + 암기 드릴 단어 큐 12종 (memory/*.mp3 · packs/<coach>/memory/*.mp3, 24kHz mono 64kbps)
   icon.png · adaptive-icon.png · splash.png   # 다크 스튜디오 톤으로 갱신
 scripts/
   generate_sounds.py         # 사운드 5종 합성 (표준 라이브러리)
@@ -176,6 +179,9 @@ src/
     combos.ts                # 펀치 토큰 · 콤보 사전 36종 · 내 콤보 검증/생성
     comboPicker.ts           # 코치·레벨별 콤보 선택기 (coachBias, 직전 콤보 회피, 시드 RNG)
     comboCallout.ts          # 난이도별 콤보 콜아웃 스케줄러 (음성 길이+동작+휴식, LEVEL_TEMPO_PROFILE)
+    drillIds.ts              # 드릴 id 8종 판별 (가이드 4 + 암기 4)
+    drills.ts                # 가이드 드릴 4종 타임라인 엔진 (실시간 콜아웃)
+    memoryDrills.ts          # 암기 드릴 4종 시퀀스·1R 가이드/2R·3R 신호만 타임라인·스냅샷·미리 듣기 순서표
     freeShadow.ts            # 자율 쉐도우 모드 헬퍼 (코치 개입 차단·콜아웃 게이트·루틴명 규칙)
     timerMachine.ts          # 타이머 상태 머신 (ready→round→rest→finished, clapper, sets, skip)
     punchDetector.ts         # 가속도계 펀치 스파이크 감지기 (저역통과 중력 추정 + 쿨다운 + 재무장)
@@ -194,14 +200,15 @@ src/
   sync/                      # (선택) 클라우드 동기화 — syncEngine(LWW) · syncApi · syncStorage · useCloudSync
   ui/
     BottomTabBar.tsx · HomeScreen.tsx · TimerScreen.tsx · TimerConfigModal.tsx
+    DrillCards.tsx · MemoryDrillCards.tsx · MemoryDrillUI.tsx
     CoachScreen.tsx · HistoryScreen.tsx · AccountSyncCard.tsx · ErrorBoundary.tsx · components.tsx
 aws/                         # (선택) AWS SAM 백엔드 — Cognito(Google·카카오) + 네이버 로그인 어댑터 + DynamoDB 동기화
   template.yaml · src/(handler · auth · sync · db · http).mjs · test/*.test.mjs · samconfig.toml.example
 docs/aws-auth-setup.md       # Google·카카오 콘솔 → sam deploy → 앱 .env/EAS 빌드 가이드
 .env.example                 # EXPO_PUBLIC_* 클라우드 환경변수 예시
-tests/                       # Vitest 17파일 257테스트
+tests/                       # Vitest 20파일 345테스트
   timerMachine · streak · combos · comboPicker · comboCallout · freeShadow · voicePlayer
-  punchDetector · storage · metrics · assets · authConfig · authOauth · syncEngine · syncApi · ga4 · tts
+  drills · memoryDrills · punchDetector · storage · metrics · assets · authConfig · authOauth · authNaver · syncEngine · syncApi · ga4 · tts
 ```
 
 ---

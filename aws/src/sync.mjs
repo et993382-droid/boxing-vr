@@ -22,7 +22,11 @@ import { gsi1Sk, TOMBSTONE_TTL_SECONDS } from './db.mjs';
 export const COACH_IDS = ['gwanjang', 'sangmyung', 'wonhyung', 'jinwoo'];
 export const LEVELS = ['beginner', 'intermediate', 'advanced'];
 export const PUNCH_TOKENS = ['jab', 'straight', 'hook', 'upper', 'slip', 'weave'];
-export const DRILL_IDS = ['jab_step', 'defense_counter', 'combo_ladder', 'finish_burst'];
+export const DRILL_IDS = [
+  'jab_step', 'defense_counter', 'combo_ladder', 'finish_burst',
+  // 암기 드릴 모드 (PR #14) — 시퀀스 먼저 보여 주고 신호만
+  'memory_basic', 'memory_counter', 'memory_combo7', 'memory_finish8',
+];
 
 export const MAX_SESSIONS = 300;
 export const MAX_CUSTOM_COMBOS = 30;

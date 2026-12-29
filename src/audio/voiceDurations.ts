@@ -12,7 +12,7 @@
  */
 
 import { isCoachId } from '../core/coaches';
-import type { CoachId, DrillCueKey } from '../core/types';
+import type { CoachId, DrillCueKey, MemoryCueKey } from '../core/types';
 
 export const DEFAULT_VOICE_COACH_ID: CoachId = 'gwanjang';
 
@@ -300,6 +300,17 @@ export const DRILL_CUE_DURATION_MS: Record<CoachId, Record<DrillCueKey, number>>
   },
 };
 
+/**
+ * 코치별 암기 드릴 전용 단어 큐 3종 실측 길이(ms)
+ * (기존 드릴 큐 13종과 별도 네임스페이스 — PR #13 보이스 팩 200파일은 그대로 둔다)
+ */
+export const MEMORY_CUE_DURATION_MS: Record<CoachId, Record<MemoryCueKey, number>> = {
+  gwanjang: { straight: 635, hook: 190, weave: 590 },
+  sangmyung: { straight: 700, hook: 381, weave: 490 },
+  wonhyung: { straight: 630, hook: 240, weave: 400 },
+  jinwoo: { straight: 630, hook: 270, weave: 490 },
+};
+
 function resolveCoachId(coachId?: CoachId | string | null): CoachId {
   return isCoachId(coachId) ? coachId : DEFAULT_VOICE_COACH_ID;
 }
@@ -337,6 +348,21 @@ export function getDrillCueDurationMs(
   if (Object.prototype.hasOwnProperty.call(pack, cueKey)) return (pack as Record<string, number>)[cueKey];
   if (coach !== DEFAULT_VOICE_COACH_ID) {
     const def = DRILL_CUE_DURATION_MS[DEFAULT_VOICE_COACH_ID] as Record<string, number>;
+    return Object.prototype.hasOwnProperty.call(def, cueKey) ? def[cueKey] : undefined;
+  }
+  return undefined;
+}
+
+/** 코치별 암기 드릴 단어 큐 길이(ms) — 없으면 기본(관장님) 팩에서 찾는다 */
+export function getMemoryCueDurationMs(
+  coachId: CoachId | string | null | undefined,
+  cueKey: MemoryCueKey | string,
+): number | undefined {
+  const coach = resolveCoachId(coachId);
+  const pack = MEMORY_CUE_DURATION_MS[coach] ?? MEMORY_CUE_DURATION_MS[DEFAULT_VOICE_COACH_ID];
+  if (Object.prototype.hasOwnProperty.call(pack, cueKey)) return (pack as Record<string, number>)[cueKey];
+  if (coach !== DEFAULT_VOICE_COACH_ID) {
+    const def = MEMORY_CUE_DURATION_MS[DEFAULT_VOICE_COACH_ID] as Record<string, number>;
     return Object.prototype.hasOwnProperty.call(def, cueKey) ? def[cueKey] : undefined;
   }
   return undefined;

@@ -10,13 +10,16 @@ import {
   COACH_VOICE_NAMES,
   COMBO_VOICE_DURATION_MS,
   DRILL_CUE_DURATION_MS,
+  MEMORY_CUE_DURATION_MS,
   getClapperVoiceDurationMs,
   getComboVoiceDurationMs,
   getDrillCueDurationMs,
+  getMemoryCueDurationMs,
 } from '../src/audio/voiceDurations';
 import { VOICE_PACK_MANIFEST } from '../src/audio/voiceManifest';
 import { resolveCoachCueFromPacks, parseVoiceCueKey, type VoicePackBase } from '../src/audio/voiceCueResolver';
 import { DRILL_CUE_KEYS, DRILLS } from '../src/core/drills';
+import { MEMORY_CUE_KEYS, MEMORY_DRILLS } from '../src/core/memoryDrills';
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -349,6 +352,102 @@ describe('assets — 4인 코치별 보이스 팩 (콤보 36 + 10초 + 드릴 13
     expect(DRILLS[2].defaultConfig).toMatchObject({ rounds: 1, roundSec: 210 });
     expect(DRILLS[3].defaultConfig).toMatchObject({ rounds: 1, roundSec: 180 });
     expect(DRILLS[3].compositionBadge).toContain('20초');
+  });
+});
+
+describe('assets — 암기 드릴 전용 단어 큐 3종 × 4인 코치 (별도 네임스페이스, 12파일)', () => {
+  it('4인 코치 매니페스트의 memoryCues 키가 3종과 맞고 12개 MP3 가 모두 존재·유효하다', () => {
+    const files = new Set<string>();
+    for (const coach of COACH_IDS) {
+      const pack = VOICE_PACK_MANIFEST[coach];
+      expect(Object.keys(pack.memoryCues).sort()).toEqual([...MEMORY_CUE_KEYS].sort());
+      for (const key of MEMORY_CUE_KEYS) {
+        files.add(pack.memoryCues[key]);
+      }
+    }
+    expect(files.size).toBe(12); // 3 × 4
+    expect([...files].every((rel) => /(^|\/)memory\/(straight|hook|weave)\.mp3$/.test(rel))).toBe(true);
+    let totalBytes = 0;
+    for (const rel of files) {
+      const file = path.join(ROOT, rel);
+      expect(fs.existsSync(file), rel).toBe(true);
+      const buf = fs.readFileSync(file);
+      expect(buf.length, rel).toBeGreaterThan(1500);
+      const isId3 = buf.subarray(0, 3).toString('ascii') === 'ID3';
+      const isFrameSync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+      expect(isId3 || isFrameSync, rel).toBe(true);
+      totalBytes += buf.length;
+    }
+    expect(totalBytes).toBeLessThanOrEqual(120 * 1024);
+  });
+
+  it('voiceAssets.ts 의 require 경로가 memoryCues 12파일과 1:1 로 대응하고, 실측 길이 메타데이터가 맞다', () => {
+    const manifestSrc = fs.readFileSync(path.join(ROOT, 'src', 'audio', 'voiceAssets.ts'), 'utf8');
+    for (const coach of COACH_IDS) {
+      const pack = VOICE_PACK_MANIFEST[coach];
+      for (const key of MEMORY_CUE_KEYS) {
+        const rel = pack.memoryCues[key];
+        expect(manifestSrc.includes(`'../../${rel}'`), rel).toBe(true);
+        expect(Object.keys(MEMORY_CUE_DURATION_MS[coach]).sort()).toEqual([...MEMORY_CUE_KEYS].sort());
+        const ms = getMemoryCueDurationMs(coach, key);
+        expect(ms, `${coach}/${key}`).toBe(MEMORY_CUE_DURATION_MS[coach][key]);
+        expect(ms!).toBeGreaterThanOrEqual(150);
+        expect(ms!).toBeLessThanOrEqual(3000);
+      }
+    }
+  });
+
+  it('resolveCoachCueFromPacks 는 memory:<key> 큐를 코치별로 고르고, 없으면 기본(관장님) 팩으로 폴백한다', () => {
+    const packs = Object.fromEntries(
+      COACH_IDS.map((coach) => {
+        const p = VOICE_PACK_MANIFEST[coach];
+        return [coach, { ...p } as VoicePackBase<string>];
+      }),
+    ) as Record<(typeof COACH_IDS)[number], VoicePackBase<string>>;
+    for (const key of MEMORY_CUE_KEYS) {
+      const chosen = COACH_IDS.map((coach) => resolveCoachCueFromPacks(packs, coach, `memory:${key}`));
+      expect(chosen.every((r) => r?.kind === 'memory' && r.id === key && !r.fallback)).toBe(true);
+      expect(new Set(chosen.map((r) => r?.asset)).size).toBe(4);
+    }
+    const partial = {
+      ...packs,
+      sangmyung: {
+        ...packs.sangmyung,
+        memoryCues: Object.fromEntries(
+          Object.entries(packs.sangmyung.memoryCues ?? {}).filter(([k]) => k !== 'hook'),
+        ),
+      },
+    } as typeof packs;
+    const fallback = resolveCoachCueFromPacks(partial, 'sangmyung', 'memory:hook');
+    expect(fallback?.coachId).toBe('gwanjang');
+    expect(fallback?.fallback).toBe(true);
+    expect(resolveCoachCueFromPacks(packs, 'gwanjang', 'memory:nope')).toBeNull();
+  });
+
+  it('암기 드릴 4종 정의 — 난이도·추천 코치·기본 설정·시퀀스 길이', () => {
+    expect(MEMORY_DRILLS.map((d) => d.id)).toEqual([
+      'memory_basic',
+      'memory_counter',
+      'memory_combo7',
+      'memory_finish8',
+    ]);
+    expect(MEMORY_DRILLS.map((d) => d.difficulty)).toEqual([
+      'beginner',
+      'intermediate',
+      'intermediate',
+      'advanced',
+    ]);
+    expect(MEMORY_DRILLS.map((d) => d.recommendedCoachId)).toEqual([
+      'sangmyung',
+      'wonhyung',
+      'gwanjang',
+      'jinwoo',
+    ]);
+    for (const d of MEMORY_DRILLS) {
+      expect(d.defaultConfig.mode).toBe('drill');
+      expect(d.defaultConfig.drillId).toBe(d.id);
+      expect(d.sequence.length).toBeGreaterThanOrEqual(6);
+    }
   });
 });
 

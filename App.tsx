@@ -25,6 +25,7 @@ import { HistoryScreen } from './src/ui/HistoryScreen';
 import type { TabKey } from './src/core/types';
 import type { Routine } from './src/core/routines';
 import type { DrillDefinition } from './src/core/drills';
+import type { MemoryDrillDefinition } from './src/core/memoryDrills';
 import { DEFAULT_TIMER_CONFIG } from './src/core/timerMachine';
 import { FREE_SHADOW_ROUTINE_NAME, createFreeShadowConfig } from './src/core/freeShadow';
 
@@ -66,7 +67,7 @@ export default function App() {
     setTab('timer');
   }, []);
 
-  // 복싱 드릴 4종: 홈의 드릴 카드를 누르면 해당 드릴 기본 설정으로 바로 시작한다
+  // 복싱 가이드 드릴 4종: 홈의 드릴 카드를 누르면 해당 드릴 기본 설정으로 바로 시작한다
   const startDrill = useCallback((drill: DrillDefinition) => {
     requestSeq.current += 1;
     setTimerRequest({
@@ -75,6 +76,20 @@ export default function App() {
       level: drill.difficulty,
       config: drill.defaultConfig,
       autoStart: true,
+      drillId: drill.id,
+    });
+    setTab('timer');
+  }, []);
+
+  // 암기 드릴 4종: 바로 시작하지 않고 '암기 브리핑(프리뷰)' 모달을 먼저 띄우는 대기 상태로 연다
+  const startMemoryDrill = useCallback((drill: MemoryDrillDefinition) => {
+    requestSeq.current += 1;
+    setTimerRequest({
+      nonce: requestSeq.current,
+      routineName: drill.name,
+      level: drill.difficulty,
+      config: drill.defaultConfig,
+      autoStart: false,
       drillId: drill.id,
     });
     setTab('timer');
@@ -115,6 +130,7 @@ export default function App() {
                     sessions={data.sessions}
                     onStartRoutine={startRoutine}
                     onStartDrill={startDrill}
+                    onStartMemoryDrill={startMemoryDrill}
                     onOpenCoach={openCoach}
                     onOpenFreeShadow={openFreeShadow}
                   />

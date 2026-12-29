@@ -15,6 +15,7 @@ import {
 } from '../core/timerMachine';
 import { LEVEL_LABELS, LEVEL_ORDER } from '../core/combos';
 import { LEVEL_TEMPO_PROFILE, resolveTempoLevel } from '../core/comboCallout';
+import { isMemoryDrillId } from '../core/drillIds';
 import type { Level, TimerConfig } from '../core/types';
 import { AppButton } from './components';
 
@@ -104,6 +105,7 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
   const tempoLevel = resolveTempoLevel(level);
   const levelProfile = LEVEL_TEMPO_PROFILE[tempoLevel];
   const isAutoGap = Math.abs(draft.comboIntervalSec - levelProfile.defaultGapSec) < 0.001;
+  const isMemoryDrill = draft.mode === 'drill' && isMemoryDrillId(draft.drillId);
 
   useEffect(() => {
     if (visible) setDraft(normalizeConfig(config));
@@ -220,7 +222,9 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
               <View style={styles.freeNote}>
                 <Ionicons name="barbell-outline" size={15} color={colors.accent} />
                 <Text style={styles.freeNoteText}>
-                  복싱 드릴 — 대기 화면의 드릴 카드 4장에서 종목을 고르세요. 난이도별 템포와 추천 코치 음성이 적용돼요.
+                  {isMemoryDrill
+                    ? '암기 드릴 — 대기 화면의 [암기 드릴] 탭에서 시퀀스를 고르세요. 1R 가이드 → 2R·3R 신호만(간격은 대기 화면에서 3~10초로 조절)으로 진행돼요.'
+                    : '복싱 드릴 — 대기 화면의 [가이드 드릴] 탭에서 드릴 카드 4장 중 골라 주세요. 난이도별 템포와 추천 코치 음성이 적용돼요.'}
                 </Text>
               </View>
             ) : null}
@@ -267,7 +271,7 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
             {draft.mode !== 'free' ? (
               <>
                 <StepperRow
-                  label="콤보 간 휴식"
+                  label={isMemoryDrill ? '1R 가이드 간격' : '콤보 간 휴식'}
                   valueLabel={recoveryLabel(draft.comboIntervalSec)}
                   onMinus={() => adjustRecovery(-1)}
                   onPlus={() => adjustRecovery(1)}

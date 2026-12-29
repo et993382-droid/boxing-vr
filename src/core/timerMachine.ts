@@ -10,6 +10,13 @@
 
 import { resolveTimerMode } from './freeShadow';
 import { DEFAULT_DRILL_ID, isDrillId } from './drills';
+import { isMemoryDrillId } from './drillIds';
+import {
+  MEMORY_DEFAULT_SIGNAL_SEC,
+  MEMORY_DEFAULT_SPEED_SIGNAL_SEC,
+  clampMemorySignalSec,
+  normalizeMemoryRoundKinds,
+} from './memoryDrills';
 import type { Phase, TimerConfig } from './types';
 
 export const TIMER_RANGES = {
@@ -80,6 +87,15 @@ export function normalizeConfig(input: Partial<TimerConfig> = {}): TimerConfig {
   if (mode === 'drill') {
     // 드릴 모드에서만 drillId 를 붙인다 (coach/free 설정 객체의 기존 모양은 그대로 유지)
     base.drillId = isDrillId(input.drillId) ? input.drillId : DEFAULT_DRILL_ID;
+    if (isMemoryDrillId(base.drillId)) {
+      // 암기 드릴 전용 설정 3종 — 가이드 드릴 설정 모양은 건드리지 않는다
+      base.memoryRoundKinds = normalizeMemoryRoundKinds(input.memoryRoundKinds);
+      base.memorySignalSec = clampMemorySignalSec(input.memorySignalSec, MEMORY_DEFAULT_SIGNAL_SEC);
+      base.memorySpeedSignalSec = clampMemorySignalSec(
+        input.memorySpeedSignalSec,
+        MEMORY_DEFAULT_SPEED_SIGNAL_SEC,
+      );
+    }
   }
   return base;
 }

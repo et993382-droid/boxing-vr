@@ -2,7 +2,7 @@
  * 홈 화면 — 인사 + 오늘의 코치 + 스트릭/이번 주 차트 + 원클릭 빠른 시작 루틴 4종.
  */
 
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
@@ -11,17 +11,21 @@ import { getCoach } from '../core/coaches';
 import { greetingForHour } from '../core/metrics';
 import { QUICK_ROUTINES, routineDurationLabel, type Routine } from '../core/routines';
 import type { DrillDefinition } from '../core/drills';
+import type { MemoryDrillDefinition } from '../core/memoryDrills';
 import { computeCurrentStreak, getWeekDays, toDateKey } from '../core/streak';
 import type { CoachId, Session } from '../core/types';
 import { Card, Chip, CoachAvatar, SectionHeader, type IconName } from './components';
 import { DrillCards } from './DrillCards';
+import { DrillKindTabs, MemoryDrillCards, type DrillKindTab } from './MemoryDrillCards';
 
 export interface HomeScreenProps {
   selectedCoachId: CoachId;
   sessions: Session[];
   onStartRoutine: (routine: Routine) => void;
-  /** 복싱 드릴 4종 카드에서 바로 시작 */
+  /** 복싱 가이드 드릴 4종 카드에서 바로 시작 */
   onStartDrill: (drill: DrillDefinition) => void;
+  /** 암기 드릴 4종 카드에서 브리핑을 보고 시작 */
+  onStartMemoryDrill: (drill: MemoryDrillDefinition) => void;
   onOpenCoach: () => void;
   /** 자율 쉐도우(코치 없음) 타이머를 설정 가능한 대기 상태로 열기 */
   onOpenFreeShadow: () => void;
@@ -39,10 +43,12 @@ export function HomeScreen({
   sessions,
   onStartRoutine,
   onStartDrill,
+  onStartMemoryDrill,
   onOpenCoach,
   onOpenFreeShadow,
 }: HomeScreenProps) {
   const { width } = useWindowDimensions();
+  const [drillTab, setDrillTab] = useState<DrillKindTab>('memory');
   const coach = getCoach(selectedCoachId);
   const today = new Date();
   const todayKey = toDateKey(today);
@@ -196,13 +202,18 @@ export function HomeScreen({
         })}
       </View>
 
-      {/* 복싱 드릴 4종 — 입문~고급, 추천 코치 태그와 구성 배지, 탭 한 번으로 시작 */}
+      {/* 복싱 드릴 — 암기 드릴(시퀀스 먼저 · 신호만) ↔ 가이드 드릴(실시간 콜아웃) 탭으로 구분 */}
       <SectionHeader
-        title="복싱 드릴 4종"
-        subtitle="난이도·추천 코치별 드릴을 골라 시작해 보세요"
+        title="복싱 드릴"
+        subtitle="암기 드릴은 시퀀스를 먼저 외우고 신호만으로 치고, 가이드 드릴은 코치가 매 순간 불러 줘요"
         style={{ marginTop: spacing.xxl }}
       />
-      <DrillCards variant="full" onSelect={onStartDrill} />
+      <DrillKindTabs value={drillTab} onChange={setDrillTab} />
+      {drillTab === 'memory' ? (
+        <MemoryDrillCards variant="full" onSelect={onStartMemoryDrill} />
+      ) : (
+        <DrillCards variant="full" onSelect={onStartDrill} />
+      )}
 
       {/* 자율 쉐도우 — 코치 개입 없이 벨 소리만으로 내 페이스 타이머 */}
       <Card
@@ -228,7 +239,7 @@ export function HomeScreen({
       </Card>
 
       <Text style={styles.footer}>
-        코치 4인마다 목소리가 달라요 · 드릴 완료 기록도 자동 저장돼요.
+        코치 4인마다 목소리가 달라요 · 암기 드릴은 익히기 → 신호만 → 실전 속도 3라운드로 진행돼요.
       </Text>
     </ScrollView>
   );

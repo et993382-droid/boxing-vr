@@ -77,3 +77,35 @@ assets/voices/
 | `defense_counter` | 디펜스·카운터 | 중급 | 원형코치 | 3R × 2분 · 60초 휴식 | 슬립/덕킹/롤링 → 짧은 회피 대기 → 즉시 카운터 (1R 원투·바디 훅·훅 크로스, 2R/3R 콤보 확장) |
 | `combo_ladder` | 콤보 사다리 | 중급 | 관장님 | 7단계 × 30초 · 3분 30초 | 1→2→3→4→3→2→1타 피라미드, `b-1-2`·`b-1-2-3`·`ladder_four`·`jab` 음성 재사용, 단계 전환 `다음 단계!` |
 | `finish_burst` | 피니시 버스트 | 고급 | 진우코치 | 20초×6 버스트 · 3분 | 20초 전력 연타(BURST) / 10초 가드 회복(RECOVER) × 6세트, 전환 벨·3·2·1 카운트다운·진행바·햅틱 |
+
+## 5. 암기 드릴 모드 (PR #14) — 단어 큐 3종 × 4인 = 12파일
+
+기존 4종(실시간 콜아웃 `가이드 드릴`)과 보이스 팩 200파일은 **그대로 두고**, 암기 드릴의 시퀀스 호출에 필요한 단어 3개만 같은 4인 코치 톤으로 추가 합성했다.
+
+| key (`memory:<key>`) | 문구 | 관장님 `Charon` | 상명 `ko-kr-assistant-5` | 원형 `ko-kr-storyteller-1` | 진우 `ko-kr-podcaster-9` |
+|---|---|---:|---:|---:|---:|
+| `straight` | 스트레이트! | 635ms · 5,804B | 700ms · 6,380B | 630ms · 5,804B | 630ms · 5,804B |
+| `hook` | 훅! | 190ms · 2,156B | 381ms · 3,692B | 240ms · 2,540B | 270ms · 2,924B |
+| `weave` | 위빙! | 590ms · 5,420B | 490ms · 4,652B | 400ms · 3,884B | 490ms · 4,652B |
+
+- 경로: 관장님 `assets/voices/memory/<key>.mp3` · 나머지 `assets/voices/packs/<coach>/memory/<key>.mp3`
+- 포맷: MP3 · 24kHz · mono · 64kbps, 앞뒤 무음 트리밍 (기존 드릴 큐와 동일) · **합계 12파일 · 53,712B (약 52.5KB)**
+- 메타: `voiceDurations.ts` 의 `MEMORY_CUE_DURATION_MS` · `getMemoryCueDurationMs(coachId, key)` / `voiceManifest.ts` 의 `memoryCues` / `voiceAssets.ts` 의 `VOICE_PACKS[coach].memoryCues`
+- 큐 해석: `voiceCueResolver.ts` 의 `parseVoiceCueKey('memory:straight')` → `{ kind: 'memory', id: 'straight' }` (기존 코치 팩에 없으면 기본 관장님 팩으로 폴백)
+- 재생: `announceMemoryCue(key, coachId)` · `announceMemoryStep(step, coachId)` (`voicePlayer.ts`)
+- **나머지 동작 음성은 기존 팩을 그대로 재사용**: 잽(`drill:jab`) · 슬립(`drill:slip`) · 덕킹(`drill:duck`) · 롤링(`drill:roll`) · 바디 훅(`drill:body_hook`) · 가드(`drill:guard_up`) · 스텝백(`drill:step_back`) · 원투(`combo:b-1-2`) — 새로 생성한 음성은 위 3종뿐이다.
+
+### 암기 드릴 4종 요약 (`src/core/memoryDrills.ts`)
+
+| id | 이름 | 난이도 | 추천 코치 | 외울 시퀀스 | 기본 구성 |
+|---|---|---|---|---|---|
+| `memory_basic` | 기본 원투·회피 암기 | 입문 | 상명코치 | 잽 → 스트레이트 → 슬립 → 스트레이트 → 훅 → 가드 (6수) | 3R × 2분 · 45초 휴식 |
+| `memory_counter` | 카운터 체인 암기 | 중급 | 원형코치 | 슬립 → 스트레이트 → 훅 → 롤링 → 바디 훅 → 스트레이트 (6수) | 3R × 2분 · 60초 휴식 |
+| `memory_combo7` | 풀 콤보 7수 암기 | 중급 | 관장님 | 잽 → 잽 → 스트레이트 → 훅 → 덕킹 → 스트레이트 → 훅 (7수) | 3R × 2분 · 60초 휴식 |
+| `memory_finish8` | 시합용 8수 피니시 | 고급 | 진우코치 | 원투 → 바디 훅 → 훅 → 위빙 → 스트레이트 → 훅 → 스텝백 → 가드 (8수) | 3R × 2분 · 60초 휴식 |
+
+- **1R 익히기 (가이드 ON)**: 시퀀스 칩 + 코치가 천천히 동작을 하나씩 호출 (음성 길이 + 동작 시간 + 1R 가이드 간격, 기본 = 난이도 휴식)
+- **2R 암기 테스트 (신호만!)**: 동작 자막·음성 OFF. 라운드 시작 후 3초 떠올리기(`MEMORY_SIGNAL_LEAD_MS`) 뒤 첫 전환 벨, 이후 기본 6초 간격 비프(`combo_tick`)만 — 화면에는 `외운 시퀀스 실행!` + `신호 N/M` + 진행바 + `[힌트 보기]`(3초 잠깐 표시)만
+- **3R 실전 속도 (신호만 + 빠른 템포)**: 기본 4초 간격으로 더 타이트하게
+- 대기 화면에서 라운드별 `가이드 ↔ 신호만` 전환 · 신호 간격 3~10초 조절 가능 (`TimerConfig.memoryRoundKinds` · `memorySignalSec` · `memorySpeedSignalSec`)
+- 완료 세션은 기존 `drillId`/`drillName` 옵셔널 필드로 기록·동기화 (`aws/src/sync.mjs` `DRILL_IDS` 에 `memory_*` 4종 추가, 기존 스키마 호환)
