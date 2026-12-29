@@ -451,7 +451,7 @@ function buildJabStepTimeline(ctx: TimelineContext): { events: DrillEvent[]; seg
     const oneTwo = comboRef('b-1-2');
     const combo = getComboById('b-1-2');
     cycle = [
-      { cue: oneTwo, text: cueTextOf(oneTwo), detail: combo?.hint ?? '잽-스트레이트, 정확하게!' },
+      { cue: oneTwo, text: cueTextOf(oneTwo), detail: combo?.hint ?? '잽-투, 정확하게!' },
       guard,
     ];
   }

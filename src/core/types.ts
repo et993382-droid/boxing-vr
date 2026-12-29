@@ -30,7 +30,7 @@ export type MemoryDrillId = 'memory_basic' | 'memory_counter' | 'memory_combo7' 
 /** 암기 드릴 라운드 진행 방식 — 'guide'(가이드 ON) | 'signal'(자막·음성 힌트 OFF, 신호만) */
 export type MemoryRoundKind = 'guide' | 'signal';
 
-/** 암기 드릴 전용 단어 큐 3종 key (스트레이트! · 훅! · 위빙!) */
+/** 암기 드릴 전용 단어 큐 3종 key (투! · 훅! · 위빙!) */
 export type MemoryCueKey = 'straight' | 'hook' | 'weave';
 
 /** 드릴 전용 음성 큐 13종 key */

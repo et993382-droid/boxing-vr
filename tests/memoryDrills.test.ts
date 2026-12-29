@@ -66,10 +66,10 @@ describe('memoryDrills — 시퀀스 4종 정의', () => {
       'memory_finish8',
     ]);
     expect(SEQUENCE_LABELS).toEqual([
-      ['잽', '스트레이트', '슬립', '스트레이트', '훅', '가드'],
-      ['슬립', '스트레이트', '훅', '롤링', '바디 훅', '스트레이트'],
-      ['잽', '잽', '스트레이트', '훅', '덕킹', '스트레이트', '훅'],
-      ['원투', '바디 훅', '훅', '위빙', '스트레이트', '훅', '스텝백', '가드'],
+      ['잽', '투', '슬립', '투', '훅', '가드'],
+      ['슬립', '투', '훅', '롤링', '바디 훅', '투'],
+      ['잽', '잽', '투', '훅', '덕킹', '투', '훅'],
+      ['원투', '바디 훅', '훅', '위빙', '투', '훅', '스텝백', '가드'],
     ]);
     expect(MEMORY_DRILLS.map((d) => d.name)).toEqual([
       '기본 원투·회피 암기',
@@ -128,7 +128,7 @@ describe('memoryDrills — 시퀀스 4종 정의', () => {
   it('암기 단어 큐 3종 문구·문장 판별과 모든 동작의 실측 음성 길이', () => {
     expect(MEMORY_CUE_KEYS).toEqual(['straight', 'hook', 'weave']);
     expect(MEMORY_CUE_TEXT).toEqual({
-      straight: '스트레이트!',
+      straight: '투!',
       hook: '훅!',
       weave: '위빙!',
     });
@@ -158,7 +158,7 @@ describe('memoryDrills — 시퀀스 4종 정의', () => {
     expect(getMemoryStepVoiceDurationMs(finish.sequence[0], 'gwanjang')).toBe(
       getComboVoiceDurationMs('b-1-2', 'gwanjang')!,
     );
-    // 4번 스트레이트 → 새 단어 큐(memory:straight)
+    // 4번 투 → 새 단어 큐(memory:straight)
     expect(finish.sequence[4].cue).toEqual({ kind: 'memory', id: 'straight' });
     expect(getMemoryStepVoiceDurationMs(finish.sequence[4], 'gwanjang')).toBe(
       getMemoryCueDurationMs('gwanjang', 'straight')!,
@@ -173,10 +173,10 @@ describe('memoryDrills — 시퀀스 4종 정의', () => {
 
     // 코치를 바꾸면 같은 동작도 그 코치 실측 길이로 계산된다
     const basic = getMemoryDrill('memory_basic')!;
-    const gw = getMemoryStepVoiceDurationMs(basic.sequence[1], 'gwanjang'); // 스트레이트
+    const gw = getMemoryStepVoiceDurationMs(basic.sequence[1], 'gwanjang'); // 투
     const sm = getMemoryStepVoiceDurationMs(basic.sequence[1], 'sangmyung');
-    expect(gw).toBe(635);
-    expect(sm).toBe(880);
+    expect(gw).toBe(250);
+    expect(sm).toBe(279);
     expect(gw).not.toBe(sm);
 
     // 수행 시간: 펀치는 punchMs, 방어는 defenseMs, 원투는 펀치 2회, 스텝백·가드는 방어 1회
@@ -595,8 +595,8 @@ describe('memoryDrills — 미리 듣기(브리핑) 순서표', () => {
 
     // 코치를 바꾸면 순서표 길이도 그 목소리 실측값으로 달라진다
     const sm = buildMemoryPreviewSchedule(drill.sequence, 'sangmyung', 400);
-    expect(sm[1].durationMs).toBe(880);
-    expect(schedule[1].durationMs).toBe(635);
+    expect(sm[1].durationMs).toBe(279);
+    expect(schedule[1].durationMs).toBe(250);
   });
 });
 

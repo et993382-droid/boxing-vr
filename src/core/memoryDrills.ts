@@ -4,10 +4,10 @@
  * 체육관에서 외워서 치는 드릴 — 시퀀스를 먼저 보여 주고, 2R·3R 은 동작을 하나도 읽어 주지 않고
  * 신호(비프/벨)만 울리면 회원이 머릿속에 외운 전체 시퀀스를 혼자 반복한다.
  *
- * 1. memory_basic   — 기본 원투·회피 암기 (입문)  : 잽 → 스트레이트 → 슬립 → 스트레이트 → 훅 → 가드
- * 2. memory_counter — 카운터 체인 암기   (중급)  : 슬립 → 스트레이트 → 훅 → 롤링 → 바디 훅 → 스트레이트
- * 3. memory_combo7  — 풀 콤보 7수 암기   (중급)  : 잽 → 잽 → 스트레이트 → 훅 → 덕킹 → 스트레이트 → 훅
- * 4. memory_finish8 — 시합용 8수 피니시   (고급)  : 원투 → 바디 훅 → 훅 → 위빙 → 스트레이트 → 훅 → 스텝백 → 가드
+ * 1. memory_basic   — 기본 원투·회피 암기 (입문)  : 잽 → 투 → 슬립 → 투 → 훅 → 가드
+ * 2. memory_counter — 카운터 체인 암기   (중급)  : 슬립 → 투 → 훅 → 롤링 → 바디 훅 → 투
+ * 3. memory_combo7  — 풀 콤보 7수 암기   (중급)  : 잽 → 잽 → 투 → 훅 → 덕킹 → 투 → 훅
+ * 4. memory_finish8 — 시합용 8수 피니시   (고급)  : 원투 → 바디 훅 → 훅 → 위빙 → 투 → 훅 → 스텝백 → 가드
  *
  * 라운드 진행 (기본 3R, 라운드 번호는 3R 주기로 순환):
  *   1R — 익히기 (가이드 ON)       : 시퀀스 칩 표시 + 코치가 천천히 동작을 하나씩 불러 주며 리듬 익히기
@@ -16,7 +16,7 @@
  *   3R — 실전 속도 (신호만 + 빠른) : 신호 간격을 더 타이트하게 (기본 4초)
  *
  * 음성은 기존 PR #13 보이스 팩을 최대한 재사용한다 — 잽·슬립·덕킹·롤링·바디 훅·가드·스텝백은
- * 기존 드릴 큐 13종, 원투는 기존 콤보 MP3(b-1-2). 기존에 없던 단어 3개(스트레이트! · 훅! · 위빙!)만
+ * 기존 드릴 큐 13종, 원투는 기존 콤보 MP3(b-1-2). 기존에 없던 단어 3개(투! · 훅! · 위빙!)만
  * 4인 코치 동일 톤으로 새로 합성해 `memory:` 네임스페이스로 조회한다.
  */
 
@@ -77,7 +77,7 @@ export const MEMORY_ROUND_KIND_LABELS: Record<MemoryRoundKind, string> = {
 export const MEMORY_CUE_KEYS: MemoryCueKey[] = ['straight', 'hook', 'weave'];
 
 export const MEMORY_CUE_TEXT: Record<MemoryCueKey, string> = {
-  straight: '스트레이트!',
+  straight: '투!',
   hook: '훅!',
   weave: '위빙!',
 };
@@ -98,7 +98,7 @@ export type MemoryVoiceCue =
   | { kind: 'memory'; id: MemoryCueKey };
 
 export interface MemoryDrillStep {
-  /** 칩 라벨 (예: '잽', '스트레이트') */
+  /** 칩 라벨 (예: '잽', '투') */
   label: string;
   /** 칩 왼쪽 번호/약어 배지 (예: '1', 'SL', '←') */
   badge: string;
@@ -133,7 +133,7 @@ const STEP_LIBRARY: {
     tip: '가볍게 앞으로 쭉!',
   },
   straight: {
-    label: '스트레이트',
+    label: '투',
     badge: '2',
     kind: 'punch',
     cue: { kind: 'memory', id: 'straight' },
@@ -162,7 +162,7 @@ const STEP_LIBRARY: {
     kind: 'punch',
     cue: { kind: 'combo', id: 'b-1-2' },
     tokens: ['jab', 'straight'],
-    tip: '잽-스트레이트, 한 호흡에!',
+    tip: '잽-투, 한 호흡에!',
   },
   slip: {
     label: '슬립',
@@ -261,7 +261,7 @@ export const MEMORY_DRILLS: MemoryDrillDefinition[] = [
   {
     id: 'memory_basic',
     name: '기본 원투·회피 암기',
-    subtitle: '잽 → 스트레이트 → 슬립 → 스트레이트 → 훅 → 가드, 6수 시퀀스를 외워 신호만 듣고 반복하는 입문 암기 드릴',
+    subtitle: '잽 → 투 → 슬립 → 투 → 훅 → 가드, 6수 시퀀스를 외워 신호만 듣고 반복하는 입문 암기 드릴',
     difficulty: 'beginner',
     difficultyLabel: '입문',
     recommendedCoachId: 'sangmyung',
@@ -281,7 +281,7 @@ export const MEMORY_DRILLS: MemoryDrillDefinition[] = [
   {
     id: 'memory_counter',
     name: '카운터 체인 암기',
-    subtitle: '슬립 → 스트레이트 → 훅 → 롤링 → 바디 훅 → 스트레이트, 피하고 받아치는 6수 카운터 체인을 외운다',
+    subtitle: '슬립 → 투 → 훅 → 롤링 → 바디 훅 → 투, 피하고 받아치는 6수 카운터 체인을 외운다',
     difficulty: 'intermediate',
     difficultyLabel: '중급',
     recommendedCoachId: 'wonhyung',
@@ -301,7 +301,7 @@ export const MEMORY_DRILLS: MemoryDrillDefinition[] = [
   {
     id: 'memory_combo7',
     name: '풀 콤보 7수 암기',
-    subtitle: '잽 → 잽 → 스트레이트 → 훅 → 덕킹 → 스트레이트 → 훅, 공격과 방어가 섞인 7수 풀 콤보를 통째로 외운다',
+    subtitle: '잽 → 잽 → 투 → 훅 → 덕킹 → 투 → 훅, 공격과 방어가 섞인 7수 풀 콤보를 통째로 외운다',
     difficulty: 'intermediate',
     difficultyLabel: '중급',
     recommendedCoachId: 'gwanjang',
@@ -322,7 +322,7 @@ export const MEMORY_DRILLS: MemoryDrillDefinition[] = [
   {
     id: 'memory_finish8',
     name: '시합용 8수 피니시',
-    subtitle: '원투 → 바디 훅 → 훅 → 위빙 → 스트레이트 → 훅 → 스텝백 → 가드, 시합 마무리 8수 시퀀스를 실전 속도로',
+    subtitle: '원투 → 바디 훅 → 훅 → 위빙 → 투 → 훅 → 스텝백 → 가드, 시합 마무리 8수 시퀀스를 실전 속도로',
     difficulty: 'advanced',
     difficultyLabel: '고급',
     recommendedCoachId: 'jinwoo',
@@ -352,7 +352,7 @@ export function getMemoryDrillOrDefault(id?: MemoryDrillId | string | null): Mem
   return getMemoryDrill(id) ?? MEMORY_DRILLS[0];
 }
 
-/** 시퀀스를 한 줄 텍스트로 — '잽 → 스트레이트 → 슬립 …' */
+/** 시퀀스를 한 줄 텍스트로 — '잽 → 투 → 슬립 …' */
 export function memorySequenceText(sequence: MemoryDrillStep[]): string {
   return sequence.map((step) => step.label).join(' → ');
 }

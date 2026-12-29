@@ -305,10 +305,10 @@ export const DRILL_CUE_DURATION_MS: Record<CoachId, Record<DrillCueKey, number>>
  * (기존 드릴 큐 13종과 별도 네임스페이스 — PR #13 보이스 팩 200파일은 그대로 둔다)
  */
 export const MEMORY_CUE_DURATION_MS: Record<CoachId, Record<MemoryCueKey, number>> = {
-  gwanjang: { straight: 635, hook: 190, weave: 590 },
-  sangmyung: { straight: 880, hook: 460, weave: 390 },
-  wonhyung: { straight: 630, hook: 240, weave: 400 },
-  jinwoo: { straight: 630, hook: 270, weave: 490 },
+  gwanjang: { straight: 250, hook: 190, weave: 590 },
+  sangmyung: { straight: 279, hook: 460, weave: 390 },
+  wonhyung: { straight: 267, hook: 240, weave: 400 },
+  jinwoo: { straight: 332, hook: 270, weave: 490 },
 };
 
 function resolveCoachId(coachId?: CoachId | string | null): CoachId {

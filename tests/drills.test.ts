@@ -203,7 +203,7 @@ describe('drills — 1) 잽·스텝 기본기 (jab_step)', () => {
     expect(tl.events.slice(0, 4).map((e) => e.text)).toEqual(['원투!', '가드 올려!', '원투!', '가드 올려!']);
     expect(tl.events[0].cue).toMatchObject({ kind: 'combo', id: 'b-1-2', tokens: ['jab', 'straight'] });
     expect(tl.events[0].stepLabel).toBe('3R · 원투 + 가드 복귀');
-    // 원투 간격: b-1-2 음성 + (잽+스트레이트 동작) + 기본 휴식
+    // 원투 간격: b-1-2 음성 + (잽+투 동작) + 기본 휴식
     const oneTwo = GW_B12 + beginner.punchMs * 2 + beginner.defaultGapSec * 1000;
     expect(tl.events[1].atMs).toBe(oneTwo);
     expect(tl.events[2].atMs).toBe(oneTwo + GW_GUARD + beginner.defenseMs + beginner.defaultGapSec * 1000);
