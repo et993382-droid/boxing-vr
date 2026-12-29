@@ -3,19 +3,21 @@
 ## 1. 코치별 보이스 배정
 
 기존 `Charon` 37종(콤보 36 + 10초 콜아웃)은 **관장님(gwanjang)** 보이스 팩으로 그대로 두고,
-나머지 3인 코치는 서로 다른 한국어 보이스(`ko-kr-*`)로 콤보 36 + 10초 콜아웃 + 드릴 큐 13종을 추가 생성했다.
+나머지 3인 코치는 서로 다른 보이스(한국어 `ko-kr-*` 2종 + 다국어 `Sadachbia` 1종)로 콤보 36 + 10초 콜아웃 + 드릴 큐 13종을 추가 생성했다.
+(2026-12-29 상명코치 보이스를 `ko-kr-assistant-5` → `Sadachbia` 로 교체 — `packs/sangmyung/` 53파일만 재합성)
 
 | 코치 | 보이스 (`speech --voice`) | 톤 | 콤보 36 | 10초 콜아웃 | 드릴 큐 13 | 파일 수 | 용량 |
 |---|---|---|---:|---:|---:|---:|---:|
 | 관장님 `gwanjang` | `Charon` (기존 37종 유지) | 낮고 묵직·시크 | 36 | 1 | 13 | 50 | 384,472B (375.5KB) |
-| 상명코치 `sangmyung` | `ko-kr-assistant-5` | 따뜻하고 훈훈 | 36 | 1 | 13 | 50 | 360,664B (352.2KB) |
+| 상명코치 `sangmyung` | `Sadachbia` | 생기발랄·또렷 | 36 | 1 | 13 | 50 | 551,320B (538.4KB) |
 | 원형코치 `wonhyung` | `ko-kr-storyteller-1` | 중후하고 여유 | 36 | 1 | 13 | 50 | 371,416B (362.7KB) |
 | 진우코치 `jinwoo` | `ko-kr-podcaster-9` | 친근하고 경쾌 | 36 | 1 | 13 | 50 | 378,712B (369.8KB) |
-| **합계** | | | **144** | **4** | **52** | **200** | **1,495,264B (1.43MB)** |
+| **합계** | | | **144** | **4** | **52** | **200** | **1,685,920B (1.61MB)** |
 
-- 신규 추가분: **163개 · 1,186,244B (1.13MB)** (관장님 드릴 큐 13 + 나머지 3인 팩 50×3 = 150)
+- 신규 추가분(PR #13): **163개 · 1,186,244B (1.13MB)** (관장님 드릴 큐 13 + 나머지 3인 팩 50×3 = 150)
 - 기존 `Charon` 37종(309,020B)은 파일·경로를 그대로 유지했다.
 - 포맷: 전부 **MP3 · 24kHz · mono · 64kbps**, 앞뒤 무음 트리밍 (기존 37종과 동일 스펙)
+- 2026-12-29 상명코치 `Sadachbia` 교체분: `packs/sangmyung/` **53파일 · 567,388B (554.1KB)** (콤보 36 포함 50종 551,320B + memory 3종 16,068B). 다른 코치 3명 150파일은 변경 없음.
 
 ### 파일 경로
 
@@ -66,6 +68,7 @@ assets/voices/
 
 - 음성 합성: `speech` CLI (Google TTS 계열, `--voice <보이스명>`). `Charon` 은 기존 37종과 동일하게 `--voice Charon` 으로 드릴 큐만 추가 합성.
 - 배치 합성(10개 단위, `<long pause><long pause>` 구분) 후 `ffmpeg silencedetect` 로 항목 경계를 분리하고, 항목 길이 검증(문자 수 대비 비정상 길이면 그 배치를 자동 재합성)을 거쳐 앞뒤 무음만 트리밍 → `-ac 1 -ar 24000 -c:a libmp3lame -b:a 64k`.
+- 2026-12-29 상명코치 `Sadachbia` 교체분은 항목별 개별 합성 → `silencedetect`(-42dB, 0.03s) 로 앞뒤 무음 20ms 여백만 남기고 트림 → 볼륨 균일화(스피치 구간 평균 RMS ≈ −16.5 dBFS, 다른 3인 코치 팩 −16.4~−17.3 LUFS 대역과 맞춤, true peak ≤ −1.5 dBFS 보장) → 같은 MP3 스펙으로 인코딩.
 - 각 파일 길이는 `ffprobe` 로 실측해 `src/audio/voiceDurations.ts` 에 기록.
 - `scripts/generate_sounds.py` · `scripts/validate_sounds.py` 는 피니시 버스트 전환용 `bell_transition.wav`(0.85s)를 포함하도록 5종으로 확장.
 
@@ -82,14 +85,14 @@ assets/voices/
 
 기존 4종(실시간 콜아웃 `가이드 드릴`)과 보이스 팩 200파일은 **그대로 두고**, 암기 드릴의 시퀀스 호출에 필요한 단어 3개만 같은 4인 코치 톤으로 추가 합성했다.
 
-| key (`memory:<key>`) | 문구 | 관장님 `Charon` | 상명 `ko-kr-assistant-5` | 원형 `ko-kr-storyteller-1` | 진우 `ko-kr-podcaster-9` |
+| key (`memory:<key>`) | 문구 | 관장님 `Charon` | 상명 `Sadachbia` | 원형 `ko-kr-storyteller-1` | 진우 `ko-kr-podcaster-9` |
 |---|---|---:|---:|---:|---:|
-| `straight` | 스트레이트! | 635ms · 5,804B | 700ms · 6,380B | 630ms · 5,804B | 630ms · 5,804B |
-| `hook` | 훅! | 190ms · 2,156B | 381ms · 3,692B | 240ms · 2,540B | 270ms · 2,924B |
-| `weave` | 위빙! | 590ms · 5,420B | 490ms · 4,652B | 400ms · 3,884B | 490ms · 4,652B |
+| `straight` | 스트레이트! | 635ms · 5,804B | 880ms · 7,724B | 630ms · 5,804B | 630ms · 5,804B |
+| `hook` | 훅! | 190ms · 2,156B | 460ms · 4,460B | 240ms · 2,540B | 270ms · 2,924B |
+| `weave` | 위빙! | 590ms · 5,420B | 390ms · 3,884B | 400ms · 3,884B | 490ms · 4,652B |
 
 - 경로: 관장님 `assets/voices/memory/<key>.mp3` · 나머지 `assets/voices/packs/<coach>/memory/<key>.mp3`
-- 포맷: MP3 · 24kHz · mono · 64kbps, 앞뒤 무음 트리밍 (기존 드릴 큐와 동일) · **합계 12파일 · 53,712B (약 52.5KB)**
+- 포맷: MP3 · 24kHz · mono · 64kbps, 앞뒤 무음 트리밍 (기존 드릴 큐와 동일) · **합계 12파일 · 55,056B (약 53.8KB)**
 - 메타: `voiceDurations.ts` 의 `MEMORY_CUE_DURATION_MS` · `getMemoryCueDurationMs(coachId, key)` / `voiceManifest.ts` 의 `memoryCues` / `voiceAssets.ts` 의 `VOICE_PACKS[coach].memoryCues`
 - 큐 해석: `voiceCueResolver.ts` 의 `parseVoiceCueKey('memory:straight')` → `{ kind: 'memory', id: 'straight' }` (기존 코치 팩에 없으면 기본 관장님 팩으로 폴백)
 - 재생: `announceMemoryCue(key, coachId)` · `announceMemoryStep(step, coachId)` (`voicePlayer.ts`)

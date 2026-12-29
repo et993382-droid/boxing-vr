@@ -3,7 +3,7 @@
  *
  * - `assets/voices/` 에 내장된 코치별 사전 녹음 MP3(콤보 · 10초 콜아웃 · 드릴 큐)를
  *   `resolveCoachCueAudio(coachId, cueKey)` 로 찾아 `createAudioPlayer` 로 즉시 재생한다.
- * - 4인 코치마다 보이스 팩이 다르다 (관장님=Charon · 상명=ko-kr-assistant-5 ·
+ * - 4인 코치마다 보이스 팩이 다르다 (관장님=Charon · 상명=Sadachbia ·
  *   원형=ko-kr-storyteller-1 · 진우=ko-kr-podcaster-9).
  * - 해당 코치 팩에 큐가 없으면 기본(관장님 · Charon) 팩으로 안전하게 폴백한다.
  * - 새 콜아웃이 오면 직전 재생을 멈추고 바로 다음 음성을 재생한다.

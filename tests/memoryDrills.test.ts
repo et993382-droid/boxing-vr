@@ -176,7 +176,7 @@ describe('memoryDrills — 시퀀스 4종 정의', () => {
     const gw = getMemoryStepVoiceDurationMs(basic.sequence[1], 'gwanjang'); // 스트레이트
     const sm = getMemoryStepVoiceDurationMs(basic.sequence[1], 'sangmyung');
     expect(gw).toBe(635);
-    expect(sm).toBe(700);
+    expect(sm).toBe(880);
     expect(gw).not.toBe(sm);
 
     // 수행 시간: 펀치는 punchMs, 방어는 defenseMs, 원투는 펀치 2회, 스텝백·가드는 방어 1회
@@ -322,7 +322,7 @@ describe('memoryDrills — 1R 익히기(가이드 ON) 타임라인', () => {
     const smGuides = guideEvents(sm.events);
     // 같은 드릴도 코치의 실측 음성 길이에 따라 동작 간격이 달라진다
     expect(gwGuides[1].atMs - gwGuides[0].atMs).toBe(Math.round(229 + 550 + 2000));
-    expect(smGuides[1].atMs - smGuides[0].atMs).toBe(Math.round(203 + 550 + 2000));
+    expect(smGuides[1].atMs - smGuides[0].atMs).toBe(Math.round(165 + 550 + 2000));
     expect(gwGuides[1].atMs - gwGuides[0].atMs).not.toBe(smGuides[1].atMs - smGuides[0].atMs);
 
     const fast = buildMemoryRoundTimeline({
@@ -595,7 +595,7 @@ describe('memoryDrills — 미리 듣기(브리핑) 순서표', () => {
 
     // 코치를 바꾸면 순서표 길이도 그 목소리 실측값으로 달라진다
     const sm = buildMemoryPreviewSchedule(drill.sequence, 'sangmyung', 400);
-    expect(sm[1].durationMs).toBe(700);
+    expect(sm[1].durationMs).toBe(880);
     expect(schedule[1].durationMs).toBe(635);
   });
 });
