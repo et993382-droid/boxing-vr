@@ -18,6 +18,8 @@ import { isFreeShadowRoutineName } from '../core/freeShadow';
 import { isMemoryDrillId } from '../core/drillIds';
 import type { CoachId, Combo, Session } from '../core/types';
 import type { SyncedDataPatch } from '../core/storage';
+import type { EntitlementStatus } from '../core/entitlement';
+import type { CloudSyncController } from '../sync/useCloudSync';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, SectionHeader } from './components';
 import { AccountSyncCard } from './AccountSyncCard';
 
@@ -28,6 +30,12 @@ export interface HistoryScreenProps {
   onApplySyncedData: (patch: SyncedDataPatch) => void;
   onResetHistory: () => void;
   onGoHome: () => void;
+  /** App 이 소유한 클라우드 로그인·동기화 컨트롤러 */
+  cloud: CloudSyncController;
+  /** 엔타이틀먼트 상태 */
+  entitlementStatus?: EntitlementStatus;
+  /** 'pro' = Pro/해금 안내 · 'receipt' = 영수증 인증 모달 열기 */
+  onOpenEntitlement?: (mode: 'pro' | 'receipt') => void;
 }
 
 type ChartMode = 'rounds' | 'time';
@@ -106,6 +114,9 @@ export function HistoryScreen({
   onApplySyncedData,
   onResetHistory,
   onGoHome,
+  cloud,
+  entitlementStatus,
+  onOpenEntitlement,
 }: HistoryScreenProps) {
   const { width } = useWindowDimensions();
   const [mode, setMode] = useState<ChartMode>('rounds');
@@ -133,6 +144,9 @@ export function HistoryScreen({
       <AccountSyncCard
         data={{ sessions, customCombos, selectedCoachId }}
         onApplySyncedData={onApplySyncedData}
+        controller={cloud}
+        entitlementStatus={entitlementStatus}
+        onOpenEntitlement={onOpenEntitlement}
       />
 
       {/* 2×2 요약 지표 */}

@@ -13,8 +13,16 @@ import { QUICK_ROUTINES, routineDurationLabel, type Routine } from '../core/rout
 import type { DrillDefinition } from '../core/drills';
 import type { MemoryDrillDefinition } from '../core/memoryDrills';
 import { computeCurrentStreak, getWeekDays, toDateKey } from '../core/streak';
-import type { CoachId, Session } from '../core/types';
-import { Card, Chip, CoachAvatar, SectionHeader, type IconName } from './components';
+import type { CoachId, DrillId, Session } from '../core/types';
+import {
+  ENTITLEMENT_TIER_LABELS,
+  PRO_LIFETIME_PRICE_LINE,
+  formatKrw,
+  hasProAccess,
+  type AccessLevel,
+  type EntitlementStatus,
+} from '../core/entitlement';
+import { AccessLockBadge, Card, Chip, CoachAvatar, SectionHeader, type IconName } from './components';
 import { DrillCards } from './DrillCards';
 import { DrillKindTabs, MemoryDrillCards, type DrillKindTab } from './MemoryDrillCards';
 
@@ -29,6 +37,16 @@ export interface HomeScreenProps {
   onOpenCoach: () => void;
   /** 자율 쉐도우(코치 없음) 타이머를 설정 가능한 대기 상태로 열기 */
   onOpenFreeShadow: () => void;
+  /** 클라우드(.env) 설정 완료 여부 — false 면 엔타이틀먼트 UI 숨김(로컬 저장 모드 그대로) */
+  cloudConfigured?: boolean;
+  /** 현재 엔타이틀먼트 등급 */
+  entitlement?: EntitlementStatus;
+  /** 루틴 카드 잠금 배지용 접근 등급 */
+  getRoutineAccess?: (routineId: string) => AccessLevel;
+  /** 드릴 카드 잠금 배지용 접근 등급 */
+  getDrillAccess?: (drillId: DrillId) => AccessLevel;
+  /** Pro / 회원 영수증 인증 모달 열기 */
+  onOpenEntitlement?: () => void;
 }
 
 const ROUTINE_ICONS: Record<string, IconName> = {
@@ -46,6 +64,11 @@ export function HomeScreen({
   onStartMemoryDrill,
   onOpenCoach,
   onOpenFreeShadow,
+  cloudConfigured = false,
+  entitlement,
+  getRoutineAccess,
+  getDrillAccess,
+  onOpenEntitlement,
 }: HomeScreenProps) {
   const { width } = useWindowDimensions();
   const [drillTab, setDrillTab] = useState<DrillKindTab>('memory');
@@ -158,6 +181,41 @@ export function HomeScreen({
         </View>
       </Card>
 
+      {/* OK복싱 Pro / 회원 영수증 인증 진입 (클라우드 설정 시에만) */}
+      {cloudConfigured && onOpenEntitlement ? (
+        <Card
+          onPress={onOpenEntitlement}
+          accessibilityLabel="OK복싱 Pro · 회원 영수증 인증 안내 열기"
+          style={styles.proCard}
+        >
+          <View style={styles.proRow}>
+            <View style={[styles.proIcon, hasProAccess(entitlement?.tier ?? 'free') && styles.proIconActive]}>
+              <Ionicons
+                name={hasProAccess(entitlement?.tier ?? 'free') ? 'shield-checkmark' : 'lock-closed-outline'}
+                size={18}
+                color={colors.accent}
+              />
+            </View>
+            <View style={styles.proInfo}>
+              <View style={styles.proTitleRow}>
+                <Text style={styles.proTitle}>OK복싱 Pro</Text>
+                <Chip
+                  label={ENTITLEMENT_TIER_LABELS[entitlement?.tier ?? 'free']}
+                  tone={hasProAccess(entitlement?.tier ?? 'free') ? 'accentSoft' : 'outline'}
+                  style={{ marginLeft: 8 }}
+                />
+              </View>
+              <Text style={styles.proSub} numberOfLines={2}>
+                {hasProAccess(entitlement?.tier ?? 'free')
+                  ? '모든 기능이 열려 있어요 — 암기 드릴 4종 포함'
+                  : `OK복싱 회원은 영수증 인증으로 무료 해금 · 외부 유저는 ${formatKrw(entitlement?.priceKrw ?? 4900)} ${PRO_LIFETIME_PRICE_LINE}`}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textFaint} />
+          </View>
+        </Card>
+      ) : null}
+
       {/* 빠른 시작 */}
       <SectionHeader
         title="빠른 시작"
@@ -169,6 +227,7 @@ export function HomeScreen({
           const isHiit = routine.tag === '고강도';
           const tint = isHiit ? colors.danger : colors.accent;
           const tintBg = isHiit ? colors.dangerMuted : colors.accentMuted;
+          const access = getRoutineAccess?.(routine.id) ?? 'open';
           return (
             <Card
               key={routine.id}
@@ -180,7 +239,10 @@ export function HomeScreen({
                 <View style={[styles.routineIcon, { backgroundColor: tintBg }]}>
                   <Ionicons name={ROUTINE_ICONS[routine.id] ?? 'flame-outline'} size={19} color={tint} />
                 </View>
-                <Chip label={routine.tag} tone={isHiit ? 'danger' : 'accentSoft'} />
+                <View style={styles.routineBadges}>
+                  <AccessLockBadge access={access} small />
+                  <Chip label={routine.tag} tone={isHiit ? 'danger' : 'accentSoft'} />
+                </View>
               </View>
               <View>
                 <Text style={styles.routineName}>{routine.name}</Text>
@@ -190,7 +252,7 @@ export function HomeScreen({
                 <View style={styles.routineMetaRow}>
                   <Text style={styles.routineMeta}>{routineDurationLabel(routine.config)}</Text>
                   <View style={[styles.routineStart, { backgroundColor: tintBg }]}>
-                    <Ionicons name="play" size={12} color={tint} />
+                    <Ionicons name={access === 'open' ? 'play' : 'lock-closed'} size={12} color={tint} />
                   </View>
                 </View>
                 <Text style={styles.routineRest}>
@@ -210,9 +272,9 @@ export function HomeScreen({
       />
       <DrillKindTabs value={drillTab} onChange={setDrillTab} />
       {drillTab === 'memory' ? (
-        <MemoryDrillCards variant="full" onSelect={onStartMemoryDrill} />
+        <MemoryDrillCards variant="full" onSelect={onStartMemoryDrill} getAccess={getDrillAccess} />
       ) : (
-        <DrillCards variant="full" onSelect={onStartDrill} />
+        <DrillCards variant="full" onSelect={onStartDrill} getAccess={getDrillAccess} />
       )}
 
       {/* 자율 쉐도우 — 코치 개입 없이 벨 소리만으로 내 페이스 타이머 */}
@@ -293,6 +355,22 @@ const styles = StyleSheet.create({
   streakUnit: { color: colors.textDim, fontSize: 14, fontWeight: '700', marginLeft: 3, marginBottom: 5 },
   streakLabel: { color: colors.text, fontSize: 13, fontWeight: '700', marginTop: 2 },
   weekTotal: { color: colors.textDim, fontSize: 11, marginTop: 4, fontWeight: '500' },
+  routineBadges: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  proCard: { marginTop: spacing.md, padding: spacing.md + 2 },
+  proRow: { flexDirection: 'row', alignItems: 'center' },
+  proIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  proIconActive: { backgroundColor: colors.accentMuted },
+  proInfo: { flex: 1, marginLeft: spacing.md },
+  proTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
+  proTitle: { color: colors.text, fontSize: 15, fontWeight: '900', letterSpacing: -0.3 },
+  proSub: { color: colors.textDim, fontSize: 11.5, marginTop: 4, fontWeight: '500', lineHeight: 16 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   routineCard: { minHeight: 168, padding: spacing.lg - 2, justifyContent: 'space-between' },
   routineTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

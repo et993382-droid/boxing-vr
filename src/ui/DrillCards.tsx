@@ -12,12 +12,15 @@ import { colors, radius, spacing } from '../theme';
 import { getCoach } from '../core/coaches';
 import { DRILLS, type DrillDefinition } from '../core/drills';
 import type { DrillId, Level } from '../core/types';
-import { Card, Chip, CoachAvatar, type IconName } from './components';
+import { AccessLockBadge, Card, Chip, CoachAvatar, type IconName } from './components';
+import type { AccessLevel } from '../core/entitlement';
 
 export interface DrillCardsProps {
   variant?: 'full' | 'compact';
   selectedDrillId?: DrillId | null;
   onSelect: (drill: DrillDefinition) => void;
+  /** 드릴별 접근 등급 (로그인 전 / Pro 잠금 배지 표시용 · 없으면 모두 open) */
+  getAccess?: (drillId: DrillId) => AccessLevel;
 }
 
 function difficultyTone(level: Level): 'accentSoft' | 'danger' | 'neutral' {
@@ -26,7 +29,7 @@ function difficultyTone(level: Level): 'accentSoft' | 'danger' | 'neutral' {
   return 'neutral';
 }
 
-export function DrillCards({ variant = 'full', selectedDrillId, onSelect }: DrillCardsProps) {
+export function DrillCards({ variant = 'full', selectedDrillId, onSelect, getAccess }: DrillCardsProps) {
   if (variant === 'compact') {
     return (
       <View style={styles.compactList}>
@@ -59,6 +62,7 @@ export function DrillCards({ variant = 'full', selectedDrillId, onSelect }: Dril
                     {drill.name}
                   </Text>
                   <Chip label={drill.difficultyLabel} tone={difficultyTone(drill.difficulty)} />
+                  <AccessLockBadge access={getAccess?.(drill.id) ?? 'open'} small />
                 </View>
                 <Text style={styles.compactSub} numberOfLines={1}>
                   {drill.subtitle}
@@ -86,6 +90,7 @@ export function DrillCards({ variant = 'full', selectedDrillId, onSelect }: Dril
     <View style={styles.fullList}>
       {DRILLS.map((drill) => {
         const coach = getCoach(drill.recommendedCoachId);
+        const access = getAccess?.(drill.id) ?? 'open';
         return (
           <Card
             key={drill.id}
@@ -103,6 +108,7 @@ export function DrillCards({ variant = 'full', selectedDrillId, onSelect }: Dril
                     {drill.name}
                   </Text>
                   <Chip label={drill.difficultyLabel} tone={difficultyTone(drill.difficulty)} />
+                  <AccessLockBadge access={access} />
                 </View>
                 <View style={styles.fullCoachRow}>
                   <CoachAvatar coachId={coach.id} size={18} />
@@ -119,8 +125,10 @@ export function DrillCards({ variant = 'full', selectedDrillId, onSelect }: Dril
                 <Text style={styles.fullBadgeText}>{drill.compositionBadge}</Text>
               </View>
               <View style={styles.fullStart}>
-                <Ionicons name="play" size={12} color={colors.accentText} />
-                <Text style={styles.fullStartText}>시작</Text>
+                <Ionicons name={access === 'open' ? 'play' : 'lock-closed'} size={12} color={colors.accentText} />
+                <Text style={styles.fullStartText}>
+                  {access === 'open' ? '시작' : access === 'pro_required' ? 'Pro' : '로그인'}
+                </Text>
               </View>
             </View>
           </Card>

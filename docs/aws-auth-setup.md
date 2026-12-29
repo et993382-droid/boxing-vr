@@ -302,8 +302,12 @@ npx expo start --android    # 개발 빌드/에뮬레이터. .env 값이 인라�
 
 ---
 
-## 향후 유료화 확장 메모 (OK복싱 초대 코드 무료 + Play 비소모성 1회 결제)
+## 엔타이틀먼트 — OK복싱 회원 영수증 인증 + ₩4,900 평생 소장 게이트
 
-- 프로필에 `entitlement`(`'free' | 'gym_member' | 'lifetime_pro'`, 기본 `'free'`)와 `gymCode`(`string | null`)를 **서버 전용 읽기 필드**로 넣어 두었습니다. 클라이언트 `PUT /me`·`POST /sync` 로는 보내도 서버가 무시하므로 스스로 상향할 수 없습니다.
-- 확정 모델: **OK복싱 회원은 초대/매장 코드(`gymCode`)로 `gym_member` 무료**, 외부 유저는 **Google Play 비소모성 상품 1회 결제(예: 4,900~9,900원)로 `lifetime_pro` 평생 소장**.
-- 다음 PR 에서 Play 영수증 검증(서버 전용 쓰기 경로)과 매장 코드 매핑(`gymCode → gym_member`)만 추가하면 되고, 앱 카드의 등급 라벨(`ENTITLEMENT_LABELS`)과 `AccountSyncCard` 는 그대로 씁니다.
+- 이제 별도 API 와 배포 파라미터로 연결돼 있습니다: `GET /entitlement/status` · `POST /entitlement/receipt-verify`
+  (+ 템플릿 파라미터 `ReceiptOcrProvider` · `ReceiptOcrApiUrl` · `ReceiptOcrApiKey` · `ReceiptMerchantKeywords` · `ReceiptMaxAgeDays` · `ReceiptMinAmountKrw` · `ProLifetimePriceKrw`).
+- 프로필의 `entitlement`(`'free' | 'gym_member' | 'lifetime_pro'`)·`gymCode` **서버 전용 읽기 필드**는 그대로 유지되며(클라이언트가 보내도 서버가 무시),
+  실제 등급은 `USER#<sub> / ENTITLEMENT` 항목이 진실원입니다. (없으면 기존 PROFILE 슬롯을 폴백으로 읽음)
+- 영수증 이미지 원본은 저장하지 않고 해시(`RECEIPT_HASH#<sha256>`)만 조건부 저장으로 중복을 막습니다. OCR 미설정 시 `PROVIDER_NOT_CONFIGURED`(503).
+- 전체 정책 · API · 개인정보 설계 · 배포 체크리스트는 [`docs/entitlement-receipt.md`](entitlement-receipt.md) 를 보세요.
+- `gymCode`(매장 코드) 무료 해금과 Google Play 영수증 서버 검증은 아직 미구현(스토어 결제 승인 경로 없음 · `EXPO_PUBLIC_ENABLE_STORE_BILLING=false`).

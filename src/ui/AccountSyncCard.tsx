@@ -25,12 +25,27 @@ import {
   MAX_NICKNAME_LENGTH,
   type SyncableLocalData,
 } from '../sync/syncEngine';
-import { useCloudSync } from '../sync/useCloudSync';
+import type { CloudSyncController } from '../sync/useCloudSync';
+import {
+  ENTITLEMENT_TIER_LABELS,
+  PRO_GATE_COPY,
+  PRO_LIFETIME_PRICE_LINE,
+  formatKrw,
+  hasProAccess,
+  type EntitlementStatus,
+} from '../core/entitlement';
 import { AppButton, Card, Chip } from './components';
+import { SocialSignInRow } from './SocialSignInRow';
 
 export interface AccountSyncCardProps {
   data: SyncableLocalData;
   onApplySyncedData: (patch: SyncedDataPatch) => void;
+  /** App 이 소유한 클라우드 로그인·동기화 컨트롤러 (로그인 유도 모달과 같은 세션을 공유) */
+  controller: CloudSyncController;
+  /** 엔타이틀먼트 상태 (로그인 후 회원 인증 · 평생 소장 안내 카드) */
+  entitlementStatus?: EntitlementStatus;
+  /** 'pro' = Pro/해금 안내 · 'receipt' = 영수증 인증 모달 열기 */
+  onOpenEntitlement?: (mode: 'pro' | 'receipt') => void;
 }
 
 function pad2(n: number): string {
@@ -43,7 +58,11 @@ export function formatSyncedAt(ts: number): string {
   return `${d.getFullYear()}.${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-export function AccountSyncCard({ data, onApplySyncedData }: AccountSyncCardProps) {
+export function AccountSyncCard({
+  controller,
+  entitlementStatus,
+  onOpenEntitlement,
+}: AccountSyncCardProps) {
   const {
     configured,
     loaded,
@@ -56,7 +75,7 @@ export function AccountSyncCard({ data, onApplySyncedData }: AccountSyncCardProp
     signOut,
     syncNow,
     updateNickname,
-  } = useCloudSync({ data, onApplySyncedData });
+  } = controller;
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -105,49 +124,7 @@ export function AccountSyncCard({ data, onApplySyncedData }: AccountSyncCardProp
             </Text>
           </View>
         </View>
-        <View style={styles.providerRow}>
-          <Pressable
-            onPress={() => void signIn('Google')}
-            disabled={syncing}
-            accessibilityRole="button"
-            accessibilityLabel="Google로 시작"
-            accessibilityState={{ disabled: syncing }}
-            style={({ pressed }) => [styles.providerBtn, styles.googleBtn, pressed && styles.pressed, syncing && styles.disabled]}
-          >
-            <Ionicons name="logo-google" size={14} color="#1F1F1F" />
-            <Text style={[styles.providerText, { color: '#1F1F1F' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
-              Google로 시작
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => void signIn('Kakao')}
-            disabled={syncing}
-            accessibilityRole="button"
-            accessibilityLabel="카카오로 시작"
-            accessibilityState={{ disabled: syncing }}
-            style={({ pressed }) => [styles.providerBtn, styles.kakaoBtn, pressed && styles.pressed, syncing && styles.disabled]}
-          >
-            <Ionicons name="chatbubble-ellipses" size={14} color="#191600" />
-            <Text style={[styles.providerText, { color: '#191600' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
-              카카오로 시작
-            </Text>
-          </Pressable>
-          {naverEnabled ? (
-            <Pressable
-              onPress={() => void signIn('Naver')}
-              disabled={syncing}
-              accessibilityRole="button"
-              accessibilityLabel="네이버로 시작"
-              accessibilityState={{ disabled: syncing }}
-              style={({ pressed }) => [styles.providerBtn, styles.naverBtn, pressed && styles.pressed, syncing && styles.disabled]}
-            >
-              <Text style={styles.naverLogo}>N</Text>
-              <Text style={[styles.providerText, { color: '#FFFFFF' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
-                네이버로 시작
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <SocialSignInRow syncing={syncing} onSignIn={(provider) => void signIn(provider)} naverEnabled={naverEnabled} />
         {syncing ? <Text style={styles.statusText}>로그인 화면 여는 중…</Text> : null}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
       </Card>
@@ -241,6 +218,54 @@ export function AccountSyncCard({ data, onApplySyncedData }: AccountSyncCardProp
         />
         <AppButton label="로그아웃" variant="surface" small onPress={confirmSignOut} style={styles.logoutBtn} />
       </View>
+
+      {entitlementStatus && onOpenEntitlement ? (
+        <View style={styles.entitlementBox}>
+          <View style={styles.entitlementHead}>
+            <Ionicons
+              name={hasProAccess(entitlementStatus.tier) ? 'shield-checkmark' : 'lock-closed-outline'}
+              size={14}
+              color={hasProAccess(entitlementStatus.tier) ? colors.accent : colors.textDim}
+            />
+            <Text style={styles.entitlementTitle}>
+              {hasProAccess(entitlementStatus.tier)
+                ? `${ENTITLEMENT_TIER_LABELS[entitlementStatus.tier]} 이용 중`
+                : 'OK복싱 회원 인증 · 평생 소장'}
+            </Text>
+          </View>
+          {hasProAccess(entitlementStatus.tier) ? (
+            <Text style={styles.entitlementDesc}>
+              {entitlementStatus.tier === 'member_receipt'
+                ? 'OK복싱 결제 영수증으로 확인된 회원이에요. 모든 기능이 무료로 열려 있어요.'
+                : `${formatKrw(entitlementStatus.priceKrw)} ${PRO_LIFETIME_PRICE_LINE} — 모든 기능을 평생 이용할 수 있어요.`}
+            </Text>
+          ) : (
+            <>
+              <Text style={styles.entitlementDesc}>
+                OK복싱 회원은 결제 영수증으로 무료 해금, 외부 유저는 {formatKrw(entitlementStatus.priceKrw)}{' '}
+                {PRO_LIFETIME_PRICE_LINE}.
+              </Text>
+              <View style={styles.actionRow}>
+                <AppButton
+                  label="영수증 인증"
+                  icon="receipt-outline"
+                  small
+                  variant="secondary"
+                  onPress={() => onOpenEntitlement('receipt')}
+                  style={styles.syncBtn}
+                />
+                <AppButton
+                  label={PRO_GATE_COPY.purchaseActionLabel}
+                  icon="lock-open-outline"
+                  small
+                  onPress={() => onOpenEntitlement('pro')}
+                  style={styles.logoutBtn}
+                />
+              </View>
+            </>
+          )}
+        </View>
+      ) : null}
     </Card>
   );
 }
@@ -293,51 +318,6 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     marginTop: 4,
     fontWeight: '500',
-  },
-  providerRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-    marginTop: spacing.md,
-  },
-  providerBtn: {
-    flexGrow: 1,
-    flexBasis: 88,
-    minHeight: 44,
-    borderRadius: radius.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 6,
-  },
-  googleBtn: {
-    backgroundColor: '#FFFFFF',
-  },
-  kakaoBtn: {
-    backgroundColor: '#FEE500',
-  },
-  naverBtn: {
-    backgroundColor: '#03C75A',
-  },
-  naverLogo: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '900',
-    lineHeight: 16,
-    marginRight: 5,
-  },
-  providerText: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    marginLeft: 4,
-    letterSpacing: -0.2,
-    flexShrink: 1,
-  },
-  pressed: {
-    opacity: 0.82,
-  },
-  disabled: {
-    opacity: 0.5,
   },
   nameRow: {
     flexDirection: 'row',
@@ -407,5 +387,29 @@ const styles = StyleSheet.create({
   },
   logoutBtn: {
     flex: 1,
+  },
+  entitlementBox: {
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  entitlementHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  entitlementTitle: {
+    color: colors.text,
+    fontSize: 12.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  entitlementDesc: {
+    color: colors.textDim,
+    fontSize: 11.5,
+    lineHeight: 17,
+    marginTop: 5,
+    fontWeight: '500',
   },
 });

@@ -97,6 +97,7 @@ import {
   stopVoiceCallout,
 } from '../audio/voicePlayer';
 import { trackWorkoutComplete, trackWorkoutStart } from '../analytics/ga4';
+import { SESSION_SAVE_BANNER_COPY, type AccessLevel } from '../core/entitlement';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, ToggleButton } from './components';
 import { TimerConfigModal } from './TimerConfigModal';
 import { DrillCards } from './DrillCards';
@@ -135,6 +136,20 @@ export interface TimerScreenProps {
   onRunningChange?: (running: boolean) => void;
   onOpenCoach?: () => void;
   onGoHome: () => void;
+  /** 클라우드 설정 + 비로그인 상태일 때 완료 요약에 로그인 유도 배너 표시 */
+  loginPromptEnabled?: boolean;
+  /** 완료 요약 배너의 '로그인하고 저장' → 로그인 유도 모달 열기 */
+  onPressLoginPrompt?: () => void;
+  /** 드릴별 접근 등급 — 타이머 안쪽 드릴 선택 카드에도 잠금 배지 · 가드를 적용 */
+  getDrillAccess?: (drillId: DrillId) => AccessLevel;
+  /** 잠긴 드릴을 골랐을 때 로그인/Pro 안내 모달 열기 */
+  onLockedDrill?: (drillId: DrillId, name: string) => void;
+  /** 자율 쉐도우 접근 등급 — 타이머 모드 칩에서 자율로 바꿀 때 가드 */
+  getFreeShadowAccess?: () => AccessLevel;
+  /** 잠긴 자율 쉐도우를 골랐을 때 안내 모달 열기 */
+  onLockedFreeShadow?: (access: AccessLevel) => void;
+  /** 코치 모드 라운드 수 상한 — 비로그인 맛보기는 1라운드(FREE_TRIAL_ROUNDS)로 제한 */
+  maxRounds?: number;
 }
 
 const DEFAULT_ROUTINE = QUICK_ROUTINES[0];
@@ -831,7 +846,11 @@ export function TimerScreen(props: TimerScreenProps) {
 
   const handleApplyConfig = (nextConfig: TimerConfig) => {
     setConfigModalVisible(false);
-    const normalized = normalizeConfig(nextConfig);
+    let normalized = normalizeConfig(nextConfig);
+    // 비로그인 맛보기: 코치 모드 라운드를 상한(1라운드)으로 막는다
+    if (normalized.mode === 'coach' && props.maxRounds && normalized.rounds > props.maxRounds) {
+      normalized = normalizeConfig({ ...normalized, rounds: props.maxRounds });
+    }
     const prevConfig = timerRef.current.config;
     if (normalized.mode === 'drill') {
       // 모달에서 드릴 모드로 바꾼 경우: 고른 드릴(없으면 현재 드릴/첫 드릴)의 기본 설정으로 맞춘다
@@ -839,6 +858,14 @@ export function TimerScreen(props: TimerScreenProps) {
         prevConfig.mode === 'drill'
           ? normalized.drillId ?? metaRef.current.drillId ?? selectedDrillIdRef.current
           : selectedDrillIdRef.current;
+      const targetAccess = props.getDrillAccess?.(targetId) ?? 'open';
+      if (targetAccess !== 'open') {
+        const targetName = isMemoryDrillId(targetId)
+          ? getMemoryDrillOrDefault(targetId).name
+          : getDrillOrDefault(targetId).name;
+        props.onLockedDrill?.(targetId, targetName);
+        return;
+      }
       if (isMemoryDrillId(targetId)) {
         const mem = getMemoryDrillOrDefault(targetId);
         const nextCfg =
@@ -872,6 +899,13 @@ export function TimerScreen(props: TimerScreenProps) {
       setDrillTab('guide');
       return;
     }
+    if (normalized.mode === 'free') {
+      const freeAccess = props.getFreeShadowAccess?.() ?? 'open';
+      if (freeAccess !== 'open') {
+        props.onLockedFreeShadow?.(freeAccess);
+        return;
+      }
+    }
     const changed = JSON.stringify(normalized) !== JSON.stringify(prevConfig);
     const nextName = nextRoutineNameAfterConfigChange({
       currentName: metaRef.current.routineName,
@@ -886,6 +920,10 @@ export function TimerScreen(props: TimerScreenProps) {
   const applyDrill = (drill: DrillDefinition) => {
     const cur = timerRef.current;
     if (cur.status !== 'idle' || summary) return;
+    if ((props.getDrillAccess?.(drill.id) ?? 'open') !== 'open') {
+      props.onLockedDrill?.(drill.id, drill.name);
+      return;
+    }
     beginSession(
       { routineName: drill.name, level: drill.difficulty, drillId: drill.id },
       drill.defaultConfig,
@@ -897,6 +935,10 @@ export function TimerScreen(props: TimerScreenProps) {
   const applyMemoryDrill = (drill: MemoryDrillDefinition) => {
     const cur = timerRef.current;
     if (cur.status !== 'idle' || summary) return;
+    if ((props.getDrillAccess?.(drill.id) ?? 'open') !== 'open') {
+      props.onLockedDrill?.(drill.id, drill.name);
+      return;
+    }
     beginSession(
       { routineName: drill.name, level: drill.difficulty, drillId: drill.id },
       drill.defaultConfig,
@@ -929,6 +971,13 @@ export function TimerScreen(props: TimerScreenProps) {
   const handleSelectMode = (mode: TimerMode) => {
     const cur = timerRef.current;
     if (cur.status !== 'idle' || summary || cur.config.mode === mode) return;
+    if (mode === 'free') {
+      const freeAccess = props.getFreeShadowAccess?.() ?? 'open';
+      if (freeAccess !== 'open') {
+        props.onLockedFreeShadow?.(freeAccess);
+        return;
+      }
+    }
     if (mode === 'drill') {
       const curId = selectedDrillIdRef.current;
       if (isMemoryDrillId(curId)) applyMemoryDrill(getMemoryDrillOrDefault(curId));
@@ -1344,12 +1393,14 @@ export function TimerScreen(props: TimerScreenProps) {
                       variant="compact"
                       selectedDrillId={activeDrillId ?? null}
                       onSelect={applyMemoryDrill}
+                      getAccess={props.getDrillAccess}
                     />
                   ) : (
                     <DrillCards
                       variant="compact"
                       selectedDrillId={activeDrillId ?? null}
                       onSelect={applyDrill}
+                      getAccess={props.getDrillAccess}
                     />
                   )}
                   {isMemoryDrill && activeMemoryDrill ? (
@@ -1461,6 +1512,22 @@ export function TimerScreen(props: TimerScreenProps) {
                       />
                     </View>
                   </View>
+                  {props.loginPromptEnabled && props.onPressLoginPrompt ? (
+                    <View style={styles.loginBanner}>
+                      <View style={styles.loginBannerHead}>
+                        <Ionicons name="cloud-upload-outline" size={16} color={colors.accent} />
+                        <Text style={styles.loginBannerTitle}>{SESSION_SAVE_BANNER_COPY.title}</Text>
+                      </View>
+                      <Text style={styles.loginBannerBody}>{SESSION_SAVE_BANNER_COPY.body}</Text>
+                      <AppButton
+                        label={SESSION_SAVE_BANNER_COPY.actionLabel}
+                        icon="log-in-outline"
+                        small
+                        onPress={props.onPressLoginPrompt}
+                        style={styles.loginBannerBtn}
+                      />
+                    </View>
+                  ) : null}
                 </Card>
                 <View style={styles.secondaryRow}>
                   <AppButton
@@ -1747,6 +1814,16 @@ const styles = StyleSheet.create({
   summaryHead: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md },
   summaryTitle: { color: colors.text, fontSize: 20, fontWeight: '900', letterSpacing: -0.5 },
   summarySub: { color: colors.textDim, fontSize: 12, fontWeight: '600', marginTop: 3 },
+  loginBanner: {
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  loginBannerHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  loginBannerTitle: { color: colors.text, fontSize: 13, fontWeight: '800', letterSpacing: -0.2, flex: 1 },
+  loginBannerBody: { color: colors.textDim, fontSize: 11.5, lineHeight: 17, marginTop: 5, fontWeight: '500' },
+  loginBannerBtn: { marginTop: spacing.sm, alignSelf: 'flex-start' },
   savedBadge: {
     flexDirection: 'row',
     alignItems: 'center',

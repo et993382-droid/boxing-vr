@@ -1,0 +1,508 @@
+/**
+ * 로그인 유도 · Pro(₩4,900 평생 소장) · OK복싱 회원 영수증 인증 모달.
+ *
+ * - 'login'  : 비로그인 사용자가 기록 저장 배너나 잠긴 기능을 눌렀을 때 소셜 로그인(Google·카카오·네이버) 유도
+ * - 'pro'    : 로그인(free) 사용자가 암기 드릴/Pro 메뉴에 닿았을 때 — ₩4,900 · 1회 결제 평생 소장
+ *              + "OK복싱 회원이신가요? 영수증으로 무료 해금" 경로
+ * - 'receipt': OK복싱 결제 영수증 AI 인증 — 리뷰 작성 조건 없음 · 체육관 회원 자격 확인용
+ *              카드번호·개인정보는 가리고 찍어도 되고, 사진은 확인 즉시 폐기(저장 없음)
+ *
+ * 스토어 결제는 아직 실연동 전이라 어떤 경우에도 여기서 결제 승인(pro_lifetime)을 만들지 않는다.
+ */
+
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { colors, radius, spacing } from '../theme';
+import { isNaverEnabled } from '../auth/config';
+import {
+  ENTITLEMENT_TIER_LABELS,
+  LOGIN_PROMPT_COPY,
+  PRO_GATE_COPY,
+  RECEIPT_VERIFY_COPY,
+  checkReceiptBase64Size,
+  formatKrw,
+  hasProAccess,
+  receiptErrorMessage,
+} from '../core/entitlement';
+import type { CloudSyncController } from '../sync/useCloudSync';
+import type { EntitlementController } from '../entitlement/useEntitlement';
+import type { ReceiptVerificationSummary } from '../entitlement/entitlementApi';
+import { pickReceiptImage, type ReceiptPickResult } from '../entitlement/receiptPicker';
+import { createStorePurchaseAdapter } from '../entitlement/purchaseAdapter';
+import { AppButton, type IconName } from './components';
+import { SocialSignInRow } from './SocialSignInRow';
+
+export type GateMode = 'login' | 'pro' | 'receipt';
+
+export interface EntitlementGateModalProps {
+  visible: boolean;
+  mode: GateMode;
+  /** 잠금 때문에 열린 경우 기능 이름 (예: '암기 드릴') */
+  featureLabel?: string | null;
+  onClose: () => void;
+  onChangeMode: (mode: GateMode) => void;
+  cloud: CloudSyncController;
+  entitlement: EntitlementController;
+  /** 영수증 인증 성공 후 '확인'을 누르면 호출 (대기 중이던 기능 이어서 실행 등) */
+  onVerified?: () => void;
+  /** 사진 선택기 주입 (기본 expo-image-picker) */
+  pickImage?: (source: 'camera' | 'library') => Promise<ReceiptPickResult>;
+}
+
+type ReceiptUiState =
+  | { phase: 'idle' }
+  | { phase: 'verifying' }
+  | { phase: 'success'; verification?: ReceiptVerificationSummary }
+  | { phase: 'error'; code: string; message: string };
+
+function formatVerifiedDate(ts: number): string {
+  if (!Number.isFinite(ts) || ts <= 0) return '';
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())}`;
+}
+
+function NoticeRow({ icon, text }: { icon: IconName; text: string }) {
+  return (
+    <View style={styles.noticeRow}>
+      <Ionicons name={icon} size={13} color={colors.accent} style={{ marginTop: 1 }} />
+      <Text style={styles.noticeText}>{text}</Text>
+    </View>
+  );
+}
+
+export function EntitlementGateModal({
+  visible,
+  mode,
+  featureLabel,
+  onClose,
+  onChangeMode,
+  cloud,
+  entitlement,
+  onVerified,
+  pickImage,
+}: EntitlementGateModalProps) {
+  const [receiptState, setReceiptState] = useState<ReceiptUiState>({ phase: 'idle' });
+  const [purchaseMessage, setPurchaseMessage] = useState<string | null>(null);
+  const naverEnabled = isNaverEnabled();
+  const status = entitlement.status;
+
+  // 모달을 닫거나 모드를 바꾸면 영수증 화면 상태 초기화
+  useEffect(() => {
+    if (!visible || mode !== 'receipt') {
+      setReceiptState({ phase: 'idle' });
+    }
+    if (!visible) setPurchaseMessage(null);
+  }, [visible, mode]);
+
+  const handleAttemptPurchase = () => {
+    const adapter = createStorePurchaseAdapter();
+    const attempt = adapter.attempt();
+    setPurchaseMessage(attempt.message);
+    Alert.alert('스토어 결제 준비 중', attempt.message, [{ text: '확인' }]);
+  };
+
+  const handlePickReceipt = async (source: 'camera' | 'library') => {
+    setReceiptState({ phase: 'verifying' });
+    const picker = pickImage ?? pickReceiptImage;
+    const picked = await picker(source);
+    if (picked.status === 'cancelled') {
+      setReceiptState({ phase: 'idle' });
+      return;
+    }
+    if (picked.status === 'permission_denied') {
+      setReceiptState({
+        phase: 'error',
+        code: 'PERMISSION_DENIED',
+        message: '카메라·사진 접근 권한이 필요해요. 기기 설정에서 권한을 허용해 주세요.',
+      });
+      return;
+    }
+    if (picked.status === 'failed') {
+      setReceiptState({ phase: 'error', code: 'PICK_FAILED', message: picked.message });
+      return;
+    }
+    const sizeCheck = checkReceiptBase64Size(picked.image.imageBase64);
+    if (!sizeCheck.ok) {
+      setReceiptState({ phase: 'error', code: sizeCheck.code, message: receiptErrorMessage(sizeCheck.code) });
+      return;
+    }
+    const outcome = await entitlement.verifyReceipt(picked.image);
+    if (outcome.ok) {
+      setReceiptState({ phase: 'success', verification: outcome.verification });
+    } else {
+      setReceiptState({ phase: 'error', code: outcome.code, message: outcome.message });
+    }
+  };
+
+  const finishSuccess = () => {
+    setReceiptState({ phase: 'idle' });
+    if (onVerified) onVerified();
+    else onClose();
+  };
+
+  const renderLogin = () => (
+    <>
+      <Text style={styles.title}>{featureLabel ? LOGIN_PROMPT_COPY.lockedTitle : LOGIN_PROMPT_COPY.title}</Text>
+      {featureLabel ? (
+        <Text style={styles.desc}>
+          ‘{featureLabel}’은(는) 로그인한 뒤 이용할 수 있어요.{'\n'}
+          {LOGIN_PROMPT_COPY.lockedBody}
+        </Text>
+      ) : (
+        <Text style={styles.desc}>{LOGIN_PROMPT_COPY.body}</Text>
+      )}
+
+      {cloud.configured ? (
+        <>
+          <SocialSignInRow syncing={cloud.syncing} onSignIn={(provider) => void cloud.signIn(provider)} naverEnabled={naverEnabled} />
+          {cloud.syncing ? <Text style={styles.statusText}>로그인 화면 여는 중…</Text> : null}
+          {cloud.error ? <Text style={styles.errorText}>{cloud.error}</Text> : null}
+          <Text style={styles.hintText}>{LOGIN_PROMPT_COPY.tierHint}</Text>
+        </>
+      ) : (
+        <View style={styles.noticeBox}>
+          <NoticeRow icon="cloud-offline-outline" text="클라우드 연결 전 · 로컬 저장 모드 — 지금은 이 기기에만 저장돼요." />
+        </View>
+      )}
+
+      <AppButton label={LOGIN_PROMPT_COPY.skipLabel} variant="ghost" onPress={onClose} style={styles.closeAction} />
+    </>
+  );
+
+  const renderPro = () => {
+    if (hasProAccess(status.tier)) {
+      return (
+        <>
+          <View style={styles.activeIcon}>
+            <Ionicons name="shield-checkmark" size={26} color={colors.accent} />
+          </View>
+          <Text style={styles.title}>{PRO_GATE_COPY.activeTitle}</Text>
+          <Text style={styles.desc}>
+            {ENTITLEMENT_TIER_LABELS[status.tier]} · {formatKrw(status.priceKrw)} {PRO_GATE_COPY.priceLine}
+            {status.verifiedAt > 0 ? `\n${formatVerifiedDate(status.verifiedAt)} 인증` : ''}
+          </Text>
+          <AppButton label={PRO_GATE_COPY.closeLabel} variant="secondary" onPress={onClose} style={styles.closeAction} />
+        </>
+      );
+    }
+    return (
+      <>
+        <Text style={styles.kicker}>OK복싱 PRO</Text>
+        <Text style={styles.title}>{PRO_GATE_COPY.title}</Text>
+        <View style={styles.priceRow}>
+          <Text style={styles.price}>{formatKrw(status.priceKrw)}</Text>
+          <Text style={styles.priceLine}>{PRO_GATE_COPY.priceLine}</Text>
+        </View>
+        <View style={styles.benefitList}>
+          {PRO_GATE_COPY.benefits.map((b) => (
+            <NoticeRow key={b} icon="checkmark-circle" text={b} />
+          ))}
+        </View>
+
+        <View style={styles.divider} />
+
+        <Pressable
+          onPress={() => onChangeMode('receipt')}
+          accessibilityRole="button"
+          accessibilityLabel={PRO_GATE_COPY.receiptActionLabel}
+          style={({ pressed }) => [styles.receiptEntry, pressed && { opacity: 0.85 }]}
+        >
+          <View style={styles.receiptEntryHead}>
+            <Ionicons name="receipt-outline" size={18} color={colors.accent} />
+            <Text style={styles.receiptEntryTitle}>{PRO_GATE_COPY.receiptTitle}</Text>
+          </View>
+          <Text style={styles.receiptEntryDesc}>{PRO_GATE_COPY.receiptDesc}</Text>
+          <View style={styles.receiptEntryBtn}>
+            <Text style={styles.receiptEntryBtnText}>{PRO_GATE_COPY.receiptActionLabel}</Text>
+            <Ionicons name="chevron-forward" size={14} color={colors.accentText} />
+          </View>
+        </Pressable>
+
+        <AppButton
+          label={PRO_GATE_COPY.purchaseActionLabel}
+          icon="card-outline"
+          variant="secondary"
+          onPress={handleAttemptPurchase}
+          style={styles.purchaseBtn}
+        />
+        {purchaseMessage ? <Text style={styles.hintText}>{purchaseMessage}</Text> : null}
+        <AppButton label={PRO_GATE_COPY.closeLabel} variant="ghost" onPress={onClose} style={styles.closeAction} />
+      </>
+    );
+  };
+
+  const renderReceipt = () => {
+    if (!cloud.session) {
+      return (
+        <>
+          <Text style={styles.title}>{RECEIPT_VERIFY_COPY.title}</Text>
+          <Text style={styles.desc}>{RECEIPT_VERIFY_COPY.loginFirstNote}</Text>
+          <AppButton
+            label={RECEIPT_VERIFY_COPY.loginFirstAction}
+            icon="log-in-outline"
+            onPress={() => onChangeMode('login')}
+            style={styles.closeAction}
+          />
+          <AppButton label={RECEIPT_VERIFY_COPY.closeLabel} variant="ghost" onPress={onClose} />
+        </>
+      );
+    }
+
+    return (
+      <>
+        <Text style={styles.kicker}>OK복싱 회원</Text>
+        <Text style={styles.title}>{RECEIPT_VERIFY_COPY.title}</Text>
+        <Text style={styles.desc}>{RECEIPT_VERIFY_COPY.subtitle}</Text>
+
+        <View style={styles.noticeBox}>
+          <NoticeRow icon="eye-off-outline" text={RECEIPT_VERIFY_COPY.privacyNote} />
+          <NoticeRow icon="shield-checkmark-outline" text={RECEIPT_VERIFY_COPY.purposeNote} />
+          <NoticeRow icon="trash-outline" text={RECEIPT_VERIFY_COPY.discardNote} />
+        </View>
+
+        {receiptState.phase === 'idle' ? (
+          <View style={styles.pickRow}>
+            <AppButton
+              label={RECEIPT_VERIFY_COPY.cameraLabel}
+              icon="camera-outline"
+              onPress={() => void handlePickReceipt('camera')}
+              style={styles.pickBtn}
+            />
+            <AppButton
+              label={RECEIPT_VERIFY_COPY.libraryLabel}
+              icon="images-outline"
+              variant="secondary"
+              onPress={() => void handlePickReceipt('library')}
+              style={styles.pickBtn}
+            />
+          </View>
+        ) : null}
+
+        {receiptState.phase === 'verifying' ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator color={colors.accent} size="small" />
+            <Text style={styles.statusText}>{RECEIPT_VERIFY_COPY.verifyingLabel}</Text>
+          </View>
+        ) : null}
+
+        {receiptState.phase === 'success' ? (
+          <View style={styles.successBox}>
+            <View style={styles.activeIcon}>
+              <Ionicons name="checkmark-circle" size={26} color={colors.accent} />
+            </View>
+            <Text style={styles.successTitle}>{RECEIPT_VERIFY_COPY.successMessage}</Text>
+            {receiptState.verification ? (
+              <Text style={styles.verificationText}>
+                {[
+                  receiptState.verification.merchant,
+                  receiptState.verification.approvedAt,
+                  receiptState.verification.amountKrw !== null
+                    ? `${receiptState.verification.amountKrw.toLocaleString('en-US')}원`
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            ) : null}
+            <AppButton label="확인" onPress={finishSuccess} style={styles.closeAction} />
+          </View>
+        ) : null}
+
+        {receiptState.phase === 'error' ? (
+          <View style={styles.errorBox}>
+            <View style={styles.errorHead}>
+              <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
+              <Text style={styles.errorTitle}>
+                {receiptState.code === 'DUPLICATE_RECEIPT'
+                  ? '이미 인증된 영수증'
+                  : receiptState.code === 'PROVIDER_NOT_CONFIGURED'
+                    ? '영수증 자동 확인 준비 중'
+                    : receiptState.code === 'RECEIPT_MERCHANT_MISMATCH'
+                      ? 'OK복싱 영수증이 아니에요'
+                      : '영수증을 확인하지 못했어요'}
+              </Text>
+            </View>
+            <Text style={styles.errorBody}>{receiptState.message}</Text>
+            <View style={styles.pickRow}>
+              <AppButton
+                label={RECEIPT_VERIFY_COPY.retryLabel}
+                icon="camera-outline"
+                variant="secondary"
+                small
+                onPress={() => void handlePickReceipt('camera')}
+                style={styles.pickBtn}
+              />
+              <AppButton
+                label={RECEIPT_VERIFY_COPY.libraryLabel}
+                icon="images-outline"
+                variant="secondary"
+                small
+                onPress={() => void handlePickReceipt('library')}
+                style={styles.pickBtn}
+              />
+            </View>
+          </View>
+        ) : null}
+
+        <AppButton label={RECEIPT_VERIFY_COPY.closeLabel} variant="ghost" onPress={onClose} style={styles.closeAction} />
+      </>
+    );
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <View style={styles.overlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="모달 닫기" />
+        <View style={styles.sheet}>
+          <View style={styles.sheetHead}>
+            <Text style={styles.sheetHeadText}>
+              {mode === 'login' ? '로그인' : mode === 'pro' ? 'OK복싱 Pro' : '회원 영수증 인증'}
+            </Text>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="닫기"
+              hitSlop={10}
+              style={styles.sheetClose}
+            >
+              <Ionicons name="close" size={20} color={colors.textDim} />
+            </Pressable>
+          </View>
+          <ScrollView
+            style={styles.body}
+            contentContainerStyle={styles.bodyContent}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {mode === 'login' ? renderLogin() : mode === 'pro' ? renderPro() : renderReceipt()}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xxl,
+  },
+  sheet: {
+    width: '100%',
+    maxWidth: 480,
+    maxHeight: '90%',
+    alignSelf: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  sheetHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  sheetHeadText: { color: colors.textDim, fontSize: 12, fontWeight: '800', letterSpacing: 0.6 },
+  sheetClose: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceAlt,
+  },
+  body: { flexGrow: 0 },
+  bodyContent: { padding: spacing.lg, paddingBottom: spacing.xl },
+  kicker: { color: colors.accent, fontSize: 11.5, fontWeight: '800', letterSpacing: 1.2, marginBottom: 4 },
+  title: { color: colors.text, fontSize: 20, fontWeight: '900', letterSpacing: -0.5 },
+  desc: { color: colors.textDim, fontSize: 12.5, lineHeight: 19, marginTop: 8, fontWeight: '500' },
+  statusText: { color: colors.textDim, fontSize: 11.5, fontWeight: '600', marginTop: spacing.sm },
+  hintText: { color: colors.textFaint, fontSize: 11, lineHeight: 16, marginTop: spacing.sm, fontWeight: '500' },
+  errorText: { color: colors.danger, fontSize: 11.5, fontWeight: '600', marginTop: spacing.sm, lineHeight: 16 },
+  noticeBox: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    marginTop: spacing.md,
+    gap: 7,
+  },
+  noticeRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
+  noticeText: { color: colors.text, fontSize: 12, lineHeight: 17.5, fontWeight: '600', flex: 1 },
+  hintBox: { marginTop: spacing.md },
+  priceRow: { flexDirection: 'row', alignItems: 'flex-end', marginTop: spacing.sm, flexWrap: 'wrap', gap: 8 },
+  price: { color: colors.accent, fontSize: 32, fontWeight: '900', letterSpacing: -1, fontVariant: ['tabular-nums'] },
+  priceLine: { color: colors.text, fontSize: 13, fontWeight: '700', marginBottom: 5 },
+  benefitList: { marginTop: spacing.md, gap: 8 },
+  divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.lg },
+  receiptEntry: {
+    backgroundColor: colors.accentMuted,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(198, 255, 0, 0.35)',
+    padding: spacing.md + 2,
+  },
+  receiptEntryHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  receiptEntryTitle: { color: colors.text, fontSize: 15, fontWeight: '900', letterSpacing: -0.3 },
+  receiptEntryDesc: { color: colors.textDim, fontSize: 12, lineHeight: 18, marginTop: 5, fontWeight: '500' },
+  receiptEntryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+    backgroundColor: colors.accent,
+    borderRadius: radius.pill,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    marginTop: spacing.sm + 2,
+  },
+  receiptEntryBtnText: { color: colors.accentText, fontSize: 12, fontWeight: '900' },
+  purchaseBtn: { marginTop: spacing.md },
+  closeAction: { marginTop: spacing.lg },
+  centerBox: { alignItems: 'center', paddingVertical: spacing.xl, gap: 8 },
+  activeIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.accentMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.md,
+  },
+  successBox: { alignItems: 'center', marginTop: spacing.lg },
+  successTitle: { color: colors.text, fontSize: 15, fontWeight: '800', textAlign: 'center', lineHeight: 22 },
+  verificationText: { color: colors.textDim, fontSize: 12, fontWeight: '600', marginTop: 6, textAlign: 'center' },
+  errorBox: {
+    marginTop: spacing.lg,
+    backgroundColor: colors.dangerMuted,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 77, 77, 0.35)',
+    padding: spacing.md,
+  },
+  errorHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  errorTitle: { color: colors.text, fontSize: 13.5, fontWeight: '800' },
+  errorBody: { color: colors.text, fontSize: 12, lineHeight: 18, marginTop: 6, fontWeight: '500' },
+  pickRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+  pickBtn: { flex: 1 },
+});

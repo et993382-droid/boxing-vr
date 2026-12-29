@@ -59,11 +59,46 @@ Parameters:
     Type: String
     Default: ''
     Description: Cognito Hosted UI 도메인 접두사(전 세계 유일). 비워 두면 okboxing-<계정ID>-<Stage> 로 자동 생성
+  ReceiptOcrProvider:
+    Type: String
+    Default: ''
+    AllowedValues: ['', textract, http]
+    Description: OK복싱 결제 영수증 OCR 어댑터 — 비어 있으면 /entitlement/receipt-verify 가 PROVIDER_NOT_CONFIGURED 를 반환한다(자동 승인 없음). textract=Amazon Textract AnalyzeExpense · http=외부 비전 OCR API
+  ReceiptOcrApiUrl:
+    Type: String
+    Default: ''
+    Description: RECEIPT_OCR_PROVIDER=http 일 때 호출할 OCR API 주소 (POST { imageBase64, mimeType } → { merchant, approvedAt, amount })
+  ReceiptOcrApiKey:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: RECEIPT_OCR_PROVIDER=http 일 때 Authorization Bearer 로 보낼 API 키 — Lambda 서버에만 보관(앱 번들 금지)
+  ReceiptMerchantKeywords:
+    Type: String
+    Default: 'OK복싱,오케이복싱,OKBOXING,OK BOXING'
+    Description: 영수증 가맹점명에서 찾을 OK복싱 키워드 목록(쉼표 구분)
+  ReceiptMaxAgeDays:
+    Type: Number
+    Default: 365
+    MinValue: 1
+    MaxValue: 3650
+    Description: 결제일시가 며칠 이내인 영수증까지 인정할지
+  ReceiptMinAmountKrw:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: 승인금액 최소값(원). 0 이면 1원 이상이면 통과
+  ProLifetimePriceKrw:
+    Type: Number
+    Default: 4900
+    MinValue: 0
+    Description: 외부 유저 평생 소장 1회 결제 가격(원) — GET /entitlement/status 의 priceKrw
 
 Conditions:
   UseGoogle: !Equals [!Ref EnableGoogle, 'true']
   UseKakao: !Equals [!Ref EnableKakao, 'true']
   HasCustomDomain: !Not [!Equals [!Ref CognitoDomainPrefix, '']]
+  UseTextractOcr: !Equals [!Ref ReceiptOcrProvider, textract]
 
 Globals:
   Function:
@@ -277,6 +312,15 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref BoxingTable
+        # 영수증 OCR 을 Amazon Textract 로 췔 때만 textract:AnalyzeExpense 만 추가로 허용한다
+        - !If
+            - UseTextractOcr
+            - Statement:
+                - Effect: Allow
+                  Action:
+                    - textract:AnalyzeExpense
+                  Resource: '*'
+            - !Ref AWS::NoValue
       Environment:
         Variables:
           # 네이버 로그인 OAuth 어댑터 — Client Secret·JWT 키는 Lambda 서버에만 있다 (앱 번들 금지)
@@ -292,6 +336,14 @@ Resources:
           # 아래 Outputs.NaverCallbackUrl 과 같다.
           NAVER_ISSUER: okboxing-naver
           NAVER_AUDIENCE: okboxing-app
+          # 엔타이틀먼트 — OK복싱 결제 영수증 AI 인증(무료 해금) + 외부 유저 평생 소장 게이트
+          RECEIPT_OCR_PROVIDER: !Ref ReceiptOcrProvider
+          RECEIPT_OCR_API_URL: !Ref ReceiptOcrApiUrl
+          RECEIPT_OCR_API_KEY: !Ref ReceiptOcrApiKey
+          RECEIPT_MERCHANT_KEYWORDS: !Ref ReceiptMerchantKeywords
+          RECEIPT_MAX_AGE_DAYS: !Ref ReceiptMaxAgeDays
+          RECEIPT_MIN_AMOUNT_KRW: !Ref ReceiptMinAmountKrw
+          PRO_LIFETIME_PRICE_KRW: !Ref ProLifetimePriceKrw
       Events:
         Health:
           Type: HttpApi
@@ -324,6 +376,18 @@ Resources:
           Properties:
             ApiId: !Ref BoxingApi
             Path: /sync
+            Method: POST
+        EntitlementStatusGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BoxingApi
+            Path: /entitlement/status
+            Method: GET
+        ReceiptVerifyPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BoxingApi
+            Path: /entitlement/receipt-verify
             Method: POST
         NaverStart:
           Type: HttpApi

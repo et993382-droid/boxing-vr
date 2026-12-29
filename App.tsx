@@ -5,6 +5,12 @@
  * 전역 데이터(선택 코치·토글·내 콤보·세션 기록)는 AsyncStorage 에 저장한다.
  * 3D(expo-gl/three) 의존성은 완전히 제거했다. 로컬 저장이 기본이며, 클라우드 동기화는
  * .env 설정이 있을 때만 기록 탭의 AccountSyncCard 에서 선택적으로 켜진다 (오프라인 우선).
+ *
+ * 엔타이틀먼트(맛보기 → 로그인 유도 → OK복싱 회원 영수증 무료 해금 / ₩4,900 평생 소장):
+ *   - 정책은 src/core/entitlement.ts 한 곳에 모여 있다.
+ *   - .env 미설정(로컬 저장 모드)이면 정책상 모든 기능이 open — 기존 동작 그대로.
+ *   - 클라우드 설정 시: 비로그인 체험(기본 루틴 1라운드 + 기본 드릴 1종)만 열어 두고
+ *     나머지는 소셜 로그인 유도(EntitlementGateModal), 암기 드릴은 회원 인증/평생 소장 안내를 띄운다.
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -22,12 +28,39 @@ import { HomeScreen } from './src/ui/HomeScreen';
 import { TimerScreen, type TimerRequest } from './src/ui/TimerScreen';
 import { CoachScreen } from './src/ui/CoachScreen';
 import { HistoryScreen } from './src/ui/HistoryScreen';
+import { EntitlementGateModal, type GateMode } from './src/ui/EntitlementGateModal';
 import type { TabKey } from './src/core/types';
 import type { Routine } from './src/core/routines';
 import type { DrillDefinition } from './src/core/drills';
 import type { MemoryDrillDefinition } from './src/core/memoryDrills';
 import { DEFAULT_TIMER_CONFIG } from './src/core/timerMachine';
 import { FREE_SHADOW_ROUTINE_NAME, createFreeShadowConfig } from './src/core/freeShadow';
+import {
+  FREE_TRIAL_ROUNDS,
+  FREE_TRIAL_ROUTINE_ID,
+  applyTrialConfig,
+  hasProAccess,
+  resolveDrillAccess,
+  resolveFreeShadowAccess,
+  resolveProMenuAccess,
+  resolveRoutineAccess,
+  type AccessLevel,
+  type EntitlementContext,
+} from './src/core/entitlement';
+import { useCloudSync } from './src/sync/useCloudSync';
+import { useEntitlement } from './src/entitlement/useEntitlement';
+
+type PendingAction =
+  | { type: 'routine'; routine: Routine }
+  | { type: 'drill'; drill: DrillDefinition }
+  | { type: 'memoryDrill'; drill: MemoryDrillDefinition }
+  | { type: 'freeShadow' }
+  | { type: 'proMenu' };
+
+interface GateState {
+  mode: GateMode;
+  featureLabel?: string | null;
+}
 
 export default function App() {
   const { data, loaded, actions } = useAppData();
@@ -35,6 +68,29 @@ export default function App() {
   const [timerRequest, setTimerRequest] = useState<TimerRequest | null>(null);
   const [timerRunning, setTimerRunning] = useState(false);
   const requestSeq = useRef(0);
+
+  // 클라우드 로그인 · 동기화 — App 이 단일 소유 (기록 탭 카드 · 로그인 유도 모달 · 엔타이틀먼트가 같은 세션을 공유)
+  const cloud = useCloudSync({
+    data,
+    onApplySyncedData: actions.applySyncedData,
+    ready: loaded,
+  });
+  const entitlement = useEntitlement({
+    configured: cloud.configured,
+    session: cloud.session,
+    ready: loaded && cloud.loaded,
+  });
+
+  const entitlementCtx: EntitlementContext = {
+    cloudConfigured: cloud.configured,
+    signedIn: !!cloud.session,
+    tier: entitlement.status.tier,
+  };
+  const ctxRef = useRef(entitlementCtx);
+  ctxRef.current = entitlementCtx;
+
+  const [gate, setGate] = useState<GateState | null>(null);
+  const pendingRef = useRef<PendingAction | null>(null);
 
   // 앱 시작: 오디오 모드 설정 + 4종 WAV preload (플레이어는 지연 생성)
   useEffect(() => {
@@ -55,13 +111,14 @@ export default function App() {
     void trackScreenView(tab);
   }, [tab]);
 
-  const startRoutine = useCallback((routine: Routine) => {
+  // ---- 타이머 요청 실행기 (잠금 검사 없이 실제로 시작) -------------------------
+  const runRoutine = useCallback((routine: Routine, trial: boolean) => {
     requestSeq.current += 1;
     setTimerRequest({
       nonce: requestSeq.current,
       routineName: routine.name,
       level: routine.level,
-      config: routine.config,
+      config: trial ? applyTrialConfig(routine.config) : routine.config,
       autoStart: true,
     });
     setTab('timer');
@@ -108,8 +165,177 @@ export default function App() {
     setTab('timer');
   }, []);
 
+  const runPending = useCallback(
+    (pending: PendingAction) => {
+      if (pending.type === 'routine') runRoutine(pending.routine, false);
+      else if (pending.type === 'drill') startDrill(pending.drill);
+      else if (pending.type === 'memoryDrill') startMemoryDrill(pending.drill);
+      else if (pending.type === 'freeShadow') openFreeShadow();
+    },
+    [runRoutine, startDrill, startMemoryDrill, openFreeShadow],
+  );
+
+  // ---- 잠금 검사 후 시작 (open 아니면 로그인/Pro 모달 + 대기 동작 저장) ----------
+  const openGate = useCallback((mode: GateMode, featureLabel?: string | null) => {
+    setGate({ mode, featureLabel: featureLabel ?? null });
+  }, []);
+
+  const handleStartRoutine = useCallback(
+    (routine: Routine) => {
+      const ctx = ctxRef.current;
+      const access = resolveRoutineAccess(routine.id, ctx);
+      if (access === 'open') {
+        pendingRef.current = null;
+        // 클라우드 설정 + 비로그인: 기본 체험 루틴은 1라운드만 (맛보기)
+        const trial = ctx.cloudConfigured && !ctx.signedIn && routine.id === FREE_TRIAL_ROUTINE_ID;
+        runRoutine(routine, trial);
+        return;
+      }
+      pendingRef.current = { type: 'routine', routine };
+      openGate('login', routine.name);
+    },
+    [runRoutine, openGate],
+  );
+
+  const handleStartDrill = useCallback(
+    (drill: DrillDefinition) => {
+      const access = resolveDrillAccess(drill.id, ctxRef.current);
+      if (access === 'open') {
+        pendingRef.current = null;
+        startDrill(drill);
+        return;
+      }
+      pendingRef.current = { type: 'drill', drill };
+      openGate(access === 'pro_required' ? 'pro' : 'login', drill.name);
+    },
+    [startDrill, openGate],
+  );
+
+  const handleStartMemoryDrill = useCallback(
+    (drill: MemoryDrillDefinition) => {
+      const access = resolveDrillAccess(drill.id, ctxRef.current);
+      if (access === 'open') {
+        pendingRef.current = null;
+        startMemoryDrill(drill);
+        return;
+      }
+      pendingRef.current = { type: 'memoryDrill', drill };
+      openGate(access === 'pro_required' ? 'pro' : 'login', drill.name);
+    },
+    [startMemoryDrill, openGate],
+  );
+
+  const handleOpenFreeShadow = useCallback(() => {
+    const access = resolveFreeShadowAccess(ctxRef.current);
+    if (access === 'open') {
+      pendingRef.current = null;
+      openFreeShadow();
+      return;
+    }
+    pendingRef.current = { type: 'freeShadow' };
+    openGate('login', '자율 쉐도우');
+  }, [openFreeShadow, openGate]);
+
+  const handleOpenProMenu = useCallback(() => {
+    const access = resolveProMenuAccess(ctxRef.current);
+    if (access === 'login_required') {
+      pendingRef.current = { type: 'proMenu' };
+      openGate('login', 'OK복싱 Pro · 회원 영수증 인증');
+      return;
+    }
+    pendingRef.current = null;
+    openGate('pro');
+  }, [openGate]);
+
+  const handleCloseGate = useCallback(() => {
+    pendingRef.current = null;
+    setGate(null);
+  }, []);
+
+  const handleChangeGateMode = useCallback((mode: GateMode) => {
+    setGate((prev) => (prev ? { ...prev, mode } : { mode }));
+  }, []);
+
+  // 로그인 성공 감지: 대기 중이던 기능을 이어서 시작하거나, 필요하면 Pro 안내로 넘긴다
+  useEffect(() => {
+    if (!cloud.session || !gate || gate.mode !== 'login') return;
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    if (!pending) {
+      setGate(null);
+      return;
+    }
+    if (pending.type === 'proMenu') {
+      setGate({ mode: 'pro', featureLabel: null });
+      return;
+    }
+    const signedInCtx: EntitlementContext = {
+      cloudConfigured: true,
+      signedIn: true,
+      tier: entitlement.status.tier,
+    };
+    if (pending.type === 'routine') {
+      setGate(null);
+      runRoutine(pending.routine, false);
+      return;
+    }
+    if (pending.type === 'drill' || pending.type === 'memoryDrill') {
+      const access = resolveDrillAccess(pending.drill.id, signedInCtx);
+      if (access === 'pro_required') {
+        pendingRef.current = pending;
+        setGate({ mode: 'pro', featureLabel: pending.drill.name });
+        return;
+      }
+      setGate(null);
+      runPending(pending);
+      return;
+    }
+    setGate(null);
+    runPending(pending);
+  }, [cloud.session, gate, entitlement.status.tier, runRoutine, runPending]);
+
+  // 영수증 인증·등급 갱신으로 Pro 권한이 생기면 Pro 모달에 대기 중이던 기능을 이어서 실행
+  useEffect(() => {
+    if (!gate || gate.mode !== 'pro') return;
+    const pending = pendingRef.current;
+    if (!pending || pending.type === 'proMenu') return;
+    if (!hasProAccess(entitlement.status.tier)) return;
+    pendingRef.current = null;
+    setGate(null);
+    runPending(pending);
+  }, [gate, entitlement.status.tier, runPending]);
+
+  const handleVerified = useCallback(() => {
+    const pending = pendingRef.current;
+    pendingRef.current = null;
+    setGate(null);
+    if (pending && pending.type !== 'proMenu') runPending(pending);
+  }, [runPending]);
+
+  // 타이머 안쪽(대기 화면·설정 모달)에서 잠긴 드릴/자율 모드를 골랐을 때
+  const handleLockedDrill = useCallback(
+    (drillId: string, name: string) => {
+      const access = resolveDrillAccess(drillId, ctxRef.current);
+      pendingRef.current = null;
+      openGate(access === 'pro_required' ? 'pro' : 'login', name);
+    },
+    [openGate],
+  );
+
+  const handleLockedFreeShadow = useCallback(
+    (access: AccessLevel) => {
+      pendingRef.current = null;
+      openGate(access === 'pro_required' ? 'pro' : 'login', '자율 쉐도우');
+    },
+    [openGate],
+  );
+
   const goHome = useCallback(() => setTab('home'), []);
   const openCoach = useCallback(() => setTab('coach'), []);
+
+  const getRoutineAccess = useCallback((routineId: string) => resolveRoutineAccess(routineId, entitlementCtx), [entitlementCtx]);
+  const getDrillAccess = useCallback((drillId: string) => resolveDrillAccess(drillId, entitlementCtx), [entitlementCtx]);
+  const getFreeShadowAccess = useCallback(() => resolveFreeShadowAccess(ctxRef.current), []);
 
   return (
     <SafeAreaProvider>
@@ -128,11 +354,16 @@ export default function App() {
                   <HomeScreen
                     selectedCoachId={data.selectedCoachId}
                     sessions={data.sessions}
-                    onStartRoutine={startRoutine}
-                    onStartDrill={startDrill}
-                    onStartMemoryDrill={startMemoryDrill}
+                    onStartRoutine={handleStartRoutine}
+                    onStartDrill={handleStartDrill}
+                    onStartMemoryDrill={handleStartMemoryDrill}
                     onOpenCoach={openCoach}
-                    onOpenFreeShadow={openFreeShadow}
+                    onOpenFreeShadow={handleOpenFreeShadow}
+                    cloudConfigured={cloud.configured}
+                    entitlement={entitlement.status}
+                    getRoutineAccess={getRoutineAccess}
+                    getDrillAccess={getDrillAccess}
+                    onOpenEntitlement={handleOpenProMenu}
                   />
                 </View>
                 <View style={[styles.screen, tab !== 'timer' && styles.hidden]}>
@@ -150,6 +381,16 @@ export default function App() {
                     onRunningChange={setTimerRunning}
                     onOpenCoach={openCoach}
                     onGoHome={goHome}
+                    loginPromptEnabled={cloud.configured && !cloud.session}
+                    onPressLoginPrompt={() => {
+                      pendingRef.current = null;
+                      openGate('login');
+                    }}
+                    getDrillAccess={getDrillAccess}
+                    onLockedDrill={handleLockedDrill}
+                    getFreeShadowAccess={getFreeShadowAccess}
+                    onLockedFreeShadow={handleLockedFreeShadow}
+                    maxRounds={cloud.configured && !cloud.session ? FREE_TRIAL_ROUNDS : undefined}
                   />
                 </View>
                 <View style={[styles.screen, tab !== 'coach' && styles.hidden]}>
@@ -169,11 +410,24 @@ export default function App() {
                     onApplySyncedData={actions.applySyncedData}
                     onResetHistory={actions.resetHistory}
                     onGoHome={goHome}
+                    cloud={cloud}
+                    entitlementStatus={entitlement.status}
+                    onOpenEntitlement={(mode) => openGate(mode)}
                   />
                 </View>
               </ErrorBoundary>
             </View>
             <BottomTabBar active={tab} onChange={setTab} timerRunning={timerRunning} />
+            <EntitlementGateModal
+              visible={!!gate}
+              mode={gate?.mode ?? 'login'}
+              featureLabel={gate?.featureLabel ?? null}
+              onClose={handleCloseGate}
+              onChangeMode={handleChangeGateMode}
+              cloud={cloud}
+              entitlement={entitlement}
+              onVerified={handleVerified}
+            />
           </>
         )}
       </SafeAreaView>
