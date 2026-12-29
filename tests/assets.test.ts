@@ -178,10 +178,10 @@ describe('assets — 실제 코치 음성 MP3 37종 (기본 콤보 36 + 10초 �
 describe('assets — 4인 코치별 보이스 팩 (콤보 36 + 10초 + 드릴 13 = 50종 × 4명)', () => {
   const manifestSrc = fs.readFileSync(path.join(ROOT, 'src', 'audio', 'voiceAssets.ts'), 'utf8');
 
-  it('코치 4인의 보이스가 서로 다르고(Charon + ko-kr 3종) 매니페스트 키가 36+1+13 으로 맞다', () => {
+  it('코치 4인의 보이스가 서로 다르고(Charon · Sadachbia · ko-kr 2종) 매니페스트 키가 36+1+13 으로 맞다', () => {
     expect(COACH_VOICE_NAMES).toEqual({
       gwanjang: 'Charon',
-      sangmyung: 'ko-kr-assistant-5',
+      sangmyung: 'Sadachbia',
       wonhyung: 'ko-kr-storyteller-1',
       jinwoo: 'ko-kr-podcaster-9',
     });

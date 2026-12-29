@@ -4,7 +4,7 @@
  * - voicePackByCoach[coachId] : 그 코치의 콤보 36 + 10초 콜아웃 + 드릴 큐 13종 에셋 모음
  *   · gwanjang(관장님, Charon)  : 기존 assets/voices/combos/*.mp3 · clapper_10s.mp3 (기존 37종 그대로)
  *                                  + assets/voices/drills/*.mp3 (드릴 큐 13종 추가)
- *   · sangmyung(상명, ko-kr-assistant-5) · wonhyung(원형, ko-kr-storyteller-1)
+ *   · sangmyung(상명, Sadachbia) · wonhyung(원형, ko-kr-storyteller-1)
  *     · jinwoo(진우, ko-kr-podcaster-9) : assets/voices/packs/<coach>/ 아래 전체 팩
  * - resolveCoachCueAudio(coachId, cueKey) : 코치 팩에서 큐 에셋을 찾는다.
  *   cueKey 형식: 'combo:<comboId>' · 'clapper_10s' · 'drill:<cueKey>' (맨몸 id 도 허용)
