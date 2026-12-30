@@ -13,12 +13,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing } from '../theme';
 import { getCoach } from '../core/coaches';
 import {
+  DAILY_MEMORY_DIFFICULTIES,
+  DAILY_MEMORY_DIFFICULTY_SPECS,
+  DAILY_MEMORY_DRILL_TITLE,
   MEMORY_DRILLS,
   memorySequenceText,
+  type DailyMemoryDifficulty,
+  type DailyMemoryDrill,
   type MemoryDrillDefinition,
 } from '../core/memoryDrills';
 import type { DrillId, Level } from '../core/types';
-import { AccessLockBadge, Chip, CoachAvatar, type IconName } from './components';
+import { AccessLockBadge, AppButton, Chip, CoachAvatar, type IconName } from './components';
+import { SequenceChips } from './MemoryDrillUI';
 import type { AccessLevel } from '../core/entitlement';
 
 export type DrillKindTab = 'memory' | 'guide';
@@ -57,6 +63,117 @@ export function DrillKindTabs({ value, onChange, style }: DrillKindTabsProps) {
           </Pressable>
         );
       })}
+    </View>
+  );
+}
+
+export interface DailyMemoryDrillCardProps {
+  /** 오늘의 날짜 시드로 생성된 암기 드릴 */
+  daily: DailyMemoryDrill;
+  /** 지금 고른 난이도 칩 */
+  difficulty: DailyMemoryDifficulty;
+  onChangeDifficulty: (difficulty: DailyMemoryDifficulty) => void;
+  /** '새 시퀀스 뽑기' — 같은 날에도 리롤 */
+  onReroll: () => void;
+  /** 브리핑(미리 듣기 → 시작)으로 오늘의 드릴 시작 */
+  onStart: (daily: DailyMemoryDrill) => void;
+  /** 잠금 배지·버튼 문구용 접근 등급 (기본 암기 드릴 잠금 정책과 동일) */
+  getAccess?: (drillId: DrillId) => AccessLevel;
+}
+
+const KST_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 'YYYY-MM-DD' → '12월 30일 (수)' */
+export function dailyDateLabel(dateKey: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!m) return dateKey;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const weekday = KST_WEEKDAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
+  return `${mo}월 ${d}일 (${weekday})`;
+}
+
+/**
+ * '📅 오늘의 암기 드릴' — 암기 드릴 탭 맨 위 카드.
+ * 날짜(KST)+난이도+리롤로 결정론적 시퀀스를 만들고, 기존 브리핑 프리뷰 모달로 바로 훈련을 시작한다.
+ */
+export function DailyMemoryDrillCard({
+  daily,
+  difficulty,
+  onChangeDifficulty,
+  onReroll,
+  onStart,
+  getAccess,
+}: DailyMemoryDrillCardProps) {
+  const access = getAccess?.(daily.drill.id) ?? 'open';
+  const locked = access !== 'open';
+  return (
+    <View style={styles.dailyCard} accessibilityLabel={`${DAILY_MEMORY_DRILL_TITLE} 카드`}>
+      <View style={styles.dailyHead}>
+        <View style={styles.dailyIcon}>
+          <Text style={styles.dailyIconEmoji}>📅</Text>
+        </View>
+        <View style={styles.dailyHeadInfo}>
+          <View style={styles.dailyTitleRow}>
+            <Text style={styles.dailyTitle}>오늘의 암기 드릴</Text>
+            <Chip label={daily.difficultyLabel} tone={difficultyTone(daily.drill.difficulty)} />
+            <AccessLockBadge access={access} />
+          </View>
+          <Text style={styles.dailySub} numberOfLines={1}>
+            {dailyDateLabel(daily.dateKey)} · {daily.rerollIndex > 0 ? `새로 뽑은 시퀀스 #${daily.rerollIndex}` : '오늘의 기본 시퀀스'}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.dailyDiffRow}>
+        {DAILY_MEMORY_DIFFICULTIES.map((key) => {
+          const spec = DAILY_MEMORY_DIFFICULTY_SPECS[key];
+          const active = key === difficulty;
+          return (
+            <Pressable
+              key={key}
+              onPress={() => onChangeDifficulty(key)}
+              accessibilityRole="button"
+              accessibilityLabel={`오늘의 암기 드릴 난이도 ${spec.chipLabel}`}
+              accessibilityState={{ selected: active }}
+              style={({ pressed }) => [
+                styles.dailyDiffChip,
+                active && styles.dailyDiffChipActive,
+                pressed && { opacity: 0.8 },
+              ]}
+            >
+              <Text style={[styles.dailyDiffChipText, active && styles.dailyDiffChipTextActive]}>
+                {spec.chipLabel}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <View style={styles.dailySeqBox}>
+        <SequenceChips steps={daily.sequence} size="large" />
+      </View>
+      <Text style={styles.dailyHint}>
+        공격과 방어가 균형 잡힌 {daily.length}수 시퀀스 — 브리핑에서 미리 듣고 1R 가이드 → 2R·3R 신호만으로 외워 쳐요.
+      </Text>
+
+      <View style={styles.dailyActions}>
+        <AppButton
+          label="새 시퀀스 뽑기"
+          variant="secondary"
+          icon="shuffle-outline"
+          onPress={onReroll}
+          style={{ flex: 1 }}
+        />
+        <AppButton
+          label={locked ? (access === 'pro_required' ? 'Pro로 시작하기' : '로그인하고 시작') : '미리 듣고 시작'}
+          variant="primary"
+          icon={locked ? 'lock-closed' : 'play'}
+          onPress={() => onStart(daily)}
+          style={{ flex: 1.25 }}
+        />
+      </View>
     </View>
   );
 }
@@ -201,6 +318,54 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect, 
 }
 
 const styles = StyleSheet.create({
+  // 오늘의 암기 드릴 카드
+  dailyCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xl,
+    borderWidth: 1.5,
+    borderColor: colors.accent,
+    padding: spacing.lg - 2,
+    marginBottom: spacing.sm,
+  },
+  dailyHead: { flexDirection: 'row', alignItems: 'center' },
+  dailyIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.accentMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dailyIconEmoji: { fontSize: 18 },
+  dailyHeadInfo: { flex: 1, marginLeft: spacing.md },
+  dailyTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  dailyTitle: { color: colors.text, fontSize: 17.5, fontWeight: '900', letterSpacing: -0.4 },
+  dailySub: { color: colors.textDim, fontSize: 11.5, fontWeight: '600', marginTop: 4 },
+  dailyDiffRow: { flexDirection: 'row', gap: 6, marginTop: spacing.md },
+  dailyDiffChip: {
+    flex: 1,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceAlt,
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
+  dailyDiffChipActive: { borderColor: colors.accent, backgroundColor: colors.accentMuted },
+  dailyDiffChipText: { color: colors.textDim, fontSize: 12, fontWeight: '800' },
+  dailyDiffChipTextActive: { color: colors.accent, fontWeight: '900' },
+  dailySeqBox: {
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: spacing.sm + 2,
+    paddingHorizontal: spacing.sm + 2,
+    marginTop: spacing.sm + 2,
+  },
+  dailyHint: { color: colors.textDim, fontSize: 11.5, lineHeight: 17, fontWeight: '500', marginTop: spacing.sm },
+  dailyActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
+
   tabs: {
     flexDirection: 'row',
     backgroundColor: colors.surfaceAlt,

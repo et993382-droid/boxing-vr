@@ -48,8 +48,10 @@ import {
   getMemoryDrillOrDefault,
   isMemoryDrillConfig,
   isMemoryDrillId,
+  memorySequenceText,
   normalizeMemoryRoundKinds,
   resolveMemoryRoundKind,
+  type DailyMemoryDrill,
   type MemoryDrillDefinition,
   type MemoryDrillEvent,
   type MemoryDrillSnapshot,
@@ -120,6 +122,8 @@ export interface TimerRequest {
   autoStart: boolean;
   /** 드릴 모드 요청이면 드릴 id */
   drillId?: DrillId;
+  /** '📅 오늘의 암기 드릴' 요청이면 날짜 시드로 생성된 시퀀스(브리핑·타이머 엔진이 drillId 대신 이 시퀀스를 쓴다) */
+  dailyDrill?: DailyMemoryDrill;
 }
 
 export interface TimerScreenProps {
@@ -186,6 +190,9 @@ export function TimerScreen(props: TimerScreenProps) {
   selectedDrillIdRef.current = selectedDrillId;
   // 드릴 선택 탭 — 암기 드릴(신호만) ↔ 가이드 드릴(실시간 콜아웃)
   const [drillTab, setDrillTab] = useState<DrillKindTab>('guide');
+  // '📅 오늘의 암기 드릴' 활성 상태 — config.drillId(memory_basic) 대신 이 날짜 시퀀스를 쓴다
+  const [dailyDrill, setDailyDrill] = useState<DailyMemoryDrill | null>(null);
+  const dailyDrillRef = useRef<DailyMemoryDrill | null>(null);
   // 암기 브리핑(프리뷰) 모달 · [힌트 보기] 토글
   const [briefingVisible, setBriefingVisible] = useState(false);
   const [hintVisible, setHintVisible] = useState(false);
@@ -346,6 +353,8 @@ export function TimerScreen(props: TimerScreenProps) {
                 roundKinds: cfg.memoryRoundKinds,
                 signalSec: cfg.memorySignalSec,
                 speedSignalSec: cfg.memorySpeedSignalSec,
+                // 오늘의 암기 드릴이면 고정 시퀀스 대신 날짜 시드 시퀀스로 타임라인을 만든다
+                sequence: dailyDrillRef.current?.sequence ?? undefined,
               });
               memoryEngineRef.current = memEngine;
               setCueText(memEngine.timeline.roundTitle);
@@ -580,12 +589,16 @@ export function TimerScreen(props: TimerScreenProps) {
     nextMeta: { routineName: string; level: Level; drillId?: DrillId },
     configInput: TimerConfig,
     autoStart: boolean,
+    daily: DailyMemoryDrill | null = null,
   ) => {
     hideComboBanner();
     stopVoiceCallout();
     calloutRef.current = null;
     drillEngineRef.current = null;
     memoryEngineRef.current = null;
+    // '오늘의 암기 드릴' 활성 상태 — 명시적으로 넘길 때만 유지되고, 다른 세션을 시작하면 해제된다
+    dailyDrillRef.current = daily;
+    setDailyDrill(daily);
     clearHintTimer();
     setHintVisible(false);
     setBriefingVisible(false);
@@ -618,10 +631,13 @@ export function TimerScreen(props: TimerScreenProps) {
     } else {
       setTimerBoth(base);
       if (config.mode === 'drill' && drillId) {
+        const dailyDef = daily && isMemoryDrillId(drillId) && daily.drill.id === drillId ? daily.drill : null;
         setCueText(
-          isMemoryDrillId(drillId)
-            ? getMemoryDrillOrDefault(drillId).subtitle
-            : getDrillOrDefault(drillId).subtitle,
+          dailyDef
+            ? dailyDef.subtitle
+            : isMemoryDrillId(drillId)
+              ? getMemoryDrillOrDefault(drillId).subtitle
+              : getDrillOrDefault(drillId).subtitle,
         );
       } else {
         setCueText(getCoach(latest.current.selectedCoachId).tagline);
@@ -640,6 +656,7 @@ export function TimerScreen(props: TimerScreenProps) {
         { routineName: request.routineName, level: request.level, drillId: request.drillId },
         request.config,
         request.autoStart,
+        request.dailyDrill ?? null,
       );
       // 암기 드릴은 시작 전에 프리뷰 브리핑 모달을 먼저 띄운다
       if (!request.autoStart && request.drillId && isMemoryDrillId(request.drillId)) {
@@ -744,10 +761,14 @@ export function TimerScreen(props: TimerScreenProps) {
     if (timer.status === 'idle' && !summary) {
       if (isDrillConfig(timer.config)) {
         const id = meta.drillId ?? timer.config.drillId;
+        const dailyDef =
+          dailyDrillRef.current && dailyDrillRef.current.drill.id === id ? dailyDrillRef.current.drill : null;
         setCueText(
-          isMemoryDrillId(id)
-            ? getMemoryDrillOrDefault(id).subtitle
-            : getDrillOrDefault(id).subtitle,
+          dailyDef
+            ? dailyDef.subtitle
+            : isMemoryDrillId(id)
+              ? getMemoryDrillOrDefault(id).subtitle
+              : getDrillOrDefault(id).subtitle,
         );
       } else {
         setCueText(getCoach(selectedCoachId).tagline);
@@ -859,6 +880,27 @@ export function TimerScreen(props: TimerScreenProps) {
           ? normalized.drillId ?? metaRef.current.drillId ?? selectedDrillIdRef.current
           : selectedDrillIdRef.current;
       const targetAccess = props.getDrillAccess?.(targetId) ?? 'open';
+      const activeDaily = dailyDrillRef.current;
+      if (activeDaily && targetId === activeDaily.drill.id) {
+        // '오늘의 암기 드릴' 세팅 변경 — 날짜 시퀀스를 그대로 유지한 채 라운드·신호 설정만 반영한다
+        const nextCfg =
+          prevConfig.mode === 'drill' && isMemoryDrillConfig(prevConfig)
+            ? { ...activeDaily.drill.defaultConfig, ...normalized, drillId: activeDaily.drill.id }
+            : activeDaily.drill.defaultConfig;
+        beginSession(
+          {
+            routineName: `${activeDaily.drill.name} · ${activeDaily.chipLabel}`,
+            level: activeDaily.drill.difficulty,
+            drillId: activeDaily.drill.id,
+          },
+          nextCfg,
+          false,
+          activeDaily,
+        );
+        setSelectedDrillId(activeDaily.drill.id);
+        setDrillTab('memory');
+        return;
+      }
       if (targetAccess !== 'open') {
         const targetName = isMemoryDrillId(targetId)
           ? getMemoryDrillOrDefault(targetId).name
@@ -953,7 +995,7 @@ export function TimerScreen(props: TimerScreenProps) {
     if (cur.status !== 'idle' || summary || !isMemoryDrillConfig(cur.config)) return;
     const kinds = normalizeMemoryRoundKinds(cur.config.memoryRoundKinds).slice();
     kinds[slot] = kinds[slot] === 'guide' ? 'signal' : 'guide';
-    beginSession({ ...metaRef.current }, { ...cur.config, memoryRoundKinds: kinds }, false);
+    beginSession({ ...metaRef.current }, { ...cur.config, memoryRoundKinds: kinds }, false, dailyDrillRef.current);
   };
 
   const handleAdjustMemorySignal = (
@@ -964,7 +1006,7 @@ export function TimerScreen(props: TimerScreenProps) {
     if (cur.status !== 'idle' || summary || !isMemoryDrillConfig(cur.config)) return;
     const fallback = key === 'memorySignalSec' ? MEMORY_DEFAULT_SIGNAL_SEC : MEMORY_DEFAULT_SPEED_SIGNAL_SEC;
     const value = clampMemorySignalSec((cur.config[key] ?? fallback) + delta, fallback);
-    beginSession({ ...metaRef.current }, { ...cur.config, [key]: value }, false);
+    beginSession({ ...metaRef.current }, { ...cur.config, [key]: value }, false, dailyDrillRef.current);
   };
 
   // 대기 중 모드 칩(코치 콤보 ↔ 드릴 ↔ 자율 · 코치 없음) 전환
@@ -1009,7 +1051,7 @@ export function TimerScreen(props: TimerScreenProps) {
   };
 
   const handleRepeat = () => {
-    beginSession({ ...metaRef.current }, timerRef.current.config, true);
+    beginSession({ ...metaRef.current }, timerRef.current.config, true, dailyDrillRef.current);
   };
 
   const handleGoHome = () => {
@@ -1040,7 +1082,12 @@ export function TimerScreen(props: TimerScreenProps) {
     ? meta.drillId ?? timer.config.drillId ?? selectedDrillId
     : undefined;
   const isMemoryDrill = isDrill && isMemoryDrillId(activeDrillId);
-  const activeMemoryDrill = isMemoryDrill ? getMemoryDrillOrDefault(activeDrillId) : undefined;
+  const dailyDrillActive = isMemoryDrill && dailyDrill !== null && dailyDrill.drill.id === activeDrillId;
+  const activeMemoryDrill = isMemoryDrill
+    ? dailyDrillActive
+      ? dailyDrill.drill
+      : getMemoryDrillOrDefault(activeDrillId)
+    : undefined;
   const activeDrill = isDrill && !isMemoryDrill ? getDrillOrDefault(activeDrillId) : undefined;
   // 드릴 진행 중 현재 단계/세트·동작 자막·진행바·카운트다운 — phaseElapsedMs 가 매 틱 갱신되어 항상 최신
   const drillSnap: DrillSnapshot | null =
@@ -1389,12 +1436,28 @@ export function TimerScreen(props: TimerScreenProps) {
                   <Text style={styles.modeBlockLabel}>드릴 선택</Text>
                   <DrillKindTabs value={drillTab} onChange={setDrillTab} />
                   {drillTab === 'memory' ? (
-                    <MemoryDrillCards
-                      variant="compact"
-                      selectedDrillId={activeDrillId ?? null}
-                      onSelect={applyMemoryDrill}
-                      getAccess={props.getDrillAccess}
-                    />
+                    <>
+                      {dailyDrillActive && dailyDrill ? (
+                        <View style={styles.dailyActiveRow}>
+                          <Text style={styles.dailyActiveEmoji}>📅</Text>
+                          <View style={{ flex: 1, marginLeft: spacing.sm }}>
+                            <Text style={styles.dailyActiveTitle} numberOfLines={1}>
+                              오늘의 암기 드릴 · {dailyDrill.chipLabel}
+                            </Text>
+                            <Text style={styles.dailyActiveSeq} numberOfLines={1}>
+                              {memorySequenceText(dailyDrill.sequence)}
+                            </Text>
+                          </View>
+                          <Ionicons name="checkmark-circle" size={20} color={colors.accent} />
+                        </View>
+                      ) : null}
+                      <MemoryDrillCards
+                        variant="compact"
+                        selectedDrillId={dailyDrillActive ? null : activeDrillId ?? null}
+                        onSelect={applyMemoryDrill}
+                        getAccess={props.getDrillAccess}
+                      />
+                    </>
                   ) : (
                     <DrillCards
                       variant="compact"
@@ -1694,6 +1757,20 @@ const styles = StyleSheet.create({
   modeOptionText: { color: colors.textDim, fontSize: 12.5, fontWeight: '700', marginLeft: 5 },
   modeOptionTextActive: { color: colors.accentText, fontWeight: '900' },
   drillPicker: { marginTop: spacing.md },
+  dailyActiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderColor: colors.accent,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.sm,
+  },
+  dailyActiveEmoji: { fontSize: 16 },
+  dailyActiveTitle: { color: colors.text, fontSize: 14.5, fontWeight: '800', letterSpacing: -0.3 },
+  dailyActiveSeq: { color: colors.textDim, fontSize: 11, marginTop: 3, fontWeight: '600' },
   memoryBanner: { flexDirection: 'column', alignItems: 'stretch' },
   memoryBannerGuide: { borderColor: '#5CC8FF' },
   memoryBannerSignal: { borderColor: colors.accent },

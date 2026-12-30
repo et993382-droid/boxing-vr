@@ -2,7 +2,7 @@
  * 홈 화면 — 인사 + 오늘의 코치 + 스트릭/이번 주 차트 + 원클릭 빠른 시작 루틴 4종.
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Rect, Text as SvgText } from 'react-native-svg';
@@ -11,7 +11,13 @@ import { getCoach } from '../core/coaches';
 import { greetingForHour } from '../core/metrics';
 import { QUICK_ROUTINES, routineDurationLabel, type Routine } from '../core/routines';
 import type { DrillDefinition } from '../core/drills';
-import type { MemoryDrillDefinition } from '../core/memoryDrills';
+import {
+  generateDailyMemoryDrill,
+  toKstDateKey,
+  type DailyMemoryDifficulty,
+  type DailyMemoryDrill,
+  type MemoryDrillDefinition,
+} from '../core/memoryDrills';
 import { computeCurrentStreak, getWeekDays, toDateKey } from '../core/streak';
 import type { CoachId, DrillId, Session } from '../core/types';
 import {
@@ -24,7 +30,7 @@ import {
 } from '../core/entitlement';
 import { AccessLockBadge, Card, Chip, CoachAvatar, SectionHeader, type IconName } from './components';
 import { DrillCards } from './DrillCards';
-import { DrillKindTabs, MemoryDrillCards, type DrillKindTab } from './MemoryDrillCards';
+import { DrillKindTabs, DailyMemoryDrillCard, MemoryDrillCards, type DrillKindTab } from './MemoryDrillCards';
 
 export interface HomeScreenProps {
   selectedCoachId: CoachId;
@@ -34,6 +40,8 @@ export interface HomeScreenProps {
   onStartDrill: (drill: DrillDefinition) => void;
   /** 암기 드릴 4종 카드에서 브리핑을 보고 시작 */
   onStartMemoryDrill: (drill: MemoryDrillDefinition) => void;
+  /** '📅 오늘의 암기 드릴' 카드에서 브리핑을 보고 시작 (날짜 시드 시퀀스) */
+  onStartDailyMemoryDrill?: (daily: DailyMemoryDrill) => void;
   onOpenCoach: () => void;
   /** 자율 쉐도우(코치 없음) 타이머를 설정 가능한 대기 상태로 열기 */
   onOpenFreeShadow: () => void;
@@ -62,6 +70,7 @@ export function HomeScreen({
   onStartRoutine,
   onStartDrill,
   onStartMemoryDrill,
+  onStartDailyMemoryDrill,
   onOpenCoach,
   onOpenFreeShadow,
   cloudConfigured = false,
@@ -72,9 +81,22 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const { width } = useWindowDimensions();
   const [drillTab, setDrillTab] = useState<DrillKindTab>('memory');
+  // 오늘의 암기 드릴 — KST 날짜 + 난이도 + 리롤 횟수로 결정론적 시퀀스를 만든다
+  const [dailyDifficulty, setDailyDifficulty] = useState<DailyMemoryDifficulty>('normal');
+  const [dailyReroll, setDailyReroll] = useState(0);
   const coach = getCoach(selectedCoachId);
   const today = new Date();
   const todayKey = toDateKey(today);
+  const dailyDateKey = toKstDateKey(today);
+  const dailyDrill = useMemo(
+    () => generateDailyMemoryDrill(dailyDateKey, dailyDifficulty, dailyReroll),
+    [dailyDateKey, dailyDifficulty, dailyReroll],
+  );
+  const handleChangeDailyDifficulty = (next: DailyMemoryDifficulty) => {
+    setDailyDifficulty(next);
+    // 난이도를 바꾸면 그 난이도의 오늘 기본 시퀀스(reroll 0)부터 보여 준다
+    setDailyReroll(0);
+  };
   const week = getWeekDays(sessions, todayKey);
   const streak = computeCurrentStreak(sessions, todayKey);
   const weekRounds = week.reduce((sum, d) => sum + d.rounds, 0);
@@ -272,7 +294,19 @@ export function HomeScreen({
       />
       <DrillKindTabs value={drillTab} onChange={setDrillTab} />
       {drillTab === 'memory' ? (
-        <MemoryDrillCards variant="full" onSelect={onStartMemoryDrill} getAccess={getDrillAccess} />
+        <>
+          {onStartDailyMemoryDrill ? (
+            <DailyMemoryDrillCard
+              daily={dailyDrill}
+              difficulty={dailyDifficulty}
+              onChangeDifficulty={handleChangeDailyDifficulty}
+              onReroll={() => setDailyReroll((n) => n + 1)}
+              onStart={onStartDailyMemoryDrill}
+              getAccess={getDrillAccess}
+            />
+          ) : null}
+          <MemoryDrillCards variant="full" onSelect={onStartMemoryDrill} getAccess={getDrillAccess} />
+        </>
       ) : (
         <DrillCards variant="full" onSelect={onStartDrill} getAccess={getDrillAccess} />
       )}
