@@ -365,6 +365,420 @@ export function isMemoryDrillConfig(
 }
 
 // ---------------------------------------------------------------------------
+// '오늘의 암기 드릴' — 날짜 시드 결정론적 시퀀스 생성기
+// ---------------------------------------------------------------------------
+/** 오늘의 암기 드릴 난이도 — 입문 6수(easy) · 중급 7수(normal) · 고급 8수(hard) */
+export type DailyMemoryDifficulty = 'easy' | 'normal' | 'hard';
+
+export interface DailyMemoryDifficultySpec {
+  key: DailyMemoryDifficulty;
+  /** 난이도 라벨 (입문 · 중급 · 고급) */
+  label: string;
+  /** 카드 난이도 칩 라벨 (예: '입문 6수') */
+  chipLabel: string;
+  /** 시퀀스 길이 (6 · 7 · 8수) */
+  length: number;
+  /** 타이머 난이도 (가이드 템포 프로필) */
+  level: Level;
+  /** 라운드 사이 휴식(초) */
+  restSec: number;
+  /** 방어/스텝(비공격) 동작 최소 횟수 */
+  minDefense: number;
+  /** 방어/스텝(비공격) 동작 최대 횟수 */
+  maxDefense: number;
+}
+
+export const DAILY_MEMORY_DIFFICULTY_SPECS: Record<DailyMemoryDifficulty, DailyMemoryDifficultySpec> = {
+  easy: {
+    key: 'easy',
+    label: '입문',
+    chipLabel: '입문 6수',
+    length: 6,
+    level: 'beginner',
+    restSec: 45,
+    minDefense: 2,
+    maxDefense: 2,
+  },
+  normal: {
+    key: 'normal',
+    label: '중급',
+    chipLabel: '중급 7수',
+    length: 7,
+    level: 'intermediate',
+    restSec: 60,
+    minDefense: 2,
+    maxDefense: 3,
+  },
+  hard: {
+    key: 'hard',
+    label: '고급',
+    chipLabel: '고급 8수',
+    length: 8,
+    level: 'advanced',
+    restSec: 60,
+    minDefense: 2,
+    maxDefense: 3,
+  },
+};
+
+export const DAILY_MEMORY_DIFFICULTIES: DailyMemoryDifficulty[] = ['easy', 'normal', 'hard'];
+/** 카드 제목 앞에 붙는 이모지 포함 표시명 */
+export const DAILY_MEMORY_DRILL_TITLE = '📅 오늘의 암기 드릴';
+export const DAILY_MEMORY_DRILL_NAME = '오늘의 암기 드릴';
+export const DAILY_MEMORY_DRILL_ICON = 'calendar-outline';
+/**
+ * 오늘의 드릴이 빌려 쓰는 기존 암기 드릴 id.
+ * 설정 정규화(normalizeConfig)·잠금 정책(resolveDrillAccess)·세션 기록·동기화가 모두 이 id 로 동작한다.
+ */
+export const DAILY_MEMORY_BASE_DRILL_ID: MemoryDrillId = 'memory_basic';
+
+/** 방어/스텝/가드 = 비공격(균형) 그룹. kind === 'punch' 가 공격이다. */
+export const DAILY_MEMORY_DEFENSE_MIN = 2;
+export const DAILY_MEMORY_DEFENSE_MAX = 3;
+/** 공격 연속 최대 횟수 (잽·투·훅 3연타까지 자연스럽다) */
+export const DAILY_MEMORY_MAX_ATTACK_RUN = 3;
+/** 같은 동작은 연속 금지 — 잽만 2회 연속 허용(3연속 금지) */
+export const DAILY_MEMORY_JAB_MAX_RUN = 2;
+
+/** KST(UTC+9) 달력 기준 'YYYY-MM-DD' 날짜 키 — 기기 시간대와 무관하게 한국 날짜를 쓴다 */
+export function toKstDateKey(date: Date = new Date()): string {
+  const t = Number.isFinite(date.getTime()) ? date.getTime() : Date.now();
+  const kst = new Date(t + 9 * 60 * 60 * 1000);
+  const y = kst.getUTCFullYear();
+  const m = String(kst.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(kst.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** 'YYYY-MM-DD' 날짜 키 검증 (실재하는 날짜인지까지 확인) */
+export function isValidDailyDateKey(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!m) return false;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+// 동작 key — STEP_LIBRARY 의 11종을 그대로 재사용한다 (새 오디오 합성 없음)
+type DailyStepKey =
+  | 'jab'
+  | 'straight'
+  | 'hook'
+  | 'body_hook'
+  | 'one_two'
+  | 'slip'
+  | 'duck'
+  | 'roll'
+  | 'weave'
+  | 'step_back'
+  | 'guard';
+
+/** 공격 동작 5종 (투 = straight, '스트레이트' 표기는 쓰지 않는다) */
+const DAILY_ATTACK_KEYS: DailyStepKey[] = ['jab', 'straight', 'hook', 'body_hook', 'one_two'];
+/** 공격 가중치 — 잽을 살짝 자주, 원투·투·훅은 고르게 */
+const DAILY_ATTACK_WEIGHTS: Record<string, number> = {
+  jab: 3,
+  straight: 2,
+  hook: 2,
+  body_hook: 1,
+  one_two: 2,
+};
+/** 중간에 끼는 방어(헤드무브) 4종 — 가드·스텝백은 마무리 전용 */
+const DAILY_HEAD_MOVE_KEYS: DailyStepKey[] = ['slip', 'duck', 'roll', 'weave'];
+/** 마무리 공격 4종 (잽은 마무리로 쓰지 않는다) */
+const DAILY_FINISHER_ATTACK_KEYS: DailyStepKey[] = ['straight', 'hook', 'body_hook', 'one_two'];
+/** 마무리 방어/스텝 2종 */
+const DAILY_FINISHER_DEFENSE_KEYS: DailyStepKey[] = ['guard', 'step_back'];
+
+const DAILY_FINISHER_LABELS = new Set(['투', '훅', '바디 훅', '원투', '가드', '스텝백']);
+const DAILY_END_ONLY_LABELS = new Set(['가드', '스텝백']);
+
+function hashDailySeed(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** mulberry32 — 시드가 같으면 언제나 같은 수열을 내는 결정론적 난수 */
+function createDailyRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randomInt(rng: () => number, min: number, max: number): number {
+  if (max <= min) return min;
+  return min + Math.floor(rng() * (max - min + 1));
+}
+
+function pickOne<T>(rng: () => number, items: T[]): T {
+  return items[Math.min(items.length - 1, Math.floor(rng() * items.length))];
+}
+
+function shuffleInPlace<T>(rng: () => number, items: T[]): T[] {
+  for (let i = items.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = items[i];
+    items[i] = items[j];
+    items[j] = tmp;
+  }
+  return items;
+}
+
+/**
+ * 복싱 현실성 규칙 검사 — 생성된(또는 손으로 만든) 오늘의 드릴 시퀀스가 규칙을 지키는지 확인한다.
+ *  1) 방어/스텝(슬립·덕킹·롤링·위빙·스텝백·가드) 2~3회 포함, 공격과 균형
+ *  2) 같은 동작 연속 금지 (잽만 2회 연속 허용 · 잽 3연속 금지)
+ *  3) 공격은 최대 3연속 · 방어/스텝끼리 연달아 오지 않는다
+ *  4) 마지막은 마무리 공격(투·훅·바디 훅·원투) 또는 가드·스텝백
+ *  5) 가드·스텝백은 마지막에만 · 원투 바로 뒤에 잽·투 금지 · 동작당 최대 2회
+ *  6) '스트레이트' 표기 금지 ('투'만 사용)
+ */
+export function checkDailyMemorySequence(sequence: MemoryDrillStep[]): { ok: boolean; errors: string[] } {
+  const errors: string[] = [];
+  const n = Array.isArray(sequence) ? sequence.length : 0;
+  if (n < 4) return { ok: false, errors: ['시퀀스가 너무 짧아요'] };
+
+  const labels = sequence.map((s) => s.label);
+  if (labels.some((l) => l.includes('스트레이트'))) {
+    errors.push('스트레이트 표기는 쓰지 않아요 (투 표기만)');
+  }
+
+  const nonPunchCount = sequence.filter((s) => s.kind !== 'punch').length;
+  if (nonPunchCount < DAILY_MEMORY_DEFENSE_MIN || nonPunchCount > DAILY_MEMORY_DEFENSE_MAX) {
+    errors.push(`방어/스텝은 ${DAILY_MEMORY_DEFENSE_MIN}~${DAILY_MEMORY_DEFENSE_MAX}회여야 해요 (현재 ${nonPunchCount}회)`);
+  }
+
+  const last = sequence[n - 1];
+  if (!last || !DAILY_FINISHER_LABELS.has(last.label)) {
+    errors.push('마지막 동작은 마무리 공격 또는 가드·스텝백이어야 해요');
+  }
+
+  const counts: Record<string, number> = {};
+  let attackRun = 0;
+  let nonPunchRun = 0;
+  let jabRun = 0;
+  for (let i = 0; i < n; i += 1) {
+    const label = labels[i];
+    const isPunch = sequence[i].kind === 'punch';
+    counts[label] = (counts[label] ?? 0) + 1;
+    if (counts[label] > 2) errors.push(`${label} 이(가) 3번 이상 나와요 (동작당 최대 2회)`);
+
+    if (isPunch) {
+      attackRun += 1;
+      nonPunchRun = 0;
+      if (attackRun > DAILY_MEMORY_MAX_ATTACK_RUN) {
+        errors.push(`공격이 ${DAILY_MEMORY_MAX_ATTACK_RUN + 1}번 연속 이어져요 (최대 ${DAILY_MEMORY_MAX_ATTACK_RUN}연속)`);
+      }
+      if (label === '잽') {
+        jabRun += 1;
+        if (jabRun > DAILY_MEMORY_JAB_MAX_RUN) {
+          errors.push(`잽이 ${DAILY_MEMORY_JAB_MAX_RUN + 1}번 연속 나와요 (최대 ${DAILY_MEMORY_JAB_MAX_RUN}회)`);
+        }
+      } else {
+        jabRun = 0;
+      }
+    } else {
+      nonPunchRun += 1;
+      attackRun = 0;
+      jabRun = 0;
+      if (nonPunchRun > 1) {
+        errors.push('방어/스텝이 연달아 이어져요 (방어 뒤에는 공격이 와야 해요)');
+      }
+    }
+
+    if (i > 0 && label === labels[i - 1] && label !== '잽') {
+      errors.push(`같은 동작(${label})이 연달아 나와요 — 잽만 2회 연속 허용`);
+    }
+    if (i > 0 && labels[i - 1] === '원투' && (label === '잽' || label === '투')) {
+      errors.push('원투 뒤에 잽·투를 바로 붙이지 않아요');
+    }
+    if (i < n - 1 && DAILY_END_ONLY_LABELS.has(label)) {
+      errors.push(`${label} 는 마지막 동작으로만 써요`);
+    }
+  }
+
+  return { ok: errors.length === 0, errors };
+}
+
+/** 한 번의 시도로 규칙을 지키는 시퀀스를 만든다 — 실패하면 null (다음 시도 시드로 재시도) */
+function buildDailySequenceOnce(rng: () => number, spec: DailyMemoryDifficultySpec): MemoryDrillStep[] | null {
+  const n = spec.length;
+  const finalIsDefense = rng() < 0.22;
+  const finalKey: DailyStepKey = finalIsDefense
+    ? pickOne(rng, DAILY_FINISHER_DEFENSE_KEYS)
+    : pickOne(rng, DAILY_FINISHER_ATTACK_KEYS);
+  const defenseTarget = randomInt(rng, spec.minDefense, spec.maxDefense);
+  const midDefenseCount = Math.max(0, defenseTarget - (finalIsDefense ? 1 : 0));
+
+  // 중간 방어 자리 고르기: 0..n-2 (마지막은 이미 정해짐), 인접 금지, 마지막이 방어면 n-2 제외
+  const candidateSlots: number[] = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    if (finalIsDefense && i === n - 2) continue;
+    candidateSlots.push(i);
+  }
+  shuffleInPlace(rng, candidateSlots);
+  const defenseSlots: number[] = [];
+  for (const slot of candidateSlots) {
+    if (defenseSlots.length >= midDefenseCount) break;
+    if (defenseSlots.some((s) => Math.abs(s - slot) === 1)) continue;
+    defenseSlots.push(slot);
+  }
+  if (defenseSlots.length < midDefenseCount) return null;
+  const defenseSlotSet = new Set(defenseSlots);
+
+  const keys: DailyStepKey[] = new Array(n);
+  keys[n - 1] = finalKey;
+  const counts: Record<string, number> = { [finalKey]: 1 };
+  let prev: DailyStepKey | null = null;
+  let jabRun = 0;
+
+  for (let i = 0; i < n - 1; i += 1) {
+    if (defenseSlotSet.has(i)) {
+      const pool = DAILY_HEAD_MOVE_KEYS.filter((k) => k !== prev && (counts[k] ?? 0) < 2);
+      if (pool.length === 0) return null;
+      const key = pickOne(rng, pool);
+      keys[i] = key;
+      counts[key] = (counts[key] ?? 0) + 1;
+      prev = key;
+      jabRun = 0;
+      continue;
+    }
+
+    // 공격 자리 — 가중치 풀을 규칙으로 거른다
+    const bag: DailyStepKey[] = [];
+    for (const key of DAILY_ATTACK_KEYS) {
+      if ((counts[key] ?? 0) >= 2) continue;
+      if (prev === key && !(key === 'jab' && jabRun < DAILY_MEMORY_JAB_MAX_RUN)) continue;
+      if (prev === 'one_two' && (key === 'jab' || key === 'straight')) continue;
+      const w = DAILY_ATTACK_WEIGHTS[key] ?? 1;
+      for (let wIdx = 0; wIdx < w; wIdx += 1) bag.push(key);
+    }
+    if (bag.length === 0) return null;
+    const key = pickOne(rng, bag);
+    keys[i] = key;
+    counts[key] = (counts[key] ?? 0) + 1;
+    jabRun = key === 'jab' ? (prev === 'jab' ? jabRun + 1 : 1) : 0;
+    prev = key;
+  }
+
+  return keys.map((key) => STEP_LIBRARY[key]);
+}
+
+/** 재시도가 모두 실패할 때를 대비한 안전망 — 규칙을 만족하는 고정 시퀀스 */
+function buildDailyFallbackSequence(spec: DailyMemoryDifficultySpec): MemoryDrillStep[] {
+  const byLength: Record<number, DailyStepKey[]> = {
+    6: ['jab', 'straight', 'slip', 'hook', 'one_two', 'guard'],
+    7: ['slip', 'straight', 'hook', 'duck', 'jab', 'body_hook', 'one_two'],
+    8: ['jab', 'jab', 'straight', 'roll', 'hook', 'body_hook', 'weave', 'one_two'],
+  };
+  const keys = byLength[spec.length] ?? byLength[7];
+  return keys.map((key) => STEP_LIBRARY[key]);
+}
+
+export interface DailyMemoryDrill {
+  /** KST 달력 날짜 키 YYYY-MM-DD */
+  dateKey: string;
+  difficulty: DailyMemoryDifficulty;
+  /** 입문 · 중급 · 고급 */
+  difficultyLabel: string;
+  /** 입문 6수 · 중급 7수 · 고급 8수 */
+  chipLabel: string;
+  /** 시퀀스 길이 (6 · 7 · 8) */
+  length: number;
+  /** 0 = 오늘의 기본 시퀀스, 1 이상 = '새 시퀀스 뽑기' 리롤 횟수 */
+  rerollIndex: number;
+  /** 결정론적 32-bit 시드 (날짜+난이도+리롤에서 유도) */
+  seed: number;
+  sequence: MemoryDrillStep[];
+  /** 브리핑 모달 · 타이머 엔진 · 설정 패널에 그대로 넘기는 암기 드릴 정의 */
+  drill: MemoryDrillDefinition;
+}
+
+function buildDailyMemoryDrillDefinition(
+  dateKey: string,
+  difficulty: DailyMemoryDifficulty,
+  sequence: MemoryDrillStep[],
+): MemoryDrillDefinition {
+  const spec = DAILY_MEMORY_DIFFICULTY_SPECS[difficulty];
+  return {
+    id: DAILY_MEMORY_BASE_DRILL_ID,
+    name: DAILY_MEMORY_DRILL_NAME,
+    subtitle: `${dateKey} · ${spec.label} ${spec.length}수 — ${memorySequenceText(sequence)}`,
+    difficulty: spec.level,
+    difficultyLabel: spec.label,
+    recommendedCoachId: DEFAULT_COACH_ID,
+    compositionBadge: '3R × 2분 · 익히기→암기→실전',
+    icon: DAILY_MEMORY_DRILL_ICON,
+    defaultConfig: buildMemoryDefaultConfig(DAILY_MEMORY_BASE_DRILL_ID, spec.level, spec.restSec),
+    sequence,
+    roundTitles: MEMORY_ROUND_TITLES,
+  };
+}
+
+/**
+ * '오늘의 암기 드릴' 시퀀스를 결정론적으로 생성한다.
+ *   - 같은 날짜 키(YYYY-MM-DD, KST) · 같은 난이도 · 같은 리롤 횟수 → 언제나 같은 시퀀스
+ *   - 날짜가 바뀌거나 리롤 횟수가 바뀌면 다른 시퀀스
+ *   - 규칙(방어 2~3회 · 같은 동작 연속 제한 · 마무리 동작 · 투 표기)을 만족하는 시퀀스만 돌려준다
+ */
+export function generateDailyMemoryDrill(
+  dateKey: string,
+  difficulty: DailyMemoryDifficulty = 'normal',
+  rerollIndex: number = 0,
+): DailyMemoryDrill {
+  if (!isValidDailyDateKey(dateKey)) {
+    throw new Error(`날짜 키는 YYYY-MM-DD 형식의 실제 날짜여야 해요: ${String(dateKey)}`);
+  }
+  const key = dateKey.trim();
+  const diff: DailyMemoryDifficulty = (DAILY_MEMORY_DIFFICULTIES as string[]).includes(difficulty)
+    ? difficulty
+    : 'normal';
+  const reroll = typeof rerollIndex === 'number' && Number.isFinite(rerollIndex)
+    ? Math.max(0, Math.floor(rerollIndex))
+    : 0;
+  const spec = DAILY_MEMORY_DIFFICULTY_SPECS[diff];
+  const baseSeedInput = `okboxing:daily-memory-drill:v1:${key}:${diff}:${reroll}`;
+
+  let sequence: MemoryDrillStep[] | null = null;
+  let seed = hashDailySeed(baseSeedInput);
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    seed = hashDailySeed(attempt === 0 ? baseSeedInput : `${baseSeedInput}:attempt-${attempt}`);
+    const rng = createDailyRng(seed);
+    const candidate = buildDailySequenceOnce(rng, spec);
+    if (candidate && checkDailyMemorySequence(candidate).ok) {
+      sequence = candidate;
+      break;
+    }
+  }
+  if (!sequence) sequence = buildDailyFallbackSequence(spec);
+
+  const drill = buildDailyMemoryDrillDefinition(key, diff, sequence);
+  return {
+    dateKey: key,
+    difficulty: diff,
+    difficultyLabel: spec.label,
+    chipLabel: spec.chipLabel,
+    length: spec.length,
+    rerollIndex: reroll,
+    seed,
+    sequence,
+    drill,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // 설정 정규화 헬퍼
 // ---------------------------------------------------------------------------
 /** 신호 간격(초)을 3~10초 정수로 보정한다 */
@@ -515,6 +929,11 @@ export interface BuildMemoryRoundOptions {
   signalSec?: number | null;
   /** 3R(실전 속도) 신호 간격(초) */
   speedSignalSec?: number | null;
+  /**
+   * 시퀀스 오버라이드 — '오늘의 암기 드릴'(날짜 시드 결정론 생성)처럼 drillId 의 고정 시퀀스 대신
+   * 그때그때 만들어진 시퀀스로 타임라인을 만들 때 넘긴다. 없으면 drill.sequence 를 쓴다.
+   */
+  sequence?: MemoryDrillStep[] | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -620,6 +1039,9 @@ function buildSignalEvents(
 
 export function buildMemoryRoundTimeline(options: BuildMemoryRoundOptions): MemoryDrillRoundTimeline {
   const drill = getMemoryDrillOrDefault(options.drillId);
+  // 시퀀스 오버라이드(오늘의 암기 드릴)가 있으면 그 시퀀스로 타임라인을 만든다 — 고정 드릴 4종은 그대로
+  const steps =
+    Array.isArray(options.sequence) && options.sequence.length > 0 ? options.sequence : drill.sequence;
   const rawRound = Number.isFinite(options.roundNumber ?? 1) ? options.roundNumber ?? 1 : 1;
   const roundNumber = Math.max(1, Math.round(rawRound));
   const roundSec =
@@ -642,7 +1064,7 @@ export function buildMemoryRoundTimeline(options: BuildMemoryRoundOptions): Memo
         ? Math.max(0, options.guideGapSec) * 1000
         : fallbackGapMs;
     const guideGapMs = Math.max(0, Math.min(3500, gapRaw));
-    events = buildGuideEvents(drill.sequence, roundMs, profile, coachId, guideGapMs);
+    events = buildGuideEvents(steps, roundMs, profile, coachId, guideGapMs);
   } else {
     const isSpeedSlot = (roundNumber - 1) % 3 === 2;
     const fallbackSec = isSpeedSlot ? MEMORY_DEFAULT_SPEED_SIGNAL_SEC : MEMORY_DEFAULT_SIGNAL_SEC;
@@ -650,7 +1072,7 @@ export function buildMemoryRoundTimeline(options: BuildMemoryRoundOptions): Memo
       ? clampMemorySignalSec(options.speedSignalSec, fallbackSec)
       : clampMemorySignalSec(options.signalSec, fallbackSec);
     signalIntervalMs = sec * 1000;
-    events = buildSignalEvents(roundMs, signalIntervalMs, drill.sequence.length);
+    events = buildSignalEvents(roundMs, signalIntervalMs, steps.length);
   }
 
   // 라운드 종료 10초 전 마무리 벨
@@ -661,7 +1083,7 @@ export function buildMemoryRoundTimeline(options: BuildMemoryRoundOptions): Memo
       text: '마지막 10초!',
       detail: roundKind === 'signal' ? '마지막 신호까지 — 버텨!' : '곧 라운드 종료!',
       stepIndex: null,
-      stepTotal: drill.sequence.length,
+      stepTotal: steps.length,
       cycleIndex: null,
       signalIndex: null,
       signalTotal: 0,
@@ -687,7 +1109,7 @@ export function buildMemoryRoundTimeline(options: BuildMemoryRoundOptions): Memo
     roundSec,
     level,
     coachId,
-    steps: drill.sequence,
+    steps,
     events,
     signalTotal: roundKind === 'signal' ? events.filter((e) => e.kind === 'signal').length : 0,
   };

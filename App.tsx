@@ -32,7 +32,7 @@ import { EntitlementGateModal, type GateMode } from './src/ui/EntitlementGateMod
 import type { TabKey } from './src/core/types';
 import type { Routine } from './src/core/routines';
 import type { DrillDefinition } from './src/core/drills';
-import type { MemoryDrillDefinition } from './src/core/memoryDrills';
+import type { DailyMemoryDrill, MemoryDrillDefinition } from './src/core/memoryDrills';
 import { DEFAULT_TIMER_CONFIG } from './src/core/timerMachine';
 import { FREE_SHADOW_ROUTINE_NAME, createFreeShadowConfig } from './src/core/freeShadow';
 import {
@@ -54,6 +54,7 @@ type PendingAction =
   | { type: 'routine'; routine: Routine }
   | { type: 'drill'; drill: DrillDefinition }
   | { type: 'memoryDrill'; drill: MemoryDrillDefinition }
+  | { type: 'dailyMemoryDrill'; daily: DailyMemoryDrill }
   | { type: 'freeShadow' }
   | { type: 'proMenu' };
 
@@ -152,6 +153,21 @@ export default function App() {
     setTab('timer');
   }, []);
 
+  // '📅 오늘의 암기 드릴': 날짜 시드로 만든 시퀀스를 브리핑 모달과 함께 대기 상태로 연다
+  const startDailyMemoryDrill = useCallback((daily: DailyMemoryDrill) => {
+    requestSeq.current += 1;
+    setTimerRequest({
+      nonce: requestSeq.current,
+      routineName: `${daily.drill.name} · ${daily.chipLabel}`,
+      level: daily.drill.difficulty,
+      config: daily.drill.defaultConfig,
+      autoStart: false,
+      drillId: daily.drill.id,
+      dailyDrill: daily,
+    });
+    setTab('timer');
+  }, []);
+
   // 자율 쉐도우: 라운드/휴식 설정을 조정할 수 있도록 자동 시작 없이 대기 상태로 연다
   const openFreeShadow = useCallback(() => {
     requestSeq.current += 1;
@@ -170,9 +186,10 @@ export default function App() {
       if (pending.type === 'routine') runRoutine(pending.routine, false);
       else if (pending.type === 'drill') startDrill(pending.drill);
       else if (pending.type === 'memoryDrill') startMemoryDrill(pending.drill);
+      else if (pending.type === 'dailyMemoryDrill') startDailyMemoryDrill(pending.daily);
       else if (pending.type === 'freeShadow') openFreeShadow();
     },
-    [runRoutine, startDrill, startMemoryDrill, openFreeShadow],
+    [runRoutine, startDrill, startMemoryDrill, startDailyMemoryDrill, openFreeShadow],
   );
 
   // ---- 잠금 검사 후 시작 (open 아니면 로그인/Pro 모달 + 대기 동작 저장) ----------
@@ -223,6 +240,21 @@ export default function App() {
       openGate(access === 'pro_required' ? 'pro' : 'login', drill.name);
     },
     [startMemoryDrill, openGate],
+  );
+
+  // 오늘의 암기 드릴 — 고정 암기 드릴과 같은 잠금 정책(기본 id: memory_basic)을 그대로 따른다
+  const handleStartDailyMemoryDrill = useCallback(
+    (daily: DailyMemoryDrill) => {
+      const access = resolveDrillAccess(daily.drill.id, ctxRef.current);
+      if (access === 'open') {
+        pendingRef.current = null;
+        startDailyMemoryDrill(daily);
+        return;
+      }
+      pendingRef.current = { type: 'dailyMemoryDrill', daily };
+      openGate(access === 'pro_required' ? 'pro' : 'login', `${daily.drill.name} · ${daily.chipLabel}`);
+    },
+    [startDailyMemoryDrill, openGate],
   );
 
   const handleOpenFreeShadow = useCallback(() => {
@@ -279,11 +311,14 @@ export default function App() {
       runRoutine(pending.routine, false);
       return;
     }
-    if (pending.type === 'drill' || pending.type === 'memoryDrill') {
-      const access = resolveDrillAccess(pending.drill.id, signedInCtx);
+    if (pending.type === 'drill' || pending.type === 'memoryDrill' || pending.type === 'dailyMemoryDrill') {
+      const pendingDrillId = pending.type === 'dailyMemoryDrill' ? pending.daily.drill.id : pending.drill.id;
+      const pendingName =
+        pending.type === 'dailyMemoryDrill' ? pending.daily.drill.name : pending.drill.name;
+      const access = resolveDrillAccess(pendingDrillId, signedInCtx);
       if (access === 'pro_required') {
         pendingRef.current = pending;
-        setGate({ mode: 'pro', featureLabel: pending.drill.name });
+        setGate({ mode: 'pro', featureLabel: pendingName });
         return;
       }
       setGate(null);
@@ -357,6 +392,7 @@ export default function App() {
                     onStartRoutine={handleStartRoutine}
                     onStartDrill={handleStartDrill}
                     onStartMemoryDrill={handleStartMemoryDrill}
+                    onStartDailyMemoryDrill={handleStartDailyMemoryDrill}
                     onOpenCoach={openCoach}
                     onOpenFreeShadow={handleOpenFreeShadow}
                     cloudConfigured={cloud.configured}
