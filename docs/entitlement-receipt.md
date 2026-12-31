@@ -107,14 +107,14 @@
 - OCR 에서 뽑는 값은 **가맹점명 · 결제일시 · 승인금액** 과, 매칭 보조 증거(**전화번호 · 주소 · 가맹점 번호 · OCR 원문**)입니다. 보조 증거는 **메모리에서 매칭에만 쓰고 저장・로깅하지 않습니다**(원문 길이는 8,192자 상한).
 - **이미지 원본은 S3 · DynamoDB · CloudWatch 로그 어디에도 저장하지 않습니다.**
   핸들러의 `finally` 에서 디코드한 이미지 버퍼를 0으로 채워 즉시 폐기합니다(`bytes.fill(0)`).
-  요청 본문(base64)도 로그로 남기지 않으며, 오류 로그에는 예외 `name` 만 기록합니다.
+  요청 본문(base64)도 로그로 남기지 않으며, 오류 로그에는 안전한 진단 메타(`err.name` · `err.code` · `err.$metadata.httpStatusCode`)만 기록합니다(예외 메시지·스택·영수증 원문·이미지 금지).
 - 저장하는 것은 `SHA-256(normalizedMerchant|approvedAt|amount)` **해시 하나**입니다. (상호가 안 읽히면 `normalizedMerchant` 자리에 일치한 매장 식별자 키 `phone:028161230` 등을 씁니다)
   - DynamoDB 아이템: `pk = RECEIPT_HASH#<hash>`, `sk = RECEIPT`, `type = receipt_hash`, `createdAt`
   - `attribute_not_exists(pk)` **조건부 쓰기**로 원자적 선점 → 같은 영수증은 같은 사용자든 다른 사용자든 재인증 불가(409).
   - 가맹점명·금액·결제일시 원문은 DynamoDB 에 저장하지 않습니다. (응답의 `verification` 은 그 요청에 대한 안내용)
 - 정규화: 가맹점명은 소문자·공백/문장부호 제거·법인 표기 `(주)/㈜/주식회사/유한회사` 제거,
-  결제일시는 `YYYY-MM-DD`(한국 달력 날짜 기준)로 통일 — ISO·`YYYY.MM.DD`·`YYYY년 M월 D일`·`YYYYMMDD`·
-  Textract `MM/DD/YYYY` 지원, 금액은 `150,000원`/`₩150,000`/`150000.00` → 정수 원.
+  결제일시는 한국 카드영수증 표기(`2026/07/13 17:39:10` · `2026-07-13` · `2026.07.13` · `26/07/13` · `2026년 7월 13일`)와 외부 OCR 의 `MM/DD/YYYY` 를 `YYYY-MM-DD`(한국 달력 날짜 기준)로 통일,
+  금액은 `150,000원`/`₩150,000`/`150000.00` → 정수 원.
 - 영수증 해시 항목은 TTL 없이 유지됩니다(재사용 차단 목적, 해시+시각만 저장).
 
 ---
@@ -126,7 +126,7 @@
 
 | 값 | 동작 | 필요한 설정 |
 |---|---|---|
-| `textract` (템플릿 기본) | Amazon Textract `AnalyzeExpense` — `VENDOR_NAME` · `INVOICE_RECEIPT_DATE` · `TOTAL` + (읽힌 경우) `VENDOR_PHONE` · `VENDOR_ADDRESS` · `Blocks` LINE 원문 | IAM `textract:AnalyzeExpense` (템플릿이 `UseTextractOcr` 조건으로 부여) · `@aws-sdk/client-textract` dependency · 영수증 1장당 소액 과금 |
+| `textract` (템플릿 기본) | Amazon Textract `DetectDocumentText` — **한국어 공식 지원** (Category 3, 1,000장 $1.50). `Blocks` LINE 원문에서 `상호`/`가맹점명` · 거래일시 · 승인금액(`승인금액` > `합계` > `결제금액` > `총액` > `금액`, 없으면 가장 큰 원화 금액) + (읽힌 경우) 전화(`TEL`) · 주소 · 가맹점 번호(`가맹`) 추출 | IAM `textract:DetectDocumentText` (템플릿이 `UseTextractOcr` 조건으로 부여) · `@aws-sdk/client-textract` dependency · 영수증 1장당 과금 (`AnalyzeExpense` 는 영어 전용 · 1,000장 $10 이라 전환) |
 | `''` (명시적으로 끔) | PROVIDER_NOT_CONFIGURED (503) | — |
 | `http` | 외부 AI/비전 OCR HTTP API `POST { imageBase64, mimeType }` → `{ merchant, approvedAt, amount, (선택) phone, address, merchantNumber, rawText }` | `RECEIPT_OCR_API_URL` · (선택) `RECEIPT_OCR_API_KEY` (Bearer) |
 
@@ -147,7 +147,7 @@
 - 목록은 쉼표 구분으로 바꿀 수 있고, 코드에 명시적 빈 배열(`[]`)을 주면 그 식별자는 꺼집니다. 빈 환경변수는 코드 기본값을 씁니다.
 - 상호가 안 읽혀 식별자로 통과한 경우 `verification.merchant` 에는 일치한 식별자 값(예: `02-816-1230` · `99884271` · `양녕로 257`)이 다 표시되고, 중복 방지 해시의 가맹점 키는 `phone:028161230` 같은 식별자 값이 됩니다.
 
-> Textract 모델은 한국어 열전사 영수증 정확도가 제한적일 수 있습니다. 실제 운영에서는 `http` 로 국내 영수증 OCR/비전 API 를 붙이거나
+> Textract 모델은 한국어를 공식 지원하지만 열전사(감열지) 영수증은 흐려짐으로 일부 글자가 잘못 읽힐 수 있습니다. 실제 운영에서는 `http` 로 국내 영수증 OCR/비전 API 를 붙이거나
 > Textract 결과를 확인한 뒤 키워드·식별자 기준을 조정하세요.
 
 ---
@@ -158,7 +158,7 @@
 
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|
-| `ReceiptOcrProvider` | `textract` | `textract` \| `''` \| `http`. 기본값 `textract` 라 별도 지정 없이 영수증 인증이 동작한다(영수증 1장당 소액 과금 · IAM 은 조건부). `''` 이면 503 (앱은 친절한 "준비 중" 안내) |
+| `ReceiptOcrProvider` | `textract` | `textract` \| `''` \| `http`. 기본값 `textract`(Textract `DetectDocumentText`)라 별도 지정 없이 영수증 인증이 동작한다(영수증 1장당 소액 과금 · IAM 은 조건부). `''` 이면 503 (앱은 친절한 "준비 중" 안내) |
 | `ReceiptOcrApiUrl` | `''` | `http` 공급자 URL |
 | `ReceiptOcrApiKey` | `''` | NoEcho. `http` 공급자 Bearer 키 (Lambda 서버에만) |
 | `ReceiptMerchantKeywords` | `OK복싱,오케이복싱,OKBOXING,OK BOXING,오케이복심` | 상호 키워드(쉼표 구분) — `오케이복심` 은 흐려진 오인식 상호 |
@@ -195,7 +195,7 @@ sam deploy --parameter-overrides Stage=prod ReceiptOcrProvider=""
 
 - 템플릿 검증(배포 전 필수): `python3 scripts/check_cfn_cycles.py` (기본 · `--param ReceiptOcrProvider=textract` 둘 다) ·
   `cfn-lint aws/template.yaml` · `sam validate --lint`.
-- `ReceiptOcrProvider` 기본값을 `textract` 로 바꿔도 `UseTextractOcr` 조건 덕분에 IAM `textract:AnalyzeExpense` 정책은 `textract` 일 때만 붙고, 다른 값이면 붙지 않는다.
+- `ReceiptOcrProvider` 기본값을 `textract` 로 바꿔도 `UseTextractOcr` 조건 덕분에 IAM `textract:DetectDocumentText` 정책은 `textract` 일 때만 붙고, 다른 값이면 붙지 않는다.
 - 새 라우트 `GET /entitlement/status` · `POST /entitlement/receipt-verify` 는 `BoxingAuthorizer` 기본 인증을 그대로 씁니다.
 - `http` 공급자 키는 Lambda 환경변수에만 있고 앱 번들(`EXPO_PUBLIC_*`)에는 넣지 않습니다.
 
@@ -228,4 +228,4 @@ sam deploy --parameter-overrides Stage=prod ReceiptOcrProvider=""
 - 앱: `npm run type-check` · `npm test` — `tests/entitlement.test.ts`(정책·문구·구매 어댑터) ·
   `tests/entitlementApi.test.ts`(API 래퍼·오류 매핑) · `tests/awsEntitlement.test.ts`(해시·중복 차단·미설정 503)
 - 백엔드: `cd aws && npm test` — `test/entitlement.test.mjs` (라우트·인증·성공/중복/불일치/날짜/금액/형식/용량/
-  공급자 미설정/해시 정규화/메모리 0-필/Textract 파서/HTTP 어댑터/실물 영수증 `오케이복심`·전화·가맹점 번호·주소 매칭·오탐 거절)
+  공급자 미설정/해시 정규화/메모리 0-필/Textract `DetectDocumentText` 파서(실물 OK복싱 영수증 LINE 블록 → `오케이복심`·`2026-07-13`·`330,000원` PASS · 무관한 매장 REJECT · 빈 Blocks UNREADABLE · 예외 PROVIDER_ERROR + 안전 로그)/HTTP 어댑터/실물 영수증 `오케이복심`·전화·가맹점 번호·주소 매칭·오탐 거절)

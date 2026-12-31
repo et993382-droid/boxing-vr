@@ -267,7 +267,7 @@ export function kstDateKey(ms) {
 
 /**
  * 결제일시 문자열을 YYYY-MM-DD 로 정규화한다.
- * 지원: ISO(YYYY-MM-DD[THH:mm...]) · YYYY.MM.DD · YYYY/MM/DD · YYYY년 M월 D일 · YYYYMMDD · MM/DD/YYYY(Textract) · epoch ms/Date
+ * 지원: ISO(YYYY-MM-DD[THH:mm...]) · YYYY.MM.DD · YYYY/MM/DD · YYYY년 M월 D일 · YYYYMMDD · MM/DD/YYYY(외부 OCR) · epoch ms/Date
  */
 export function normalizeApprovedAt(value) {
   if (value instanceof Date) {
@@ -298,7 +298,7 @@ export function normalizeApprovedAt(value) {
   if ((m = raw.match(/^(\d{4})(\d{2})(\d{2})$/))) {
     return validYmd(Number(m[1]), Number(m[2]), Number(m[3]));
   }
-  // Textract AnalyzeExpense 의 INVOICE_RECEIPT_DATE 는 MM/DD/YYYY(또는 MM/DD/YY)
+  // 외부 OCR 이 MM/DD/YYYY(또는 MM/DD/YY)를 돌려주는 경우 (Textract DetectDocumentText 파서는 YYYY-MM-DD 로 정규화해 넘긴다)
   if ((m = raw.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2}|\d{4})$/))) {
     let month = Number(m[1]);
     let day = Number(m[2]);

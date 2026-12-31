@@ -19,7 +19,7 @@ import {
   createNotConfiguredProvider,
   createReceiptOcrProvider,
   createTextractProvider,
-  parseTextractExpense,
+  parseTextractDocumentText,
 } from '../src/receiptOcr.mjs';
 import { createMemoryRepo, makeEvent } from './helpers.mjs';
 
@@ -492,7 +492,7 @@ test('normalizeApprovedAt accepts the date formats receipts and OCR engines prod
   assert.equal(normalizeApprovedAt('2026/12/20 14:33'), '2026-12-20');
   assert.equal(normalizeApprovedAt('2026년 12월 20일 14:33'), '2026-12-20');
   assert.equal(normalizeApprovedAt('20261220'), '2026-12-20');
-  // Textract AnalyzeExpense: MM/DD/YYYY · MM/DD/YY
+  // 외부 OCR 이 돌려주는 MM/DD/YYYY · MM/DD/YY
   assert.equal(normalizeApprovedAt('12/20/2026'), '2026-12-20');
   assert.equal(normalizeApprovedAt('12/20/26'), '2026-12-20');
   // ISO 시각(UTC)은 한국 날짜로 변환: 2026-12-29T16:40:00Z = 2026-12-30 01:40 KST
@@ -740,31 +740,58 @@ test('createReceiptOcrProvider returns the not-configured adapter for empty/unkn
   }
 });
 
-test('parseTextractExpense + textract adapter extract vendor, date and total from AnalyzeExpense response', async () => {
-  const textractResponse = {
-    ExpenseDocuments: [
-      {
-        SummaryFields: [
-          { Type: { Text: 'VENDOR_NAME' }, ValueDetection: { Text: 'OK복싱 상도점' } },
-          { Type: { Text: 'INVOICE_RECEIPT_DATE' }, ValueDetection: { Text: '12/20/2026' } },
-          { Type: { Text: 'TOTAL' }, ValueDetection: { Text: '150,000' } },
-        ],
-      },
-    ],
-  };
-  assert.deepEqual(parseTextractExpense(textractResponse), {
+/** DetectDocumentText 응답 Blocks 픽스처 — LINE 블록만 만들고 WORD 오탐 블록을 조금 섞는다 */
+const textractDoc = (lines) => ({
+  Blocks: lines.flatMap((Text) => [
+    { BlockType: 'LINE', Text },
+    { BlockType: 'WORD', Text },
+  ]),
+});
+
+/** 실물 OK복싱 상도점 KSnet 카드영수증(제보 사진 2026-12-31)에서 읽힌 LINE 텍스트 */
+const REAL_RECEIPT_LINES = [
+  'KS net',
+  '가맹점명·주소가 상세히 다를 경우 신고 안내',
+  '여신금융협회 TEL) 02-2011-0777',
+  'MS신용승인',
+  'NO:002891',
+  '상호:오케이복심',
+  'T-ID:1N89443996',
+  'TEL:02-816-1230',
+  '서울 동작구 양녕로 257 지하1층(상도1동)',
+  '금액',
+  '330,000원',
+  '합계',
+  '330,000원',
+  'KB국민카드 [일시불]',
+  '카드번호: 5570 42**-****-406*(S)',
+  '거래일시: 2026/07/13 17:39:10',
+  '승인번호: 30061232',
+  '가맹:99884271',
+  '매입:KB국민카드',
+  '알림:전자서명전표',
+  '문의:TEL)1544-4700',
+  'VER:표준1.02J',
+];
+
+test('parseTextractDocumentText + textract adapter extract merchant, date and total from Korean receipt LINE blocks', async () => {
+  const doc = textractDoc(['상호:OK복싱 상도점', 'TEL:02-816-1230', '거래일시: 2026-12-20 14:33:00', '합계 150,000원']);
+  assert.deepEqual(parseTextractDocumentText(doc), {
     merchant: 'OK복싱 상도점',
-    approvedAt: '12/20/2026',
-    amount: '150,000',
+    approvedAt: '2026-12-20',
+    amount: '150,000원',
+    phone: '02-816-1230',
+    rawText: '상호:OK복싱 상도점\nTEL:02-816-1230\n거래일시: 2026-12-20 14:33:00\n합계 150,000원',
   });
-  assert.deepEqual(parseTextractExpense({}), { merchant: null, approvedAt: null, amount: null });
-  assert.deepEqual(parseTextractExpense(null), { merchant: null, approvedAt: null, amount: null });
+  assert.deepEqual(parseTextractDocumentText({}), { merchant: null, approvedAt: null, amount: null });
+  assert.deepEqual(parseTextractDocumentText(null), { merchant: null, approvedAt: null, amount: null });
+  assert.deepEqual(parseTextractDocumentText({ Blocks: [] }), { merchant: null, approvedAt: null, amount: null });
 
   let received = null;
   const provider = createTextractProvider({
-    analyzeExpense: async (bytes) => {
+    detectDocumentText: async (bytes) => {
       received = bytes;
-      return textractResponse;
+      return doc;
     },
   });
   assert.equal(provider.name, 'textract');
@@ -773,87 +800,192 @@ test('parseTextractExpense + textract adapter extract vendor, date and total fro
   const ok = await provider.verify({ imageBytes: bytes, mimeType: 'image/jpeg' });
   assert.equal(ok.ok, true);
   assert.equal(received, bytes);
-  assert.deepEqual(ok.extraction, { merchant: 'OK복싱 상도점', approvedAt: '12/20/2026', amount: '150,000' });
+  assert.equal(ok.extraction.merchant, 'OK복싱 상도점');
+  assert.equal(ok.extraction.approvedAt, '2026-12-20');
+  assert.equal(ok.extraction.amount, '150,000원');
+  const checked = validateReceiptExtraction(ok.extraction, { config: entitlementConfigFromEnv({}), nowMs: NOW });
+  assert.equal(checked.ok, true);
+  assert.equal(checked.value.approvedAt, '2026-12-20');
+  assert.equal(checked.value.amount, 150000);
 
-  // Textract 응답에 읽을 필드가 없으면 UNREADABLE
-  const empty = createTextractProvider({ analyzeExpense: async () => ({ ExpenseDocuments: [] }) });
-  assert.deepEqual(await empty.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'UNREADABLE' });
-
-  // 호출 실패 → PROVIDER_ERROR
-  const broken = createTextractProvider({ analyzeExpense: async () => { throw new Error('throttled'); } });
-  assert.deepEqual(await broken.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'PROVIDER_ERROR' });
-
-  // env 선택: RECEIPT_OCR_PROVIDER=textract
-  const fromEnv = createReceiptOcrProvider({ RECEIPT_OCR_PROVIDER: 'textract' }, { analyzeExpense: async () => textractResponse });
+  // env 선택: RECEIPT_OCR_PROVIDER=textract → detectDocumentText 주입이 그대로 쓰인다
+  const fromEnv = createReceiptOcrProvider({ RECEIPT_OCR_PROVIDER: 'textract' }, { detectDocumentText: async () => doc });
   assert.equal(fromEnv.name, 'textract');
+  assert.equal((await fromEnv.verify({ imageBytes: bytes, mimeType: 'image/jpeg' })).ok, true);
 });
 
-test('Textract AnalyzeExpense response for the real OK복싱 receipt keeps phone/address/rawText evidence and passes validation', async () => {
-  const textractResponse = {
-    ExpenseDocuments: [
-      {
-        SummaryFields: [
-          { Type: { Text: 'VENDOR_NAME' }, ValueDetection: { Text: '오케이복심' } },
-          { Type: { Text: 'INVOICE_RECEIPT_DATE' }, ValueDetection: { Text: '07/13/2026' } },
-          { Type: { Text: 'TOTAL' }, ValueDetection: { Text: '330,000' } },
-          { Type: { Text: 'VENDOR_PHONE' }, ValueDetection: { Text: '02-816-1230' } },
-          { Type: { Text: 'VENDOR_ADDRESS' }, ValueDetection: { Text: '서울 동작구 양녕로 257 지하1층(상도1동)' } },
-        ],
-        Blocks: [
-          { BlockType: 'LINE', Text: 'MS신용승인' },
-          { BlockType: 'WORD', Text: '가맹' },
-          { BlockType: 'LINE', Text: '상호:오케이복심' },
-          { BlockType: 'LINE', Text: 'TEL:02-816-1230' },
-          { BlockType: 'LINE', Text: '서울 동작구 양녕로 257 지하1층(상도1동)' },
-          { BlockType: 'LINE', Text: '거래일시: 2026/07/13 17:39:10' },
-          { BlockType: 'LINE', Text: '가맹:99884271' },
-        ],
-      },
-    ],
-  };
-
-  const extraction = parseTextractExpense(textractResponse);
+test('real Korean OK복싱 receipt LINE blocks (오케이복심 · 02-816-1230 · 99884271 · 양녕로 257 · 2026/07/13 17:39:10 · 330,000원) → PASS with exact date and amount', async () => {
+  const extraction = parseTextractDocumentText(textractDoc(REAL_RECEIPT_LINES));
   assert.equal(extraction.merchant, '오케이복심');
-  assert.equal(extraction.approvedAt, '07/13/2026');
-  assert.equal(extraction.amount, '330,000');
+  assert.equal(extraction.approvedAt, '2026-07-13');
+  assert.equal(extraction.amount, '330,000원');
   assert.equal(extraction.phone, '02-816-1230');
   assert.equal(extraction.address, '서울 동작구 양녕로 257 지하1층(상도1동)');
-  assert.match(extraction.rawText, /^MS신용승인\n상호:오케이복심\n/);
+  assert.equal(extraction.merchantNumber, '99884271');
+  assert.match(extraction.rawText, /^KS net\n/);
   assert.match(extraction.rawText, /가맹:99884271/);
 
-  const provider = createTextractProvider({ analyzeExpense: async () => textractResponse });
+  // 전화번호는 매장 번호(02-816-1230) — 카드사 안내 번호(1544-4700 · 02-2011-0777)를 고르지 않는다
+  assert.equal(extraction.phone.includes('1544'), false);
+  // 금액은 330,000원 하나 — 승인번호(30061232)·카드번호 조각을 금액으로 잡지 않는다
+  assert.equal(extraction.amount, '330,000원');
+
+  const provider = createTextractProvider({ detectDocumentText: async () => textractDoc(REAL_RECEIPT_LINES) });
   const out = await provider.verify({ imageBytes: new Uint8Array([0xff, 0xd8, 0xff]), mimeType: 'image/jpeg' });
   assert.equal(out.ok, true);
   const checked = validateReceiptExtraction(out.extraction, { config: entitlementConfigFromEnv({}), nowMs: NOW });
   assert.equal(checked.ok, true);
+  assert.equal(checked.value.matchedKeyword, '오케이복심');
   assert.equal(checked.value.approvedAt, '2026-07-13');
   assert.equal(checked.value.amount, 330000);
+  assert.equal(checked.value.hash, computeReceiptHash({ merchant: '오케이복심', approvedAt: '2026-07-13', amount: 330000 }));
+
+  // 핸들러 E2E: 200 member_receipt 부여
+  const { handler, repo } = setup({ provider });
+  const res = await handler(makeEvent({
+    method: 'POST', path: '/entitlement/receipt-verify', sub: SUB_A, body: { imageBase64: JPEG_B64 },
+  }));
+  assert.equal(res.statusCode, 200);
+  const body = parse(res);
+  assert.equal(body.entitlement.tier, 'member_receipt');
+  assert.deepEqual(body.verification, { merchant: '오케이복심', approvedAt: '2026-07-13', amountKrw: 330000 });
+  // 저장된 것은 해시 아이템뿐 — 영수증 원문(rawText)은 DynamoDB 어디에도 남지 않는다
+  assert.equal(JSON.stringify(repo.entries()).includes('오케이복심'), false);
+  assert.equal(JSON.stringify(repo.entries()).includes('330,000'), false);
 });
 
-test('Textract response whose vendor name is misread is still verified through rawText evidence (phone/merchant id/address)', async () => {
-  const textractResponse = {
-    ExpenseDocuments: [
-      {
-        SummaryFields: [
-          { Type: { Text: 'INVOICE_RECEIPT_DATE' }, ValueDetection: { Text: '07/13/2026' } },
-          { Type: { Text: 'TOTAL' }, ValueDetection: { Text: '330,000' } },
-        ],
-        Blocks: [
-          { BlockType: 'LINE', Text: '상호:오게이복쉼' },
-          { BlockType: 'LINE', Text: 'TEL:02-816-1230' },
-          { BlockType: 'LINE', Text: '가맹점:99884271' },
-        ],
-      },
-    ],
-  };
-  const provider = createTextractProvider({ analyzeExpense: async () => textractResponse });
+test('unrelated merchant receipt (스타벅스) with readable text → extraction succeeds but validation REJECTS with RECEIPT_MERCHANT_MISMATCH', async () => {
+  const doc = textractDoc([
+    '스타벅스 동작점',
+    '서울 동작구 상도로 123',
+    'TEL:02-816-0000',
+    '가맹:99884270',
+    '아메리카노 5,000원',
+    '합계 5,000원',
+    '거래일시: 2026/12/20 09:12:00',
+  ]);
+  const provider = createTextractProvider({ detectDocumentText: async () => doc });
   const out = await provider.verify({ imageBytes: new Uint8Array([0xff, 0xd8, 0xff]), mimeType: 'image/jpeg' });
   assert.equal(out.ok, true);
-  assert.equal(out.extraction.merchant, null);
+  assert.equal(out.extraction.approvedAt, '2026-12-20');
+  assert.equal(out.extraction.amount, '5,000원');
+  const checked = validateReceiptExtraction(out.extraction, { config: entitlementConfigFromEnv({}), nowMs: NOW });
+  assert.equal(checked.ok, false);
+  assert.equal(checked.code, 'RECEIPT_MERCHANT_MISMATCH');
+
+  const { handler, repo } = setup({ provider });
+  const res = await handler(makeEvent({
+    method: 'POST', path: '/entitlement/receipt-verify', sub: SUB_A, body: { imageBase64: JPEG_B64 },
+  }));
+  assert.equal(res.statusCode, 422);
+  assert.equal(parse(res).error, 'RECEIPT_MERCHANT_MISMATCH');
+  assert.equal(repo.entries().length, 0);
+});
+
+test('empty Blocks (or WORD blocks without LINE) → UNREADABLE → handler maps to 422 RECEIPT_UNREADABLE', async () => {
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff]);
+  const empty = createTextractProvider({ detectDocumentText: async () => ({ Blocks: [] }) });
+  assert.deepEqual(await empty.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'UNREADABLE' });
+
+  const noLines = createTextractProvider({ detectDocumentText: async () => ({ Blocks: [{ BlockType: 'WORD', Text: '상호' }] }) });
+  assert.deepEqual(await noLines.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'UNREADABLE' });
+
+  const nullDoc = createTextractProvider({ detectDocumentText: async () => null });
+  assert.deepEqual(await nullDoc.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'UNREADABLE' });
+
+  const { handler } = setup({ provider: empty });
+  const res = await handler(makeEvent({
+    method: 'POST', path: '/entitlement/receipt-verify', sub: SUB_A, body: { imageBase64: JPEG_B64 },
+  }));
+  assert.equal(res.statusCode, 422);
+  assert.equal(parse(res).error, 'RECEIPT_UNREADABLE');
+});
+
+test('Textract exception (AccessDeniedException) → PROVIDER_ERROR and only safe diagnostics are logged (no receipt text, image or stack)', async () => {
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args);
+  let out;
+  try {
+    const provider = createTextractProvider({
+      detectDocumentText: async () => {
+        const err = new Error('User: arn:aws:sts::123456789012:assumed-role/x is not authorized to perform: textract:DetectDocumentText 상호:오케이복심 330,000원');
+        err.name = 'AccessDeniedException';
+        err.code = 'AccessDeniedException';
+        err.$metadata = { httpStatusCode: 400, requestId: 'req-secret-id', extendedRequestId: 'ext' };
+        err.stack = 'AccessDeniedException: receipt raw text 오케이복심 330,000원 ...';
+        throw err;
+      },
+    });
+    out = await provider.verify({ imageBytes: new Uint8Array([0xff, 0xd8, 0xff]), mimeType: 'image/jpeg' });
+  } finally {
+    console.error = originalError;
+  }
+  assert.deepEqual(out, { ok: false, code: 'PROVIDER_ERROR' });
+  assert.equal(logged.length, 1);
+  const [label, meta] = logged[0];
+  assert.match(label, /DetectDocumentText/);
+  // 안전한 진단 메타만: err.name · err.code · $metadata.httpStatusCode
+  assert.deepEqual(meta, { name: 'AccessDeniedException', code: 'AccessDeniedException', httpStatusCode: 400 });
+  const serialized = JSON.stringify(logged);
+  assert.equal(serialized.includes('오케이복심'), false);
+  assert.equal(serialized.includes('330,000'), false);
+  assert.equal(serialized.includes('stack'), false);
+  assert.equal(serialized.includes('requestId'), false);
+  assert.equal(serialized.includes('arn:aws'), false);
+
+  // 핸들러로도 502 PROVIDER_ERROR · 내부 메시지 비노출
+  const { handler } = setup({ provider: createTextractProvider({ detectDocumentText: async () => { throw Object.assign(new Error('throttled'), { name: 'ThrottlingException', $metadata: { httpStatusCode: 429 } }); } }) });
+  const originalError2 = console.error;
+  console.error = () => {};
+  let res;
+  try {
+    res = await handler(makeEvent({ method: 'POST', path: '/entitlement/receipt-verify', sub: SUB_A, body: { imageBase64: JPEG_B64 } }));
+  } finally {
+    console.error = originalError2;
+  }
+  assert.equal(res.statusCode, 502);
+  assert.equal(parse(res).error, 'PROVIDER_ERROR');
+  assert.equal(JSON.stringify(parse(res)).includes('throttled'), false);
+});
+
+test('textract adapter still verifies when the vendor name is misread (rawText evidence: phone / merchant id / address)', async () => {
+  const lines = REAL_RECEIPT_LINES.map((l) => (l === '상호:오케이복심' ? '상호:오게이복쉼' : l));
+  const provider = createTextractProvider({ detectDocumentText: async () => textractDoc(lines) });
+  const out = await provider.verify({ imageBytes: new Uint8Array([0xff, 0xd8, 0xff]), mimeType: 'image/jpeg' });
+  assert.equal(out.ok, true);
+  assert.equal(out.extraction.merchant, '오게이복쉼');
   const checked = validateReceiptExtraction(out.extraction, { config: entitlementConfigFromEnv({}), nowMs: NOW });
   assert.equal(checked.ok, true);
   assert.equal(checked.value.matchedBy, 'phone');
   assert.equal(checked.value.matchedKeyword, null);
+});
+
+test('parseTextractDocumentText handles Korean date/amount variants and falls back to the largest KRW amount when no label exists', () => {
+  const dateVariants = [
+    ['거래일시: 2026/07/13 17:39:10', '2026-07-13'],
+    ['거래일시: 2026-07-13', '2026-07-13'],
+    ['일시 2026.07.13 09:00', '2026-07-13'],
+    ['26/07/13', '2026-07-13'],
+    ['2026년 7월 13일 17:39', '2026-07-13'],
+  ];
+  for (const [line, expected] of dateVariants) {
+    const ex = parseTextractDocumentText(textractDoc([line]));
+    assert.equal(ex.approvedAt, expected, line);
+    assert.equal(ex.amount, null, line);
+  }
+  // 존재하지 않는 날짜는 잡지 않는다
+  assert.equal(parseTextractDocumentText(textractDoc(['거래일시: 2026/13/45'])).approvedAt, null);
+
+  // 금액 라벨 우선순위: 승인금액 > 합계 > 결제금액 > 총액 > 금액
+  assert.equal(parseTextractDocumentText(textractDoc(['총액 200,000원', '승인금액 330,000원', '합계 310,000원'])).amount, '330,000원');
+  assert.equal(parseTextractDocumentText(textractDoc(['금액 100,000원', '합계 330,000원'])).amount, '330,000원');
+  // 라벨·값이 다른 줄(2단 레이아웃)
+  assert.equal(parseTextractDocumentText(textractDoc(['금액', '330,000원'])).amount, '330,000원');
+  // 라벨이 없으면 가장 큰 원화 금액 — 승인번호·카드번호처럼 콤마/원이 없는 숫자는 금액이 아니다
+  const fallback = parseTextractDocumentText(textractDoc(['승인번호: 30061232', '소계 30,000원', '카드 5570 42**', '330,000원', '할인 5,000원']));
+  assert.equal(fallback.amount, '330,000원');
+  assert.equal(parseTextractDocumentText(textractDoc(['승인번호: 30061232'])).amount, null);
 });
 
 test('http OCR adapter validates URL config, sends bearer key and never logs image payload', async () => {

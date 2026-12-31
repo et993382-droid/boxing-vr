@@ -10,7 +10,9 @@
  *
  * 어댑터 선택은 환경변수 `RECEIPT_OCR_PROVIDER`:
  *   - ''(비어 있음) / 알 수 없는 값 → PROVIDER_NOT_CONFIGURED (절대 자동 승인하지 않는다)
- *   - 'textract' → Amazon Textract AnalyzeExpense (Lambda IAM 의 textract:AnalyzeExpense)
+ *   - 'textract' → Amazon Textract DetectDocumentText (Lambda IAM 의 textract:DetectDocumentText)
+ *       · AWS 문서 기준 DetectDocumentText 는 한국어를 공식 지원(Category 3, 1,000장 $1.50)
+ *       · AnalyzeExpense 는 영어 전용(Category 1, 1,000장 $10)이라 한국어 영수증을 못 읽어 전환했다
  *   - 'http'     → 외부 AI/비전 OCR HTTP API (RECEIPT_OCR_API_URL + 선택 RECEIPT_OCR_API_KEY)
  *
  * 공급자 미연결 환경에서 "무조건 승인"으로 흘러가는 경로는 없다. 단위 테스트에서만 가짜 추출기를 주입한다.
@@ -33,7 +35,7 @@ function optionalEvidence(value) {
   return trimmed.length > MAX_EVIDENCE_TEXT_CHARS ? trimmed.slice(0, MAX_EVIDENCE_TEXT_CHARS) : trimmed;
 }
 
-/** 가맹점명·날짜·금액 외의 선택 증거(전화·주소·가맹점 번호·원문)가 있을 때만 extraction 에 붙인다 */
+/** 가맹점명·날짜·금액 외의 선택 증거(전화·주소·가맹점 번호・원문)가 있을 때만 extraction 에 붙인다 */
 function attachEvidence(extraction, evidence) {
   for (const [key, raw] of Object.entries(evidence)) {
     const value = optionalEvidence(raw);
@@ -42,7 +44,10 @@ function attachEvidence(extraction, evidence) {
   return extraction;
 }
 
-/** AnalyzeExpense 의 Blocks(DetectDocumentText 와 동일)에서 LINE 텍스트만 모아 원문을 만든다 */
+/**
+ * Textract 응답(DetectDocumentText·AnalyzeExpense 공통 Blocks 구조)에서 LINE 텍스트만 모아 원문을 만든다.
+ * 줄 순서는 Textract 가 준 순서(위→아래) 그대로다.
+ */
 export function collectTextractLines(blocks) {
   if (!Array.isArray(blocks)) return '';
   const lines = [];
@@ -61,7 +66,7 @@ export function collectTextractLines(blocks) {
 /**
  * 환경변수에서 영수증 OCR 검증 어댑터를 만든다.
  * @param {Record<string, string | undefined>} env
- * @param {{ analyzeExpense?: (bytes: Uint8Array) => Promise<unknown>, fetchImpl?: typeof fetch }} deps
+ * @param {{ detectDocumentText?: (bytes: Uint8Array) => Promise<unknown>, fetchImpl?: typeof fetch }} deps
  */
 export function createReceiptOcrProvider(env = process.env, deps = {}) {
   const name = typeof env?.RECEIPT_OCR_PROVIDER === 'string' ? env.RECEIPT_OCR_PROVIDER.trim().toLowerCase() : '';
@@ -87,42 +92,214 @@ export function createNotConfiguredProvider() {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Textract DetectDocumentText — 한국어 영수증 LINE 텍스트에서 힌트 추출
+// ---------------------------------------------------------------------------
+function cleanLabelValue(raw) {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/^[\s:：.\-]+/, '').replace(/\s+/g, ' ').trim();
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+/** 년·월·일이 실제 달력에 있는 날짜인지 확인하고 YYYY-MM-DD 로 돌려준다 */
+function toIsoDate(year, month, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) return null;
+  return `${year}-${pad2(month)}-${pad2(day)}`;
+}
+
 /**
- * Textract AnalyzeExpense 응답에서 가맹점명·결제일시·승인금액 텍스트를 골라내고,
- * 읽힌 경우에만 전화(VENDOR_PHONE)·주소(VENDOR_ADDRESS)·원문(Blocks LINE)을 덧붙인다.
+ * 상호 라벨 — `상호` · `가맹점명` · `업소명` · `매장명`.
+ * 라벨 뒤에는 콜론(`:`)이나 공백이 와야 한다 — `가맹점명·주소가 …` 같은 안내 문구를 상호로 잡지 않기 위함이다.
+ * 숫자가 오는 `가맹:99884271` 은 가맹점 번호(extractMerchantNumber)다.
+ */
+const MERCHANT_LABEL_RE = /(?:^|[\s(（\[])(?:상호명?|가맹점\s*명|업소명|매장명)\s*(?:[:：]\s*|\s+)(.*)$/;
+
+function extractMerchant(lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const m = lines[i].match(MERCHANT_LABEL_RE);
+    if (!m) continue;
+    let value = cleanLabelValue(m[1]);
+    // 라벨과 값이 다른 줄에 찍힌 2단 레이아웃 — 다음 줄이 라벨/숫자로 시작하지 않으면 상호로 쓴다
+    if (!value && i + 1 < lines.length) {
+      const next = lines[i + 1].trim();
+      if (next && !/[:：]/.test(next) && !/^\d/.test(next)) value = cleanLabelValue(next);
+    }
+    if (!value) continue;
+    if (/^[\d\s\-().]+$/.test(value)) continue;
+    return value.slice(0, 120);
+  }
+  return null;
+}
+
+/** 금액 토큰 — 콤마 구분 숫자(`330,000` / `330,000원`) 또는 `원`이 붙은 숫자(`330000원`)만 인정한다 */
+const AMOUNT_TOKEN_RE = /(?:₩\s*)?((?:\d{1,3}(?:,\d{3})+)(?:\s*원)?|\d+\s*원)/g;
+
+/** 승인금액 라벨 우선순위 — 앞 라벨이 없을 때만 뒤 라벨을 본다 */
+const AMOUNT_LABELS = ['승인금액', '합계', '결제금액', '총액', '금액'];
+
+function findAmountTokens(text) {
+  if (typeof text !== 'string' || !text) return [];
+  const out = [];
+  AMOUNT_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = AMOUNT_TOKEN_RE.exec(text)) !== null) {
+    const token = m[1].replace(/\s+/g, ' ').trim();
+    const value = Number(token.replace(/[^\d]/g, ''));
+    if (Number.isFinite(value) && value > 0) out.push({ token, value });
+    if (m.index === AMOUNT_TOKEN_RE.lastIndex) AMOUNT_TOKEN_RE.lastIndex += 1;
+  }
+  return out;
+}
+
+function extractAmount(lines) {
+  for (const label of AMOUNT_LABELS) {
+    for (let i = 0; i < lines.length; i += 1) {
+      const idx = lines[i].indexOf(label);
+      if (idx < 0) continue;
+      const sameLine = findAmountTokens(lines[i].slice(idx + label.length));
+      if (sameLine.length > 0) return sameLine[0].token;
+      // 값이 오른쪽 열이라 다음 줄에 찍힌 경우 — 바로 다음 줄에 금액 토큰 하나만 있을 때
+      if (i + 1 < lines.length) {
+        const nextLine = lines[i + 1];
+        if (AMOUNT_LABELS.some((l) => nextLine.includes(l))) continue;
+        const nextTokens = findAmountTokens(nextLine);
+        if (nextTokens.length === 1) return nextTokens[0].token;
+      }
+    }
+  }
+  // 라벨이 없으면 가장 큰 원화 금액(예: 330,000원 / 330,000)
+  const all = findAmountTokens(lines.join('\n'));
+  if (all.length === 0) return null;
+  let best = all[0];
+  for (const t of all) if (t.value > best.value) best = t;
+  return best.token;
+}
+
+/** 한국어 카드영수증 날짜 — `2026/07/13 17:39:10` · `2026-07-13` · `2026.07.13` · `2026년 7월 13일` · `26/07/13` */
+const FULL_YEAR_DATE_RE = /(\d{4})[-./](\d{1,2})[-./](\d{1,2})/;
+const KOREAN_DATE_RE = /(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일/;
+const SHORT_YEAR_DATE_RE = /(?:^|[^\d])(\d{2})[-./](\d{1,2})[-./](\d{1,2})(?!\d)/;
+
+function findDateInText(text) {
+  if (typeof text !== 'string' || !text) return null;
+  let m = text.match(FULL_YEAR_DATE_RE);
+  if (m) return toIsoDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = text.match(KOREAN_DATE_RE);
+  if (m) return toIsoDate(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = text.match(SHORT_YEAR_DATE_RE);
+  if (m) return toIsoDate(2000 + Number(m[1]), Number(m[2]), Number(m[3]));
+  return null;
+}
+
+const DATE_LABELS = ['거래일시', '승인일시', '결제일시', '거래일자', '승인일자', '결제일자', '거래일', '승인일', '일시'];
+
+function extractApprovedAt(lines) {
+  for (const label of DATE_LABELS) {
+    for (let i = 0; i < lines.length; i += 1) {
+      const idx = lines[i].indexOf(label);
+      if (idx < 0) continue;
+      const fromLabel = findDateInText(lines[i].slice(idx + label.length));
+      if (fromLabel) return fromLabel;
+      if (i + 1 < lines.length) {
+        const nextDate = findDateInText(lines[i + 1]);
+        if (nextDate) return nextDate;
+      }
+    }
+  }
+  for (const line of lines) {
+    const date = findDateInText(line);
+    if (date) return date;
+  }
+  return null;
+}
+
+/** 전화번호 라벨 — `TEL` · `전화` · `전화번호`. `TEL)1544-4700`(카드사 문의) 같은 다른 표기는 거르게 구분자를 제한한다 */
+const PHONE_LABEL_RE = /(?:TEL|전화번호|전화|대표번호)\s*[:：.\-]?\s*(0\d{1,2}[-.\s]?\d{3,4}[-.\s]?\d{4})(?!\d)/gi;
+
+function extractPhone(lines) {
+  const found = [];
+  for (const line of lines) {
+    PHONE_LABEL_RE.lastIndex = 0;
+    let m;
+    while ((m = PHONE_LABEL_RE.exec(line)) !== null) {
+      const phone = m[1].replace(/\s+/g, ' ').trim();
+      if (phone) found.push(phone);
+    }
+  }
+  if (found.length === 0) return null;
+  // 매장(서울 02) 전화번호를 우선 — 카드사 안내 번호(1544-…)가 먼저 찍혀 있어도 매장 번호를 고른다
+  return found.find((p) => p.replace(/\D/g, '').startsWith('02')) ?? found[0];
+}
+
+const ADDRESS_LABEL_RE = /(?:^|[\s(（])(?:매장|사업장)?\s*주소\s*(?:[:：]|\s)\s*(.+)$/;
+/** 라벨 없는 도로명 주소 줄 — `서울 동작구 양녕로 257 지하1층(상도1동)` */
+const ROAD_ADDRESS_RE = /^(?:서울|부산|대구|인천|광주|대전|울산|세종|경기도?|강원도?|충청?[북남]도?|전라?[북남]도?|경상?[북남]도?|제주도?)\S*\s+\S*(?:구|군|시)\s+\S*(?:로|길)\s*\d+/;
+
+function extractAddress(lines) {
+  for (const line of lines) {
+    const m = line.match(ADDRESS_LABEL_RE);
+    if (!m) continue;
+    const value = cleanLabelValue(m[1]);
+    if (value) return value.slice(0, 200);
+  }
+  for (const line of lines) {
+    if (ROAD_ADDRESS_RE.test(line)) return line.slice(0, 200);
+  }
+  return null;
+}
+
+/** 가맹점 번호 — `가맹:99884271` · `가맹점:99884271` · `가맹점번호 99884271` */
+const MERCHANT_NUMBER_RE = /(?:가맹점\s*번호|가맹점|가맹)\s*[:：.\-]?\s*(\d{5,12})(?!\d)/;
+
+function extractMerchantNumber(lines) {
+  for (const line of lines) {
+    const m = line.match(MERCHANT_NUMBER_RE);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/**
+ * Textract DetectDocumentText 응답(Blocks)에서 한국어 영수증 힌트를 추출한다.
+ *   - merchant   : `상호` / `가맹점명` / `업소명` 라벨 뒤 텍스트(없으면 null — 매칭은 rawText 로도 된다)
+ *   - approvedAt : 날짜/일시 패턴을 YYYY-MM-DD 로 정규화
+ *   - amount     : 승인금액·합계·결제금액·총액·금액 줄 우선 → 없으면 가장 큰 원화 금액
+ *   - phone / address / merchantNumber / rawText : 읽힌 경우에만 첨부(저장·로그 금지)
  * @param {unknown} response
  * @returns {{ merchant: string | null, approvedAt: string | null, amount: string | null,
- *             phone?: string, address?: string, rawText?: string }}
+ *             phone?: string, address?: string, merchantNumber?: string, rawText?: string }}
  */
-export function parseTextractExpense(response) {
-  const doc = isObj(response) && Array.isArray(response.ExpenseDocuments) ? response.ExpenseDocuments[0] : null;
-  const fields = isObj(doc) && Array.isArray(doc.SummaryFields) ? doc.SummaryFields : [];
-  const pick = (types) => {
-    for (const type of types) {
-      const field = fields.find((f) => isObj(f?.Type) && f.Type.Text === type);
-      const text = field?.ValueDetection?.Text;
-      if (typeof text === 'string' && text.trim()) return text.trim();
-    }
-    return null;
-  };
+export function parseTextractDocumentText(response) {
+  const blocks = isObj(response) && Array.isArray(response.Blocks) ? response.Blocks : [];
+  const rawText = collectTextractLines(blocks);
+  const lines = rawText
+    ? rawText.split('\n').map((l) => l.trim()).filter(Boolean)
+    : [];
   const extraction = {
-    merchant: pick(['VENDOR_NAME', 'NAME']),
-    approvedAt: pick(['INVOICE_RECEIPT_DATE', 'DATE']),
-    amount: pick(['TOTAL', 'AMOUNT_DUE', 'INVOICE_RECEIPT_TOTAL']),
+    merchant: extractMerchant(lines),
+    approvedAt: extractApprovedAt(lines),
+    amount: extractAmount(lines),
   };
   return attachEvidence(extraction, {
-    phone: pick(['VENDOR_PHONE', 'PHONE']),
-    address: pick(['VENDOR_ADDRESS', 'ADDRESS']),
-    rawText: isObj(doc) ? collectTextractLines(doc.Blocks) : '',
+    phone: extractPhone(lines),
+    address: extractAddress(lines),
+    merchantNumber: extractMerchantNumber(lines),
+    rawText,
   });
 }
 
-async function defaultAnalyzeExpense(imageBytes) {
+async function defaultDetectDocumentText(imageBytes) {
   // @aws-sdk/client-textract 는 aws/package.json dependencies 에 포함 — Lambda 번들에 함께 들어간다.
-  const { TextractClient, AnalyzeExpenseCommand } = await import('@aws-sdk/client-textract');
+  const { TextractClient, DetectDocumentTextCommand } = await import('@aws-sdk/client-textract');
   const client = new TextractClient({});
   try {
-    return await client.send(new AnalyzeExpenseCommand({ Document: { Bytes: imageBytes } }));
+    return await client.send(new DetectDocumentTextCommand({ Document: { Bytes: imageBytes } }));
   } finally {
     try {
       client.destroy?.();
@@ -132,9 +309,25 @@ async function defaultAnalyzeExpense(imageBytes) {
   }
 }
 
-/** Amazon Textract AnalyzeExpense 어댑터 */
-export function createTextractProvider({ analyzeExpense } = {}) {
-  const runner = typeof analyzeExpense === 'function' ? analyzeExpense : defaultAnalyzeExpense;
+/**
+ * Textract 예외에서 로그에 남겨도 안전한 진단 메타만 고른다.
+ * 예외 메시지·스택·요청/응답 본문·영수증 원문은 절대 남기지 않는다.
+ */
+function safeTextractErrorMeta(err) {
+  if (!isObj(err) && typeof err !== 'function') {
+    return { name: typeof err };
+  }
+  const meta = {};
+  if (typeof err.name === 'string' && err.name.trim()) meta.name = err.name.trim().slice(0, 120);
+  if (typeof err.code === 'string' && err.code.trim()) meta.code = err.code.trim().slice(0, 120);
+  const status = err.$metadata?.httpStatusCode;
+  if (typeof status === 'number' && Number.isFinite(status)) meta.httpStatusCode = status;
+  return meta;
+}
+
+/** Amazon Textract DetectDocumentText 어댑터 (한국어 공식 지원 · Category 3) */
+export function createTextractProvider({ detectDocumentText } = {}) {
+  const runner = typeof detectDocumentText === 'function' ? detectDocumentText : defaultDetectDocumentText;
   return {
     name: 'textract',
     isConfigured: true,
@@ -143,11 +336,12 @@ export function createTextractProvider({ analyzeExpense } = {}) {
       try {
         response = await runner(imageBytes);
       } catch (err) {
-        console.error('[receiptOcr] textract analyze failed', err?.name ?? 'Error');
+        console.error('[receiptOcr] textract DetectDocumentText failed', safeTextractErrorMeta(err));
         return { ok: false, code: 'PROVIDER_ERROR' };
       }
-      const extraction = parseTextractExpense(response);
-      if (!extraction.merchant && !extraction.approvedAt && !extraction.amount) {
+      const extraction = parseTextractDocumentText(response);
+      // 글자를 한 줄도 못 읽었을 때만 UNREADABLE. 매장·날짜·금액 판정은 validateReceiptExtraction 이 한다.
+      if (!extraction.rawText) {
         return { ok: false, code: 'UNREADABLE' };
       }
       return { ok: true, extraction };

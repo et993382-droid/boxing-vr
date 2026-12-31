@@ -63,7 +63,7 @@ Parameters:
     Type: String
     Default: textract
     AllowedValues: ['', textract, http]
-    Description: OK복싱 결제 영수증 OCR 어댑터 — 기본값 textract(Amazon Textract AnalyzeExpense, 호출 1건=영수증 1장 단위 과금·소액)라 추가 파라미터 없이도 영수증 인증이 동작한다. 템플릿이 UseTextractOcr 조건으로 textract:AnalyzeExpense IAM 만 조건부 부여한다. '' 로 두면 /entitlement/receipt-verify 가 PROVIDER_NOT_CONFIGURED(503·자동 승인 없음). http=외부 비전 OCR API
+    Description: OK복싱 결제 영수증 OCR 어댑터 — 기본값 textract(Amazon Textract DetectDocumentText, 한국어 공식 지원 Category 3 · 1,000장 $1.50 · AnalyzeExpense 는 영어 전용이라 전환)라 추가 파라미터 없이도 영수증 인증이 동작한다. 템플릿이 UseTextractOcr 조건으로 textract:DetectDocumentText IAM 만 조건부 부여한다. '' 로 두면 /entitlement/receipt-verify 가 PROVIDER_NOT_CONFIGURED(503·자동 승인 없음). http=외부 비전 OCR API
   ReceiptOcrApiUrl:
     Type: String
     Default: ''
@@ -324,13 +324,13 @@ Resources:
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref BoxingTable
-        # 영수증 OCR 을 Amazon Textract 로 췔 때만 textract:AnalyzeExpense 만 추가로 허용한다
+        # 영수증 OCR 을 Amazon Textract(DetectDocumentText)로 쓸 때만 textract:DetectDocumentText 만 추가로 허용한다
         - !If
             - UseTextractOcr
             - Statement:
                 - Effect: Allow
                   Action:
-                    - textract:AnalyzeExpense
+                    - textract:DetectDocumentText
                   Resource: '*'
             - !Ref AWS::NoValue
       Environment:
