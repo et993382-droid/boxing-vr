@@ -21,7 +21,7 @@ import { isConditionalCheckFailed } from './db.mjs';
 import { entitlementConfigFromEnv, getEntitlement, grantEntitlement } from './entitlement.mjs';
 
 export const PLAY_BILLING_PACKAGE_DEFAULT = 'com.eunseon.boxingvr';
-export const PLAY_BILLING_PRODUCT_ID_DEFAULT = 'onetwotrainer_pro_lifetime';
+export const PLAY_BILLING_PRODUCT_ID_DEFAULT = 'pro_lifetime';
 export const PLAY_BILLING_SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
 export const GOOGLE_TOKEN_URI_DEFAULT = 'https://oauth2.googleapis.com/token';
 export const PLAY_API_BASE_DEFAULT = 'https://androidpublisher.googleapis.com/androidpublisher/v3';
@@ -58,7 +58,7 @@ function isObj(v) {
 /**
  * 환경변수에서 Google Play Billing 설정을 읽는다.
  *   PLAY_BILLING_PACKAGE_NAME        (기본 com.eunseon.boxingvr — app.json android.package)
- *   PLAY_BILLING_PRODUCT_ID          (기본 onetwotrainer_pro_lifetime)
+ *   PLAY_BILLING_PRODUCT_ID          (기본 pro_lifetime)
  *   PLAY_BILLING_SERVICE_ACCOUNT_JSON(기본 '' — 비어 있으면 미설정 · 503)
  */
 export function playBillingConfigFromEnv(env = process.env) {

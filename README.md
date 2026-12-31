@@ -225,11 +225,13 @@ npm run bundle            # npx expo export --platform android --output-dir dist
 npm run sounds:check      # WAV 5종 48kHz/16bit/mono 검증
 ```
 
-최근 검증 결과 (2026-12-22):
+최근 검증 결과 (2026-12-31 · 스토어 결제 pro_lifetime PR):
 - `npx tsc --noEmit`: **0 errors**
-- `npm test`: **11 files / 175 tests passed**
+- `npm test` (vitest): **25 files / 435 tests passed**
+- `cd aws && npm run check && npm test`: **138 tests passed** (node:test)
 - `npx expo export --platform android`: **성공** — Android Hermes 번들 + 4인 코치 음성 MP3 200종 · WAV 5종 포함 에셋 생성 확인
 - `npm run sounds:check`: **PASS** (5종 48kHz · 16bit · mono)
+- `cfn-lint aws/template.yaml`: **0 errors** · `python3 scripts/check_cfn_cycles.py`: **0 circular dependencies**
 
 > 참고: 샌드박스 환경에서는 Node 22 + `--max-workers 1` 로 export 했습니다. 일반 PC에서는 기본 Node LTS 와 기본 옵션으로 동작합니다.
 
@@ -285,8 +287,12 @@ npx eas-cli build -p android --profile preview
   - 백엔드 가맹점 판별(`aws/src/entitlement.mjs`, 리브랜딩 PR #21 에서 **동작·키워드 그대로 유지**)은 OR 조건 — 상호 키워드(`OK복싱`, `오케이복싱`, `OKBOXING`, `OK BOXING`, 열전사 오인식 `오케이복심`) · 전화번호(`02-816-1230`, 하이픈/공백 무시) · 가맹점 번호(`99884271`) · 도로명 주소(`양녕로 257`). `서울`/`동작구` 같은 지역명만으로는 통과하지 않고, 목록은 배포 파라미터로 조절합니다
   - 이미지 원본은 S3 · DynamoDB · 로그 어디에도 저장하지 않고 메모리에서 즉시 폐기(0-필). 저장하는 것은 `SHA-256(normalizedMerchant|approvedAt|amount)` 해시뿐이며 `RECEIPT_HASH#<hash>` 조건부 쓰기(`attribute_not_exists`)로 동일 영수증 중복 인증을 차단합니다
   - `"리뷰"`는 조건이 아닙니다 — **리뷰 작성 조건 없음 · 제휴 체육관 회원 자격 확인용** 문구만 표시
-  - 스토어 결제(Google Play ₩4,900 평생 소장): `EXPO_PUBLIC_ENABLE_STORE_BILLING` 기본 `false`(꺼져 있으면 "스토어 결제 준비 중" 안내만 · 승인 없음). 켜면 `react-native-iap` 로 1회 결제 → `POST /entitlement/purchase-verify` 서버 검증(Google Play Android Developer API) 성공 후에만 `finishTransaction` + `pro_lifetime` 부여, Pro 모달에 **구매 복원** 버튼·iOS 는 준비 중 안내
-  - 상세: [`docs/entitlement-receipt.md`](docs/entitlement-receipt.md) · Google Play 결제 설정: [`docs/play-billing-setup.md`](docs/play-billing-setup.md)
+  - 스토어 결제(Google Play · App Store · 상품 ID `pro_lifetime` · ₩4,900 비소모성 평생 이용권): `EXPO_PUBLIC_ENABLE_STORE_BILLING` 기본 `false`(꺼져 있으면 "스토어 결제 준비 중" 안내만 · 승인 없음). 켜면 `react-native-iap` 로 1회 결제(Android `google.skus` · iOS `apple.sku`) → `POST /entitlement/purchase-verify` 서버 검증 성공 후에만 `finishTransaction` + `pro_lifetime` 부여, Pro 모달에 **구매 복원** 버튼
+    - Android: `aws/src/playBilling.mjs` — Google Play Android Developer API(서비스 계정 RS256 JWT) 로 구매 토큰 검증 · `app.json` 에 `com.android.vending.BILLING` 권한 명시
+    - iOS: `aws/src/appleBilling.mjs` — App Store Server API(ES256 JWT)로 `transactionId` 조회 → `signedTransactionInfo` JWS(ES256 서명 + x5c 체인 → Apple Root CA - G3) 검증 · `bundleId`·`productId`·`revocationDate` 확인 · 미설정이면 503 `BILLING_NOT_CONFIGURED`
+    - 중복 결제 방지: 진행 중에는 버튼 비활성화·어댑터 단일 실행(`PURCHASE_IN_FLIGHT`) · 이미 `pro_lifetime` 이면 결제창 안 열림 · 결제 전 `getAvailablePurchases` 사전 확인으로 이미 소유 시 복원 검증 전환 · `already-owned` 자동 복원 · 재사용 차단(Android `PLAY_TOKEN#<sha256>` · iOS `APPLE_TXN#<sha256(originalTransactionId)>`, 다른 계정 409)
+    - Android 출시용 AAB: `eas.json` production 프로필(`android.buildType: app-bundle`) → `npm run build:android:aab` (`npx eas-cli build --platform android --profile production`) 또는 `expo prebuild` 후 `./gradlew bundleRelease`
+  - 상세: [`docs/entitlement-receipt.md`](docs/entitlement-receipt.md) · 스토어 결제 설정: [`docs/play-billing-setup.md`](docs/play-billing-setup.md)
 - 설정 가이드: [`docs/aws-auth-setup.md`](docs/aws-auth-setup.md) · [`docs/entitlement-receipt.md`](docs/entitlement-receipt.md) · [`docs/play-billing-setup.md`](docs/play-billing-setup.md)
 - 백엔드 테스트: `cd aws && npm install && node --test test/*.test.mjs`
 

@@ -1,19 +1,21 @@
 /**
- * Google Play Billing 스토어 결제 어댑터 — ₩4,900 평생 소장(pro_lifetime) 1회 결제.
+ * 스토어 결제 어댑터 — ₩4,900 평생 소장(pro_lifetime) 1회 결제 · Google Play(Android) + App Store(iOS).
  *
  * 원칙
  *   - `EXPO_PUBLIC_ENABLE_STORE_BILLING` 이 꺼져 있으면(기본 false) 아무것도 시작하지 않고
  *     "스토어 결제 준비 중" 안내만 돌려준다 — 가짜 승인 0건 · 크래시 0건.
- *   - 결제가 끝나도 이 어댑터는 등급을 바꾸지 않는다. 구매 토큰(purchaseToken)을
- *     서버(POST /entitlement/purchase-verify)가 Google Play 에서 검증한 뒤에만
- *     `finishTransaction` 으로 거래를 완료한다.
- *   - iOS(앱스토어) 결제는 서버의 Apple 영수증 검증이 생길 때까지 명확한 "준비 중" 안내로 실패한다.
+ *   - 결제가 끝나도 이 어댑터는 등급을 바꾸지 않는다. 구매 토큰(Android: purchaseToken ·
+ *     iOS: transactionId + signedTransactionInfo JWS)을 서버(POST /entitlement/purchase-verify)가
+ *     스토어에서 검증한 뒤에만 `finishTransaction` 으로 거래를 완료한다.
+ *   - 중복 결제 방지: 진행 중(purchase/restore)에는 다시 시작하지 않고(PURCHASE_IN_FLIGHT),
+ *     결제 전에 스토어 계정의 기존 소유 구매를 확인해 이미 있으면 결제창 대신 복원 검증으로 보낸다.
  *   - react-native-iap 네이티브 모듈은 지연 로드하고 실패를 삼킨다 — Expo Go · 웹 · 테스트(Node)
  *     처럼 네이티브 모듈이 없는 환경에서도 모듈 로드/호출이 절대 던지지 않는다.
  *
  * react-native-iap v17 (OpenIAP · react-native-nitro-modules) 기준:
  *   initConnection → fetchProducts({ skus, type: 'in-app' })
- *   requestPurchase → purchaseUpdatedListener / purchaseErrorListener 이벤트로 결과 수신
+ *   requestPurchase({ request: { google: { skus } } | { apple: { sku } }, type: 'in-app' })
+ *   → purchaseUpdatedListener / purchaseErrorListener 이벤트로 결과 수신
  *   getAvailablePurchases → 소유 중/미완료 구매 목록
  *   finishTransaction({ purchase, isConsumable: false })
  */
@@ -27,6 +29,7 @@ import {
   formatKrw,
   purchaseErrorMessage,
   type PurchaseAttempt,
+  type PurchaseVerifyPayload,
 } from '../core/entitlement';
 
 /** EXPO_PUBLIC_ENABLE_STORE_BILLING — 'true'/'1'/'yes'/'on' 일 때만 켜짐 (기본 꺼짐) */
@@ -39,6 +42,8 @@ export function isStoreBillingEnabled(
 }
 
 export type StorePlatform = 'android' | 'ios' | 'web' | 'other';
+/** 스토어 결제가 가능한 플랫폼 */
+export type StorePurchasePlatform = 'android' | 'ios';
 
 /** 현재 실행 플랫폼 — react-native 가 없으면 'other' (절대 throw 하지 않는다) */
 export function detectStorePlatform(): StorePlatform {
@@ -57,15 +62,20 @@ export function detectStorePlatform(): StorePlatform {
 
 export interface StoreProductDetails {
   productId: string;
-  /** Google Play 가 알려주는 로컬 통화 표기 가격 (예: ₩4,900) */
+  /** 스토어가 알려주는 로컬 통화 표기 가격 (예: ₩4,900) */
   displayPrice: string | null;
   title: string | null;
 }
 
 export interface StorePurchaseHandle {
-  platform: 'android';
+  platform: StorePurchasePlatform;
   productId: string;
+  /** Android: Google Play purchaseToken (iOS 에서는 빈 문자열) */
   purchaseToken: string;
+  /** iOS: StoreKit 2 transactionId (Android 에서는 빈 문자열) */
+  transactionId: string;
+  /** iOS: StoreKit 2 signedTransactionInfo JWS (없으면 null) */
+  signedTransactionInfo: string | null;
   purchaseState: 'purchased' | 'pending' | 'unknown';
   /** react-native-iap 원본 Purchase 객체 — finishTransaction 에 그대로 넘긴다 */
   nativePurchase: unknown;
@@ -135,17 +145,104 @@ export function mapIapErrorCode(code: string): string {
   return 'STORE_UNAVAILABLE';
 }
 
-function toPurchaseHandle(raw: unknown): StorePurchaseHandle | null {
+const JWS_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const MAX_JWS_LENGTH = 20_000;
+
+function looksLikeJws(value: string): boolean {
+  return value.length > 0 && value.length <= MAX_JWS_LENGTH && JWS_PATTERN.test(value);
+}
+
+/** 스토어 구매 핸들에 서버 검증에 넘길 식별자가 있는지 (Android=purchaseToken · iOS=transactionId/JWS) */
+export function hasUsablePurchaseId(handle: StorePurchaseHandle): boolean {
+  if (handle.platform === 'ios') return !!handle.transactionId || !!handle.signedTransactionInfo;
+  return !!handle.purchaseToken;
+}
+
+export type StorePurchaseStep = 'already_owned' | 'restore_owned' | 'purchase';
+
+/**
+ * 결제 버튼을 눌렀을 때의 진행 단계 (중복 결제 방지 사전 확인).
+ *   - 이미 pro_lifetime  → 'already_owned' : 스토어 결제창을 아예 열지 않는다
+ *   - 스토어에 이미 소유 → 'restore_owned' : 새 결제 대신 구매 복원(서버 재검증)으로 보낸다
+ *   - 그 외              → 'purchase'      : 스토어 결제창을 연다
+ */
+export function decideStorePurchaseStep(input: { tier: string; ownedOnStore: boolean }): StorePurchaseStep {
+  if (input.tier === 'pro_lifetime') return 'already_owned';
+  if (input.ownedOnStore) return 'restore_owned';
+  return 'purchase';
+}
+
+/**
+ * 구매 핸들 → POST /entitlement/purchase-verify 요청 본문.
+ *   android: { platform: 'android', productId, purchaseToken }
+ *   ios    : { platform: 'ios', productId, transactionId, signedTransactionInfo? }
+ * iOS 는 서버(App Store Server API) 조회에 transactionId 가 필요하다 — 없으면 null.
+ */
+export function toPurchaseVerifyPayload(
+  handle: StorePurchaseHandle,
+  productIdOverride?: string,
+): PurchaseVerifyPayload | null {
+  const productId = productIdOverride || handle.productId || PRO_LIFETIME_PRODUCT_ID;
+  if (!productId) return null;
+  if (handle.platform === 'ios') {
+    if (!handle.transactionId) return null;
+    return {
+      platform: 'ios',
+      productId,
+      transactionId: handle.transactionId,
+      ...(handle.signedTransactionInfo ? { signedTransactionInfo: handle.signedTransactionInfo } : {}),
+    };
+  }
+  if (!handle.purchaseToken) return null;
+  return { platform: 'android', productId, purchaseToken: handle.purchaseToken };
+}
+
+function toPurchaseHandle(raw: unknown, platform: StorePurchasePlatform): StorePurchaseHandle | null {
   if (!raw || typeof raw !== 'object') return null;
   const p = raw as Record<string, unknown>;
-  const productId = typeof p.productId === 'string' ? p.productId : '';
-  const purchaseToken = typeof p.purchaseToken === 'string' ? p.purchaseToken : '';
+  const productId =
+    typeof p.productId === 'string' ? p.productId : typeof p.id === 'string' ? p.id : '';
   if (!productId) return null;
   const purchaseState = p.purchaseState === 'purchased' || p.purchaseState === 'pending' ? p.purchaseState : 'unknown';
+
+  if (platform === 'ios') {
+    const transactionId =
+      typeof p.transactionId === 'string'
+        ? p.transactionId.trim()
+        : typeof p.transactionId === 'number'
+          ? String(p.transactionId)
+          : '';
+    const rawToken = typeof p.purchaseToken === 'string' ? p.purchaseToken : '';
+    const explicitSigned =
+      typeof p.signedTransactionInfo === 'string'
+        ? p.signedTransactionInfo
+        : typeof p.jwsRepresentation === 'string'
+          ? p.jwsRepresentation
+          : '';
+    // react-native-iap v17 iOS: purchaseToken 이 StoreKit 2 JWS(통합 토큰)로 온다
+    const signedTransactionInfo = looksLikeJws(explicitSigned)
+      ? explicitSigned
+      : looksLikeJws(rawToken)
+        ? rawToken
+        : null;
+    return {
+      platform: 'ios',
+      productId,
+      purchaseToken: rawToken,
+      transactionId,
+      signedTransactionInfo,
+      purchaseState,
+      nativePurchase: raw,
+    };
+  }
+
+  const purchaseToken = typeof p.purchaseToken === 'string' ? p.purchaseToken : '';
   return {
     platform: 'android',
     productId,
     purchaseToken,
+    transactionId: '',
+    signedTransactionInfo: null,
     purchaseState,
     nativePurchase: raw,
   };
@@ -168,11 +265,13 @@ export const PURCHASE_EVENT_TIMEOUT_MS = 120_000;
 /**
  * react-native-iap 모듈을 StoreBillingDriver 계약으로 감싼다.
  * initConnection 은 성공하면 유지하고, 이벤트 리스너는 결제 1회마다 붙였다 뗀다.
+ * platform === 'ios' 이면 requestPurchase 에 apple.sku 를, 'android' 이면 google.skus 를 넘긴다.
  */
 export function createReactNativeIapDriver(
   iap: IapModuleLike,
-  options: { purchaseTimeoutMs?: number } = {},
+  options: { purchaseTimeoutMs?: number; platform?: StorePurchasePlatform } = {},
 ): StoreBillingDriver {
+  const platform: StorePurchasePlatform = options.platform === 'ios' ? 'ios' : 'android';
   const timeoutMs =
     typeof options.purchaseTimeoutMs === 'number' && options.purchaseTimeoutMs > 0
       ? options.purchaseTimeoutMs
@@ -260,9 +359,9 @@ export function createReactNativeIapDriver(
         try {
           if (typeof iap.purchaseUpdatedListener === 'function') {
             const sub = iap.purchaseUpdatedListener((raw) => {
-              const handle = toPurchaseHandle(raw);
+              const handle = toPurchaseHandle(raw, platform);
               if (!handle || handle.productId !== productId) return;
-              if (handle.purchaseState === 'purchased' && !handle.purchaseToken) return;
+              if (handle.purchaseState === 'purchased' && !hasUsablePurchaseId(handle)) return;
               settle(() => resolve(handle));
             });
             if (sub) subs.push(sub);
@@ -281,10 +380,11 @@ export function createReactNativeIapDriver(
 
         void (async () => {
           try {
-            await iap.requestPurchase({
-              request: { google: { skus: [productId] } },
-              type: PRO_LIFETIME_PRODUCT_TYPE,
-            });
+            const request =
+              platform === 'ios'
+                ? { request: { apple: { sku: productId } }, type: PRO_LIFETIME_PRODUCT_TYPE }
+                : { request: { google: { skus: [productId] } }, type: PRO_LIFETIME_PRODUCT_TYPE };
+            await iap.requestPurchase(request);
           } catch (err) {
             const code = mapIapErrorCode(iapErrorCodeOf(err));
             settle(() => reject(new StoreBillingError(code)));
@@ -311,8 +411,8 @@ export function createReactNativeIapDriver(
       }
       const out: StorePurchaseHandle[] = [];
       for (const raw of Array.isArray(list) ? list : []) {
-        const handle = toPurchaseHandle(raw);
-        if (handle && handle.purchaseToken) out.push(handle);
+        const handle = toPurchaseHandle(raw, platform);
+        if (handle && hasUsablePurchaseId(handle)) out.push(handle);
       }
       return out;
     },
@@ -323,27 +423,27 @@ export function createReactNativeIapDriver(
   };
 }
 
-let cachedNativeDriver: StoreBillingDriver | null | undefined;
+const cachedNativeDrivers = new Map<StorePurchasePlatform, StoreBillingDriver | null>();
 
 /**
  * react-native-iap 네이티브 드라이버를 지연 로드한다.
  * 모듈이 없거나(Expo Go · 웹 · Node 테스트) Nitro 런타임이 없으면 null — 절대 던지지 않는다.
  */
-export function loadNativeStoreDriver(): StoreBillingDriver | null {
-  if (cachedNativeDriver !== undefined) return cachedNativeDriver;
+export function loadNativeStoreDriver(platform: StorePurchasePlatform = 'android'): StoreBillingDriver | null {
+  if (cachedNativeDrivers.has(platform)) return cachedNativeDrivers.get(platform) ?? null;
+  let driver: StoreBillingDriver | null = null;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('react-native-iap') as Partial<IapModuleLike> | null | undefined;
-    if (!mod || typeof mod.initConnection !== 'function') {
-      cachedNativeDriver = null;
-      return null;
+    if (mod && typeof mod.initConnection === 'function') {
+      const candidate = createReactNativeIapDriver(mod as IapModuleLike, { platform });
+      driver = candidate.isReady() ? candidate : null;
     }
-    const driver = createReactNativeIapDriver(mod as IapModuleLike);
-    cachedNativeDriver = driver.isReady() ? driver : null;
   } catch {
-    cachedNativeDriver = null;
+    driver = null;
   }
-  return cachedNativeDriver;
+  cachedNativeDrivers.set(platform, driver);
+  return driver;
 }
 
 export interface StorePurchaseAdapterOptions {
@@ -360,7 +460,7 @@ export interface StorePurchaseAdapter {
   available: boolean;
   priceLabel: string;
   attempt(): PurchaseAttempt;
-  /** Google Play 상품 가격 조회 — 실패하면 null (버튼 가격은 기본 ₩4,900 유지) */
+  /** 스토어 상품 가격 조회 — 실패하면 null (버튼 가격은 기본 ₩4,900 유지) */
   fetchDetails(): Promise<StoreProductDetails | null>;
   /** 1회 결제 진행 — purchased / pending / cancelled / unavailable / error */
   purchase(): Promise<StorePurchaseOutcome>;
@@ -379,10 +479,7 @@ function precheck(
   if (!billingEnabled) {
     return { ok: false, code: 'BILLING_DISABLED', message: PRO_GATE_COPY.purchasePendingNote };
   }
-  if (platform === 'ios') {
-    return { ok: false, code: 'IOS_NOT_CONFIGURED', message: purchaseErrorMessage('IOS_NOT_CONFIGURED') };
-  }
-  if (platform !== 'android' || !driver || !driverReady) {
+  if ((platform !== 'android' && platform !== 'ios') || !driver || !driverReady) {
     return { ok: false, code: 'STORE_UNAVAILABLE', message: purchaseErrorMessage('STORE_UNAVAILABLE') };
   }
   return { ok: true };
@@ -391,14 +488,22 @@ function precheck(
 export function createStorePurchaseAdapter(options: StorePurchaseAdapterOptions = {}): StorePurchaseAdapter {
   const billingEnabled = options.billingEnabled ?? isStoreBillingEnabled();
   const platform = options.platform ?? detectStorePlatform();
+  const platformSupported = platform === 'android' || platform === 'ios';
   const productId = options.productId ?? PRO_LIFETIME_PRODUCT_ID;
   // 플래그가 꺼져 있으면 네이티브 모듈을 아예 건드리지 않는다
-  const driver = options.driver !== undefined ? options.driver : billingEnabled ? loadNativeStoreDriver() : null;
+  const driver =
+    options.driver !== undefined
+      ? options.driver
+      : billingEnabled && platformSupported
+        ? loadNativeStoreDriver(platform)
+        : null;
   const driverReady = !!driver && driver.isReady();
-  const storeConnected = options.storeConnected ?? (billingEnabled && platform === 'android' && driverReady);
+  const storeConnected = options.storeConnected ?? (billingEnabled && platformSupported && driverReady);
   const attempt = describePurchaseAttempt({ billingEnabled, storeConnected });
 
   const pre = () => precheck(billingEnabled, platform, driver, driverReady);
+  /** 같은 어댑터에서 purchase/restore 가 동시에 진행되지 않게 한다 (연타 중복 결제 방지) */
+  let inFlight = false;
 
   return {
     available: attempt.canPurchase,
@@ -406,7 +511,7 @@ export function createStorePurchaseAdapter(options: StorePurchaseAdapterOptions 
     attempt: () => describePurchaseAttempt({ billingEnabled, storeConnected }),
 
     async fetchDetails(): Promise<StoreProductDetails | null> {
-      if (!billingEnabled || platform !== 'android' || !driver || !driverReady) return null;
+      if (!billingEnabled || !platformSupported || !driver || !driverReady) return null;
       try {
         return await driver.fetchProduct(productId);
       } catch {
@@ -415,37 +520,54 @@ export function createStorePurchaseAdapter(options: StorePurchaseAdapterOptions 
     },
 
     async purchase(): Promise<StorePurchaseOutcome> {
+      if (inFlight) {
+        return { status: 'error', code: 'PURCHASE_IN_FLIGHT', message: purchaseErrorMessage('PURCHASE_IN_FLIGHT') };
+      }
       const check = pre();
       if (!check.ok) return { status: 'unavailable', code: check.code, message: check.message };
-      let handle: StorePurchaseHandle;
+      inFlight = true;
       try {
-        handle = await driver!.purchase(productId);
-      } catch (err) {
-        const code = storeCodeOf(err);
-        if (code === 'PURCHASE_CANCELED') return { status: 'cancelled' };
-        if (code === 'PURCHASE_PENDING') return { status: 'pending' };
-        return { status: 'error', code, message: purchaseErrorMessage(code) };
+        let handle: StorePurchaseHandle;
+        try {
+          handle = await driver!.purchase(productId);
+        } catch (err) {
+          const code = storeCodeOf(err);
+          if (code === 'PURCHASE_CANCELED') return { status: 'cancelled' };
+          if (code === 'PURCHASE_PENDING') return { status: 'pending' };
+          return { status: 'error', code, message: purchaseErrorMessage(code) };
+        }
+        if (handle.purchaseState === 'pending') return { status: 'pending', handle };
+        if (handle.purchaseState !== 'purchased' || !hasUsablePurchaseId(handle)) {
+          return { status: 'error', code: 'PURCHASE_INVALID', message: purchaseErrorMessage('PURCHASE_INVALID') };
+        }
+        return { status: 'purchased', handle };
+      } finally {
+        inFlight = false;
       }
-      if (handle.purchaseState === 'pending') return { status: 'pending', handle };
-      if (handle.purchaseState !== 'purchased' || !handle.purchaseToken) {
-        return { status: 'error', code: 'PURCHASE_INVALID', message: purchaseErrorMessage('PURCHASE_INVALID') };
-      }
-      return { status: 'purchased', handle };
     },
 
     async restore(): Promise<StoreRestoreOutcome> {
+      if (inFlight) {
+        return { status: 'error', code: 'PURCHASE_IN_FLIGHT', message: purchaseErrorMessage('PURCHASE_IN_FLIGHT') };
+      }
       const check = pre();
       if (!check.ok) return { status: 'unavailable', code: check.code, message: check.message };
+      inFlight = true;
       try {
         const list = await driver!.availablePurchases();
         const mine = list.filter(
-          (p) => p.productId === productId && !!p.purchaseToken && p.purchaseState === 'purchased',
+          (p) =>
+            p.productId === productId &&
+            hasUsablePurchaseId(p) &&
+            p.purchaseState === 'purchased',
         );
         if (mine.length === 0) return { status: 'none' };
         return { status: 'restored', purchases: mine };
       } catch (err) {
         const code = storeCodeOf(err);
         return { status: 'error', code, message: purchaseErrorMessage(code) };
+      } finally {
+        inFlight = false;
       }
     },
 
