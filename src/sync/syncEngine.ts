@@ -9,6 +9,7 @@
  */
 
 import { isCoachId } from '../core/coaches';
+import { tKey } from '../i18n';
 import { MAX_CUSTOM_COMBOS, isLevel, sanitizeCustomCombo } from '../core/combos';
 import { MAX_SESSIONS, sanitizeSession, type AppData } from '../core/storage';
 import type { CoachId, Combo, Level, Session } from '../core/types';
@@ -22,9 +23,9 @@ export type Entitlement = 'free' | 'gym_member' | 'lifetime_pro';
 export const ENTITLEMENTS: Entitlement[] = ['free', 'gym_member', 'lifetime_pro'];
 export const DEFAULT_ENTITLEMENT: Entitlement = 'free';
 export const ENTITLEMENT_LABELS: Record<Entitlement, string> = {
-  free: '무료 이용',
-  gym_member: '제휴 체육관 회원',
-  lifetime_pro: '평생 소장',
+  get free() { return tKey('sync.entitlement.free'); },
+  get gym_member() { return tKey('sync.entitlement.gym_member'); },
+  get lifetime_pro() { return tKey('sync.entitlement.lifetime_pro'); },
 };
 
 export function isEntitlement(value: unknown): value is Entitlement {

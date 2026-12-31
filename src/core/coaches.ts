@@ -13,6 +13,7 @@
  */
 
 import type { CoachId } from './types';
+import { tKey } from '../i18n';
 
 export interface Coach {
   id: CoachId;
@@ -89,9 +90,34 @@ export function isCoachId(value: unknown): value is CoachId {
   return typeof value === 'string' && (COACH_IDS as string[]).includes(value);
 }
 
+/** 기본 데이터(한국어)를 현재 활성 로케일 문구로 바꿔 돌려준다. */
+function localizeCoach(base: Coach): Coach {
+  const id = base.id;
+  return {
+    ...base,
+    name: tKey(`coach.${id}.name`),
+    role: tKey(`coach.${id}.role`),
+    style: tKey(`coach.${id}.style`),
+    tagline: tKey(`coach.${id}.tagline`),
+    description: tKey(`coach.${id}.description`),
+    roundCallouts: base.roundCallouts.map((_, i) => tKey(`coach.${id}.roundCallout.${i}`)),
+    restTips: base.restTips.map((_, i) => tKey(`coach.${id}.restTip.${i}`)),
+  };
+}
+
+/** 현재 로케일로 번역된 코치 4인 목록 */
+export function getCoaches(): Coach[] {
+  return COACHES.map(localizeCoach);
+}
+
 export function getCoach(id: CoachId | string | null | undefined): Coach {
   const found = COACHES.find((c) => c.id === id);
-  return found ?? COACHES.find((c) => c.id === DEFAULT_COACH_ID)!;
+  return localizeCoach(found ?? COACHES.find((c) => c.id === DEFAULT_COACH_ID)!);
+}
+
+/** 현재 로케일의 코치 표시 이름 */
+export function getCoachName(id: CoachId | string | null | undefined): string {
+  return getCoach(id).name;
 }
 
 /** 결정적 순환으로 코치 한마디를 고른다 (roundIndex·seed 기반, 음수도 순환) */

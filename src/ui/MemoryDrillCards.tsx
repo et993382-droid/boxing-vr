@@ -14,14 +14,14 @@ import { colors, radius, spacing } from '../theme';
 import { getCoach } from '../core/coaches';
 import {
   DAILY_MEMORY_DIFFICULTIES,
-  DAILY_MEMORY_DIFFICULTY_SPECS,
-  DAILY_MEMORY_DRILL_TITLE,
+  getDailyMemoryDifficultySpec,
   MEMORY_DRILLS,
   memorySequenceText,
   type DailyMemoryDifficulty,
   type DailyMemoryDrill,
   type MemoryDrillDefinition,
 } from '../core/memoryDrills';
+import { t, tKey } from '../i18n';
 import type { DrillId, Level } from '../core/types';
 import { AccessLockBadge, AppButton, Chip, CoachAvatar, type IconName } from './components';
 import { SequenceChips } from './MemoryDrillUI';
@@ -38,8 +38,8 @@ export interface DrillKindTabsProps {
 /** 암기 드릴(신호만) ↔ 가이드 드릴(실시간 콜아웃) 구분 탭 */
 export function DrillKindTabs({ value, onChange, style }: DrillKindTabsProps) {
   const options: { key: DrillKindTab; label: string; icon: IconName }[] = [
-    { key: 'memory', label: '암기 드릴', icon: 'layers-outline' },
-    { key: 'guide', label: '가이드 드릴', icon: 'barbell-outline' },
+    { key: 'memory', label: t('memoryCards.tab.memory'), icon: 'layers-outline' },
+    { key: 'guide', label: t('memoryCards.tab.guide'), icon: 'barbell-outline' },
   ];
   return (
     <View style={[styles.tabs, style]}>
@@ -50,7 +50,7 @@ export function DrillKindTabs({ value, onChange, style }: DrillKindTabsProps) {
             key={opt.key}
             onPress={() => onChange(opt.key)}
             accessibilityRole="button"
-            accessibilityLabel={opt.key === 'memory' ? '암기 드릴 탭' : '가이드 드릴 탭'}
+            accessibilityLabel={opt.key === 'memory' ? t('memoryCards.tab.memoryA11y') : t('memoryCards.tab.guideA11y')}
             accessibilityState={{ selected: active }}
             style={[styles.tabOption, active && styles.tabOptionActive]}
           >
@@ -81,17 +81,19 @@ export interface DailyMemoryDrillCardProps {
   getAccess?: (drillId: DrillId) => AccessLevel;
 }
 
-const KST_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
-
-/** 'YYYY-MM-DD' → '12월 30일 (수)' */
+/** 'YYYY-MM-DD' → '12월 30일 (수)' (en: 'Wed, Dec 30') */
 export function dailyDateLabel(dateKey: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
   if (!m) return dateKey;
   const y = Number(m[1]);
   const mo = Number(m[2]);
   const d = Number(m[3]);
-  const weekday = KST_WEEKDAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()];
-  return `${mo}월 ${d}일 (${weekday})`;
+  const weekdayIndex = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
+  return t('memoryCards.dailyDateLabel', {
+    month: tKey(`month.${mo}`),
+    day: d,
+    weekday: tKey(`weekday.${weekdayIndex}`),
+  });
 }
 
 /**
@@ -109,33 +111,33 @@ export function DailyMemoryDrillCard({
   const access = getAccess?.(daily.drill.id) ?? 'open';
   const locked = access !== 'open';
   return (
-    <View style={styles.dailyCard} accessibilityLabel={`${DAILY_MEMORY_DRILL_TITLE} 카드`}>
+    <View style={styles.dailyCard} accessibilityLabel={t('memoryCards.dailyCardA11y', { title: t('memory.daily.title') })}>
       <View style={styles.dailyHead}>
         <View style={styles.dailyIcon}>
           <Text style={styles.dailyIconEmoji}>📅</Text>
         </View>
         <View style={styles.dailyHeadInfo}>
           <View style={styles.dailyTitleRow}>
-            <Text style={styles.dailyTitle}>오늘의 암기 드릴</Text>
+            <Text style={styles.dailyTitle}>{t('memoryCards.dailyTitle')}</Text>
             <Chip label={daily.difficultyLabel} tone={difficultyTone(daily.drill.difficulty)} />
             <AccessLockBadge access={access} />
           </View>
           <Text style={styles.dailySub} numberOfLines={1}>
-            {dailyDateLabel(daily.dateKey)} · {daily.rerollIndex > 0 ? `새로 뽑은 시퀀스 #${daily.rerollIndex}` : '오늘의 기본 시퀀스'}
+            {dailyDateLabel(daily.dateKey)} · {daily.rerollIndex > 0 ? t('memoryCards.rerolled', { n: daily.rerollIndex }) : t('memoryCards.defaultSequence')}
           </Text>
         </View>
       </View>
 
       <View style={styles.dailyDiffRow}>
         {DAILY_MEMORY_DIFFICULTIES.map((key) => {
-          const spec = DAILY_MEMORY_DIFFICULTY_SPECS[key];
+          const spec = getDailyMemoryDifficultySpec(key);
           const active = key === difficulty;
           return (
             <Pressable
               key={key}
               onPress={() => onChangeDifficulty(key)}
               accessibilityRole="button"
-              accessibilityLabel={`오늘의 암기 드릴 난이도 ${spec.chipLabel}`}
+              accessibilityLabel={t('memoryCards.difficultyA11y', { label: spec.chipLabel })}
               accessibilityState={{ selected: active }}
               style={({ pressed }) => [
                 styles.dailyDiffChip,
@@ -154,20 +156,18 @@ export function DailyMemoryDrillCard({
       <View style={styles.dailySeqBox}>
         <SequenceChips steps={daily.sequence} size="large" />
       </View>
-      <Text style={styles.dailyHint}>
-        공격과 방어가 균형 잡힌 {daily.length}수 시퀀스 — 브리핑에서 미리 듣고 1R 가이드 → 2R·3R 신호만으로 외워 쳐요.
-      </Text>
+      <Text style={styles.dailyHint}>{t('memoryCards.dailyHint', { length: daily.length })}</Text>
 
       <View style={styles.dailyActions}>
         <AppButton
-          label="새 시퀀스 뽑기"
+          label={t('memoryCards.reroll')}
           variant="secondary"
           icon="shuffle-outline"
           onPress={onReroll}
           style={{ flex: 1 }}
         />
         <AppButton
-          label={locked ? (access === 'pro_required' ? 'Pro로 시작하기' : '로그인하고 시작') : '미리 듣고 시작'}
+          label={locked ? (access === 'pro_required' ? t('memoryCards.startPro') : t('memoryCards.startLogin')) : t('memoryCards.previewAndStart')}
           variant="primary"
           icon={locked ? 'lock-closed' : 'play'}
           onPress={() => onStart(daily)}
@@ -196,7 +196,7 @@ function MemoryBadge({ small }: { small?: boolean }) {
   return (
     <View style={[styles.memoryBadge, small && styles.memoryBadgeSmall]}>
       <Ionicons name="layers-outline" size={small ? 9 : 10} color={colors.accent} />
-      <Text style={[styles.memoryBadgeText, small && { fontSize: 9.5 }]}>암기 드릴</Text>
+      <Text style={[styles.memoryBadgeText, small && { fontSize: 9.5 }]}>{t('memoryCards.badge')}</Text>
     </View>
   );
 }
@@ -213,7 +213,7 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect, 
               key={drill.id}
               onPress={() => onSelect(drill)}
               accessibilityRole="button"
-              accessibilityLabel={`${drill.name} 암기 드릴 선택`}
+              accessibilityLabel={t('memoryCards.selectA11y', { name: drill.name })}
               accessibilityState={{ selected }}
               style={({ pressed }) => [
                 styles.compactCard,
@@ -243,7 +243,7 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect, 
                 <View style={styles.compactMetaRow}>
                   <CoachAvatar coachId={coach.id} size={14} />
                   <Text style={styles.compactMeta} numberOfLines={1}>
-                    {coach.name} 추천 · {drill.compositionBadge}
+                    {t('combo.recommendedBy', { coach: coach.name })} · {drill.compositionBadge}
                   </Text>
                 </View>
               </View>
@@ -269,7 +269,7 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect, 
             key={drill.id}
             onPress={() => onSelect(drill)}
             accessibilityRole="button"
-            accessibilityLabel={`${drill.name} 암기 드릴 시작`}
+            accessibilityLabel={t('memoryCards.startA11y', { name: drill.name })}
             style={({ pressed }) => [styles.fullCard, pressed && { opacity: 0.85 }]}
           >
             <View style={styles.fullTop}>
@@ -288,7 +288,7 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect, 
                 <View style={styles.fullCoachRow}>
                   <CoachAvatar coachId={coach.id} size={18} />
                   <Text style={styles.fullCoachText} numberOfLines={1}>
-                    {coach.name} 추천 · {coach.style}
+                    {t('combo.recommendedBy', { coach: coach.name })} · {coach.style}
                   </Text>
                 </View>
               </View>
@@ -306,7 +306,7 @@ export function MemoryDrillCards({ variant = 'full', selectedDrillId, onSelect, 
               <View style={styles.fullStart}>
                 <Ionicons name={access === 'open' ? 'play' : 'lock-closed'} size={12} color={colors.accentText} />
                 <Text style={styles.fullStartText}>
-                  {access === 'open' ? '브리핑 보기' : access === 'pro_required' ? 'Pro' : '로그인'}
+                  {access === 'open' ? t('memoryCards.briefingAction') : access === 'pro_required' ? t('common.pro') : t('common.login')}
                 </Text>
               </View>
             </View>

@@ -35,16 +35,18 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing } from '../theme';
 import { isNaverEnabled } from '../auth/config';
 import {
-  ENTITLEMENT_TIER_LABELS,
   LOGIN_PROMPT_COPY,
   PRO_GATE_COPY,
   RECEIPT_VERIFY_COPY,
   checkReceiptBase64Size,
   formatKrw,
+  getEntitlementTierLabel,
   hasProAccess,
   purchaseErrorMessage,
   receiptErrorMessage,
 } from '../core/entitlement';
+import { t, tKey } from '../i18n';
+import { useLocale } from '../i18n/useI18n';
 import type { CloudSyncController } from '../sync/useCloudSync';
 import type { EntitlementController } from '../entitlement/useEntitlement';
 import type { ReceiptVerificationSummary } from '../entitlement/entitlementApi';
@@ -129,6 +131,7 @@ export function EntitlementGateModal({
   const [purchaseMessage, setPurchaseMessage] = useState<string | null>(null);
   const [purchaseState, setPurchaseState] = useState<PurchaseUiState>({ phase: 'idle' });
   const [productDetails, setProductDetails] = useState<StoreProductDetails | null>(null);
+  const locale = useLocale();
   const naverEnabled = isNaverEnabled();
   const status = entitlement.status;
   const purchaseBusy = purchaseState.phase === 'processing';
@@ -240,7 +243,7 @@ export function EntitlementGateModal({
     if (!attempt.canPurchase) {
       // 기본값(EXPO_PUBLIC_ENABLE_STORE_BILLING=false) · 스토어 미연결 → "스토어 결제 준비 중" 안내만 (승인 없음)
       setPurchaseMessage(attempt.message);
-      Alert.alert('스토어 결제 준비 중', attempt.message, [{ text: '확인' }]);
+      Alert.alert(t('gate.storePreparingTitle'), attempt.message, [{ text: t('common.confirm') }]);
       return;
     }
     busyRef.current = true;
@@ -301,7 +304,7 @@ export function EntitlementGateModal({
     const attempt = adapter.attempt();
     if (!attempt.canPurchase) {
       setPurchaseMessage(attempt.message);
-      Alert.alert('스토어 결제 준비 중', attempt.message, [{ text: '확인' }]);
+      Alert.alert(t('gate.storePreparingTitle'), attempt.message, [{ text: t('common.confirm') }]);
       return;
     }
     busyRef.current = true;
@@ -325,7 +328,7 @@ export function EntitlementGateModal({
       setReceiptState({
         phase: 'error',
         code: 'PERMISSION_DENIED',
-        message: '카메라·사진 접근 권한이 필요해요. 기기 설정에서 권한을 허용해 주세요.',
+        message: t('gate.permissionDenied'),
       });
       return;
     }
@@ -358,8 +361,7 @@ export function EntitlementGateModal({
       <Text style={styles.title}>{featureLabel ? LOGIN_PROMPT_COPY.lockedTitle : LOGIN_PROMPT_COPY.title}</Text>
       {featureLabel ? (
         <Text style={styles.desc}>
-          ‘{featureLabel}’은(는) 로그인한 뒤 이용할 수 있어요.{'\n'}
-          {LOGIN_PROMPT_COPY.lockedBody}
+          {t('gate.lockedFeature', { feature: featureLabel, body: LOGIN_PROMPT_COPY.lockedBody })}
         </Text>
       ) : (
         <Text style={styles.desc}>{LOGIN_PROMPT_COPY.body}</Text>
@@ -368,13 +370,13 @@ export function EntitlementGateModal({
       {cloud.configured ? (
         <>
           <SocialSignInRow syncing={cloud.syncing} onSignIn={(provider) => void cloud.signIn(provider)} naverEnabled={naverEnabled} />
-          {cloud.syncing ? <Text style={styles.statusText}>로그인 화면 여는 중…</Text> : null}
+          {cloud.syncing ? <Text style={styles.statusText}>{t('account.openingLogin')}</Text> : null}
           {cloud.error ? <Text style={styles.errorText}>{cloud.error}</Text> : null}
           <Text style={styles.hintText}>{LOGIN_PROMPT_COPY.tierHint}</Text>
         </>
       ) : (
         <View style={styles.noticeBox}>
-          <NoticeRow icon="cloud-offline-outline" text="클라우드 연결 전 · 로컬 저장 모드 — 지금은 이 기기에만 저장돼요." />
+          <NoticeRow icon="cloud-offline-outline" text={t('gate.localNotice')} />
         </View>
       )}
 
@@ -392,8 +394,8 @@ export function EntitlementGateModal({
             </View>
             <Text style={styles.successTitle}>{purchaseState.message}</Text>
             <Text style={styles.desc}>
-              {ENTITLEMENT_TIER_LABELS[status.tier]} · {formatKrw(status.priceKrw)} {PRO_GATE_COPY.priceLine}
-              {status.verifiedAt > 0 ? `\n${formatVerifiedDate(status.verifiedAt)} 인증` : ''}
+              {getEntitlementTierLabel(status.tier)} · {formatKrw(status.priceKrw)} {PRO_GATE_COPY.priceLine}
+              {status.verifiedAt > 0 ? t('gate.verifiedOn', { date: formatVerifiedDate(status.verifiedAt) }) : ''}
             </Text>
             <AppButton label={PRO_GATE_COPY.confirmLabel} onPress={finishSuccess} style={styles.closeAction} />
           </>
@@ -406,8 +408,8 @@ export function EntitlementGateModal({
           </View>
           <Text style={styles.title}>{PRO_GATE_COPY.activeTitle}</Text>
           <Text style={styles.desc}>
-            {ENTITLEMENT_TIER_LABELS[status.tier]} · {formatKrw(status.priceKrw)} {PRO_GATE_COPY.priceLine}
-            {status.verifiedAt > 0 ? `\n${formatVerifiedDate(status.verifiedAt)} 인증` : ''}
+            {getEntitlementTierLabel(status.tier)} · {formatKrw(status.priceKrw)} {PRO_GATE_COPY.priceLine}
+            {status.verifiedAt > 0 ? t('gate.verifiedOn', { date: formatVerifiedDate(status.verifiedAt) }) : ''}
           </Text>
           <AppButton label={PRO_GATE_COPY.closeLabel} variant="secondary" onPress={onClose} style={styles.closeAction} />
         </>
@@ -415,7 +417,7 @@ export function EntitlementGateModal({
     }
     return (
       <>
-        <Text style={styles.kicker}>원투레이너 PRO</Text>
+        <Text style={styles.kicker}>{t('brand.proUpper')}</Text>
         <Text style={styles.title}>{PRO_GATE_COPY.title}</Text>
         <View style={styles.priceRow}>
           <Text style={styles.price}>{productDetails?.displayPrice ?? formatKrw(status.priceKrw)}</Text>
@@ -427,24 +429,29 @@ export function EntitlementGateModal({
           ))}
         </View>
 
-        <View style={styles.divider} />
+        {/* 한국 제휴 체육관 회원 영수증 인증 진입 — 한국어 로케일에서만 노출 (해외 사용자는 스토어 1회 결제만) */}
+        {locale === 'ko' ? (
+          <>
+            <View style={styles.divider} />
 
-        <Pressable
-          onPress={() => onChangeMode('receipt')}
-          accessibilityRole="button"
-          accessibilityLabel={PRO_GATE_COPY.receiptActionLabel}
-          style={({ pressed }) => [styles.receiptEntry, pressed && { opacity: 0.85 }]}
-        >
-          <View style={styles.receiptEntryHead}>
-            <Ionicons name="receipt-outline" size={18} color={colors.accent} />
-            <Text style={styles.receiptEntryTitle}>{PRO_GATE_COPY.receiptTitle}</Text>
-          </View>
-          <Text style={styles.receiptEntryDesc}>{PRO_GATE_COPY.receiptDesc}</Text>
-          <View style={styles.receiptEntryBtn}>
-            <Text style={styles.receiptEntryBtnText}>{PRO_GATE_COPY.receiptActionLabel}</Text>
-            <Ionicons name="chevron-forward" size={14} color={colors.accentText} />
-          </View>
-        </Pressable>
+            <Pressable
+              onPress={() => onChangeMode('receipt')}
+              accessibilityRole="button"
+              accessibilityLabel={PRO_GATE_COPY.receiptActionLabel}
+              style={({ pressed }) => [styles.receiptEntry, pressed && { opacity: 0.85 }]}
+            >
+              <View style={styles.receiptEntryHead}>
+                <Ionicons name="receipt-outline" size={18} color={colors.accent} />
+                <Text style={styles.receiptEntryTitle}>{PRO_GATE_COPY.receiptTitle}</Text>
+              </View>
+              <Text style={styles.receiptEntryDesc}>{PRO_GATE_COPY.receiptDesc}</Text>
+              <View style={styles.receiptEntryBtn}>
+                <Text style={styles.receiptEntryBtnText}>{PRO_GATE_COPY.receiptActionLabel}</Text>
+                <Ionicons name="chevron-forward" size={14} color={colors.accentText} />
+              </View>
+            </Pressable>
+          </>
+        ) : null}
 
         <AppButton
           label={PRO_GATE_COPY.purchaseActionLabel}
@@ -466,7 +473,7 @@ export function EntitlementGateModal({
           <View style={styles.errorBox}>
             <View style={styles.errorHead}>
               <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
-              <Text style={styles.errorTitle}>결제를 확인하지 못했어요</Text>
+              <Text style={styles.errorTitle}>{t('gate.purchaseErrorTitle')}</Text>
             </View>
             <Text style={styles.errorBody}>{purchaseState.message}</Text>
           </View>
@@ -509,7 +516,7 @@ export function EntitlementGateModal({
 
     return (
       <>
-        <Text style={styles.kicker}>제휴 체육관 회원</Text>
+        <Text style={styles.kicker}>{t('gate.memberKicker')}</Text>
         <Text style={styles.title}>{RECEIPT_VERIFY_COPY.title}</Text>
         <Text style={styles.desc}>{RECEIPT_VERIFY_COPY.subtitle}</Text>
 
@@ -556,14 +563,14 @@ export function EntitlementGateModal({
                   receiptState.verification.merchant,
                   receiptState.verification.approvedAt,
                   receiptState.verification.amountKrw !== null
-                    ? `${receiptState.verification.amountKrw.toLocaleString('en-US')}원`
+                    ? t('gate.amountWon', { amount: receiptState.verification.amountKrw.toLocaleString('en-US') })
                     : null,
                 ]
                   .filter(Boolean)
                   .join(' · ')}
               </Text>
             ) : null}
-            <AppButton label="확인" onPress={finishSuccess} style={styles.closeAction} />
+            <AppButton label={t('common.confirm')} onPress={finishSuccess} style={styles.closeAction} />
           </View>
         ) : null}
 
@@ -573,12 +580,12 @@ export function EntitlementGateModal({
               <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
               <Text style={styles.errorTitle}>
                 {receiptState.code === 'DUPLICATE_RECEIPT'
-                  ? '이미 인증된 영수증'
+                  ? tKey('gate.receiptError.duplicate')
                   : receiptState.code === 'PROVIDER_NOT_CONFIGURED'
-                    ? '영수증 자동 확인 준비 중'
+                    ? tKey('gate.receiptError.notReady')
                     : receiptState.code === 'RECEIPT_MERCHANT_MISMATCH'
-                      ? '제휴 체육관 영수증이 아니에요'
-                      : '영수증을 확인하지 못했어요'}
+                      ? tKey('gate.receiptError.mismatch')
+                      : tKey('gate.receiptError.generic')}
               </Text>
             </View>
             <Text style={styles.errorBody}>{receiptState.message}</Text>
@@ -611,16 +618,16 @@ export function EntitlementGateModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View style={styles.overlay}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="모달 닫기" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t('gate.modalCloseA11y')} />
         <View style={styles.sheet}>
           <View style={styles.sheetHead}>
             <Text style={styles.sheetHeadText}>
-              {mode === 'login' ? '로그인' : mode === 'pro' ? '원투레이너 Pro' : '회원 영수증 인증'}
+              {tKey(`gate.sheetTitle.${mode}`)}
             </Text>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="닫기"
+              accessibilityLabel={t('common.close')}
               hitSlop={10}
               style={styles.sheetClose}
             >

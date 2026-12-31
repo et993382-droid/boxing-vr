@@ -7,6 +7,7 @@
  */
 
 import type { CoachId, Combo, Level, PunchTokenId } from './types';
+import { getActiveLocale, t, tKey } from '../i18n';
 
 export interface PunchTokenInfo {
   id: PunchTokenId;
@@ -31,6 +32,16 @@ export const PUNCH_TOKENS: Record<PunchTokenId, PunchTokenInfo> = {
 
 export const PUNCH_TOKEN_ORDER: PunchTokenId[] = ['jab', 'straight', 'hook', 'upper', 'slip', 'weave'];
 
+/** 현재 로케일로 번역된 펀치 토큰 정보 (배지·동작 이름·콜아웃 표기) */
+export function getPunchTokenInfo(token: PunchTokenId): PunchTokenInfo {
+  const base = PUNCH_TOKENS[token];
+  return {
+    ...base,
+    label: tKey(`punch.${token}.label`),
+    callout: tKey(`punch.${token}.callout`),
+  };
+}
+
 export const LEVEL_ORDER: Level[] = ['beginner', 'intermediate', 'advanced'];
 
 export const LEVEL_LABELS: Record<Level, string> = {
@@ -38,6 +49,11 @@ export const LEVEL_LABELS: Record<Level, string> = {
   intermediate: '중급',
   advanced: '고급',
 };
+
+/** 현재 로케일의 난이도 라벨 */
+export function getLevelLabel(level: Level): string {
+  return t(`level.${level}`);
+}
 
 export function isLevel(value: unknown): value is Level {
   return value === 'beginner' || value === 'intermediate' || value === 'advanced';
@@ -355,8 +371,16 @@ const ADVANCED_COMBOS: Combo[] = [
 
 export const BASE_COMBOS: Combo[] = [...BEGINNER_COMBOS, ...INTERMEDIATE_COMBOS, ...ADVANCED_COMBOS];
 
+/** 기본 콤보(한국어 원본)를 현재 로케일의 이름·팁으로 바꾼다. 내 콤보는 사용자가 쓴 그대로 둔다. */
+function localizeCombo(combo: Combo): Combo {
+  if (combo.custom) return combo;
+  const name = tKey(`combo.${combo.id}.name`);
+  const hint = tKey(`combo.${combo.id}.hint`);
+  return { ...combo, name, hint };
+}
+
 export function getBaseCombosForLevel(level: Level): Combo[] {
-  return BASE_COMBOS.filter((c) => c.level === level);
+  return BASE_COMBOS.filter((c) => c.level === level).map(localizeCombo);
 }
 
 export function getCustomCombosForLevel(customCombos: Combo[], level: Level): Combo[] {
@@ -369,14 +393,15 @@ export function getCombosForLevel(level: Level, customCombos: Combo[] = []): Com
 }
 
 export function getComboById(id: string, customCombos: Combo[] = []): Combo | undefined {
-  return customCombos.find((c) => c.id === id) ?? BASE_COMBOS.find((c) => c.id === id);
+  const found = customCombos.find((c) => c.id === id) ?? BASE_COMBOS.find((c) => c.id === id);
+  return found ? localizeCombo(found) : undefined;
 }
 
 // ---------------------------------------------------------------------------
 // 표기 헬퍼
 // ---------------------------------------------------------------------------
 export function tokensToCallout(tokens: PunchTokenId[]): string {
-  return tokens.map((t) => PUNCH_TOKENS[t].callout).join(' · ');
+  return tokens.map((t) => getPunchTokenInfo(t).callout).join(' · ');
 }
 
 /** 콤보 콜아웃 배너 문구: '원 · 투 · 훅!' */
@@ -385,21 +410,23 @@ export function comboCalloutText(combo: Pick<Combo, 'tokens'>): string {
 }
 
 /**
- * TTS 문구: '원투훅!' · '원원투!' · '원투 위빙 훅!'
- *
- * - 쉼표를 쓰지 않고 한 호흡에 이어 읽히게 한다. (쉼표마다 TTS가 길게 끊어 읽는 문제 방지)
- * - 펀치 토큰(원·투·훅·어퍼)끼리는 공백 없이 붙인다. ('원투훅!', '원투어퍼!')
- * - 방어 토큰(슬립·위빙) 옆에서만 오발음(예: '슬립어퍼' → '슬리버퍼')과
- *   어색한 붙임을 피하도록 공백 1칸을 둔다. ('슬립 투!', '원투 위빙 훅!')
+ * TTS 문구: '원투훅!' · '원원투!' · '원투 위빙 훅!' (한국어)
+ * 영어(en): 'Jab, cross, hook!' — 쉼표로 또박또박 이어 읽힌다.
  */
 export function comboSpeechText(combo: Pick<Combo, 'tokens'>): string {
   const { tokens } = combo;
+  if (getActiveLocale() === 'en') {
+    const words = tokens.map((tok) => getPunchTokenInfo(tok).callout.toLowerCase());
+    if (words.length === 0) return '';
+    const joined = words.join(', ');
+    return `${joined.charAt(0).toUpperCase()}${joined.slice(1)}!`;
+  }
   let out = '';
   tokens.forEach((t, i) => {
     const isDefense = PUNCH_TOKENS[t].kind === 'defense';
     const prevIsDefense = i > 0 && PUNCH_TOKENS[tokens[i - 1]].kind === 'defense';
     if (i > 0 && (isDefense || prevIsDefense)) out += ' ';
-    out += PUNCH_TOKENS[t].callout;
+    out += getPunchTokenInfo(t).callout;
   });
   return `${out}!`;
 }
@@ -411,7 +438,7 @@ export function defaultComboName(tokens: PunchTokenId[]): string {
 
 /** 펀치 번호 배지 문자열: '1 쨉' */
 export function tokenBadgeText(token: PunchTokenId): string {
-  const info = PUNCH_TOKENS[token];
+  const info = getPunchTokenInfo(token);
   return `${info.badge} ${info.label}`;
 }
 
@@ -441,22 +468,22 @@ export function validateCustomComboDraft(draft: {
   name?: unknown;
   hint?: unknown;
 }): ValidationResult {
-  if (!isLevel(draft.level)) return { ok: false, error: '난이도를 선택해 주세요.' };
-  if (!Array.isArray(draft.tokens)) return { ok: false, error: '펀치 순서를 만들어 주세요.' };
+  if (!isLevel(draft.level)) return { ok: false, error: t('combo.error.level') };
+  if (!Array.isArray(draft.tokens)) return { ok: false, error: t('combo.error.tokens') };
   if (draft.tokens.length < MIN_COMBO_TOKENS) {
-    return { ok: false, error: `펀치를 최소 ${MIN_COMBO_TOKENS}개 이상 넣어 주세요.` };
+    return { ok: false, error: t('combo.error.minTokens', { min: MIN_COMBO_TOKENS }) };
   }
   if (draft.tokens.length > MAX_COMBO_TOKENS) {
-    return { ok: false, error: `펀치는 최대 ${MAX_COMBO_TOKENS}개까지 넣을 수 있어요.` };
+    return { ok: false, error: t('combo.error.maxTokens', { max: MAX_COMBO_TOKENS }) };
   }
   if (draft.tokens.some((t) => !isPunchTokenId(t))) {
-    return { ok: false, error: '알 수 없는 펀치 동작이 들어 있어요.' };
+    return { ok: false, error: t('combo.error.unknownToken') };
   }
   if (draft.name !== undefined && typeof draft.name !== 'string') {
-    return { ok: false, error: '콤보 이름이 올바르지 않아요.' };
+    return { ok: false, error: t('combo.error.name') };
   }
   if (draft.hint !== undefined && typeof draft.hint !== 'string') {
-    return { ok: false, error: '한 줄 팁이 올바르지 않아요.' };
+    return { ok: false, error: t('combo.error.hint') };
   }
   return { ok: true };
 }
@@ -487,7 +514,7 @@ export function buildCustomCombo(draft: CustomComboDraft, opts: BuildCustomCombo
     level: draft.level,
     name: rawName || defaultComboName(tokens),
     tokens,
-    hint: rawHint || DEFAULT_CUSTOM_COMBO_HINT,
+    hint: rawHint || t('combo.customHint'),
     custom: true,
   };
 }

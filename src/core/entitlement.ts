@@ -21,6 +21,8 @@
  * 이 파일은 React Native·Expo 에 의존하지 않는 순수 모듈이다 (vitest 로 전부 검증).
  */
 
+import { t, tKey, type TranslationKey } from '../i18n';
+
 export type EntitlementTier = 'free' | 'member_receipt' | 'pro_lifetime';
 export type EntitlementSource = 'none' | 'receipt' | 'purchase';
 
@@ -61,6 +63,16 @@ export const ENTITLEMENT_TIER_LABELS: Record<EntitlementTier, string> = {
   member_receipt: '제휴 체육관 회원',
   pro_lifetime: '평생 소장',
 };
+
+/** 현재 로케일의 등급 라벨 */
+export function getEntitlementTierLabel(tier: EntitlementTier): string {
+  return tKey(`entitlement.tier.${tier}`);
+}
+
+/** 현재 로케일의 평생 소장 가격 안내 문구 ('1회 결제 · 평생 소장' / 'One-time purchase · yours forever') */
+export function getProLifetimePriceLine(): string {
+  return t('entitlement.priceLine');
+}
 
 /** 원화 표기 — 4900 → '₩4,900' */
 export function formatKrw(amount: number): string {
@@ -171,65 +183,63 @@ export function normalizeEntitlementStatus(raw: unknown): EntitlementStatus {
 // 화면 문구 (단일 정책 파일에서 관리 · "리뷰"는 조건으로 쓰지 않는다)
 // ---------------------------------------------------------------------------
 export const LOGIN_PROMPT_COPY = {
-  title: '로그인하고 기록을 이어서 쌓아요',
-  lockedTitle: '로그인하고 이어서 시작하세요',
-  body: '라운드 기록·스트릭·내 콤보를 소셜 계정으로 안전하게 저장해요. 기기를 바꿔도 그대로 이어져요.',
-  lockedBody: '다른 루틴과 드릴은 로그인한 뒤 바로 이어서 시작할 수 있어요.',
-  tierHint: '제휴 체육관 회원 영수증 인증 · ₩4,900 평생 소장 안내도 로그인 후 이어집니다.',
-  skipLabel: '지금은 이 기기에만 저장할게요',
-  closeLabel: '닫기',
-} as const;
+  get title() { return t('entitlement.login.title'); },
+  get lockedTitle() { return t('entitlement.login.lockedTitle'); },
+  get body() { return t('entitlement.login.body'); },
+  get lockedBody() { return t('entitlement.login.lockedBody'); },
+  get tierHint() { return t('entitlement.login.tierHint'); },
+  get skipLabel() { return t('entitlement.login.skipLabel'); },
+  get closeLabel() { return t('entitlement.login.closeLabel'); },
+};
 
 export const SESSION_SAVE_BANNER_COPY = {
-  title: '이 라운드 기록, 클라우드에 저장할까요?',
-  body: '로그인하면 기기를 바꿔도 기록·스트릭이 이어져요.',
-  actionLabel: '로그인하고 저장',
-  dismissLabel: '이 기기에만',
-} as const;
+  get title() { return t('entitlement.sessionSave.title'); },
+  get body() { return t('entitlement.sessionSave.body'); },
+  get actionLabel() { return t('entitlement.sessionSave.actionLabel'); },
+  get dismissLabel() { return t('entitlement.sessionSave.dismissLabel'); },
+};
 
 export const PRO_GATE_COPY = {
-  title: '원투레이너 Pro',
-  priceLine: PRO_LIFETIME_PRICE_LINE,
-  benefits: [
-    '암기 드릴 4종 — 시퀀스를 외우고 신호만으로 치는 체육관식 드릴',
-    '앞으로 추가되는 Pro 전용 드릴·루틴도 평생 포함',
-    '한 번 결제로 끝 — 구독 없음, 기기를 바꿔도 유지',
-  ],
-  receiptTitle: '제휴 체육관 회원이신가요?',
-  receiptDesc: '제휴 체육관 결제 영수증을 인증하면 ₩4,900 없이 무료로 열려요.',
-  receiptActionLabel: '영수증으로 무료 해금',
-  purchaseActionLabel: '₩4,900 · 1회 결제 평생 소장',
-  purchasePendingNote: '스토어 결제는 다음 업데이트에서 열려요. 그동안 제휴 체육관 회원은 영수증 인증으로 무료로 해금할 수 있어요.',
-  purchaseProcessingLabel: '스토어 결제 창 여는 중…',
-  purchaseVerifyingLabel: '결제 확인 중…',
-  restoreProcessingLabel: '구매 내역 확인 중…',
-  purchaseSuccessNote: '결제가 확인됐어요! 이제 모든 기능을 평생 이용할 수 있어요.',
-  purchasePendingApprovalNote: '결제가 아직 승인 대기 중이에요. 승인이 완료되면 ‘구매 복원’으로 확인할 수 있어요.',
-  restoreActionLabel: '구매 복원',
-  restoreHint: '이미 결제한 적이 있다면 스토어 구매 내역을 다시 확인해요.',
-  restoreEmptyNote: '이 기기 계정에서 복원할 구매 내역을 찾지 못했어요.',
-  restoreSuccessNote: '구매를 복원했어요. 이제 모든 기능을 평생 이용할 수 있어요.',
-  alreadyOwnedNote: '이미 평생 소장을 이용 중이에요. 결제 창을 다시 열지 않아요.',
-  confirmLabel: '확인',
-  activeTitle: '이미 모든 기능을 이용 중이에요',
-  closeLabel: '닫기',
-} as const;
+  get title() { return t('entitlement.pro.title'); },
+  get priceLine() { return t('entitlement.priceLine'); },
+  get benefits(): string[] {
+    return [t('entitlement.pro.benefit.0'), t('entitlement.pro.benefit.1'), t('entitlement.pro.benefit.2')];
+  },
+  get receiptTitle() { return t('entitlement.pro.receiptTitle'); },
+  get receiptDesc() { return t('entitlement.pro.receiptDesc'); },
+  get receiptActionLabel() { return t('entitlement.pro.receiptActionLabel'); },
+  get purchaseActionLabel() { return t('entitlement.pro.purchaseActionLabel'); },
+  get purchasePendingNote() { return t('entitlement.pro.purchasePendingNote'); },
+  get purchaseProcessingLabel() { return t('entitlement.pro.purchaseProcessingLabel'); },
+  get purchaseVerifyingLabel() { return t('entitlement.pro.purchaseVerifyingLabel'); },
+  get restoreProcessingLabel() { return t('entitlement.pro.restoreProcessingLabel'); },
+  get purchaseSuccessNote() { return t('entitlement.pro.purchaseSuccessNote'); },
+  get purchasePendingApprovalNote() { return t('entitlement.pro.purchasePendingApprovalNote'); },
+  get restoreActionLabel() { return t('entitlement.pro.restoreActionLabel'); },
+  get restoreHint() { return t('entitlement.pro.restoreHint'); },
+  get restoreEmptyNote() { return t('entitlement.pro.restoreEmptyNote'); },
+  get restoreSuccessNote() { return t('entitlement.pro.restoreSuccessNote'); },
+  get alreadyOwnedNote() { return t('entitlement.pro.alreadyOwnedNote'); },
+  get confirmLabel() { return t('entitlement.pro.confirmLabel'); },
+  get activeTitle() { return t('entitlement.pro.activeTitle'); },
+  get closeLabel() { return t('entitlement.pro.closeLabel'); },
+};
 
 export const RECEIPT_VERIFY_COPY = {
-  title: '제휴 체육관 결제 영수증 인증',
-  subtitle: '제휴 체육관 결제 영수증을 찍으면 회원으로 확인돼 모든 기능이 무료로 열려요.',
-  privacyNote: '카드번호·개인정보는 가리고 찍어도 됩니다',
-  purposeNote: '리뷰 작성 조건 없음 · 제휴 체육관 회원 자격 확인용',
-  discardNote: '영수증 사진은 확인 즉시 폐기되며 어디에도 저장되지 않아요.',
-  cameraLabel: '영수증 촬영',
-  libraryLabel: '앨범에서 선택',
-  retryLabel: '다시 찍기',
-  successMessage: '제휴 체육관 회원 인증 완료! 이제 모든 기능을 무료로 이용할 수 있어요.',
-  loginFirstNote: '영수증 인증은 로그인 후 이용할 수 있어요.',
-  loginFirstAction: '로그인하러 가기',
-  closeLabel: '닫기',
-  verifyingLabel: '영수증 확인 중…',
-} as const;
+  get title() { return t('entitlement.receipt.title'); },
+  get subtitle() { return t('entitlement.receipt.subtitle'); },
+  get privacyNote() { return t('entitlement.receipt.privacyNote'); },
+  get purposeNote() { return t('entitlement.receipt.purposeNote'); },
+  get discardNote() { return t('entitlement.receipt.discardNote'); },
+  get cameraLabel() { return t('entitlement.receipt.cameraLabel'); },
+  get libraryLabel() { return t('entitlement.receipt.libraryLabel'); },
+  get retryLabel() { return t('entitlement.receipt.retryLabel'); },
+  get successMessage() { return t('entitlement.receipt.successMessage'); },
+  get loginFirstNote() { return t('entitlement.receipt.loginFirstNote'); },
+  get loginFirstAction() { return t('entitlement.receipt.loginFirstAction'); },
+  get closeLabel() { return t('entitlement.receipt.closeLabel'); },
+  get verifyingLabel() { return t('entitlement.receipt.verifyingLabel'); },
+};
 
 export type ReceiptErrorCode =
   | 'PROVIDER_NOT_CONFIGURED'
@@ -261,35 +271,25 @@ export function checkReceiptBase64Size(
 }
 
 /** 영수증 인증 실패 코드 → 사용자 안내 문구 (성공/중복/불일치/미연결 상태별) */
+const RECEIPT_ERROR_KEYS: Record<string, TranslationKey> = {
+  PROVIDER_NOT_CONFIGURED: 'entitlement.receiptError.PROVIDER_NOT_CONFIGURED',
+  DUPLICATE_RECEIPT: 'entitlement.receiptError.DUPLICATE_RECEIPT',
+  RECEIPT_MERCHANT_MISMATCH: 'entitlement.receiptError.RECEIPT_MERCHANT_MISMATCH',
+  RECEIPT_DATE_OUT_OF_RANGE: 'entitlement.receiptError.RECEIPT_DATE_OUT_OF_RANGE',
+  RECEIPT_AMOUNT_INVALID: 'entitlement.receiptError.RECEIPT_AMOUNT_INVALID',
+  RECEIPT_UNREADABLE: 'entitlement.receiptError.RECEIPT_UNREADABLE',
+  UNSUPPORTED_IMAGE: 'entitlement.receiptError.UNSUPPORTED_IMAGE',
+  IMAGE_TOO_LARGE: 'entitlement.receiptError.IMAGE_TOO_LARGE',
+  INVALID_BODY: 'entitlement.receiptError.INVALID_BODY',
+  UNAUTHORIZED: 'entitlement.receiptError.UNAUTHORIZED',
+  NETWORK_ERROR: 'entitlement.receiptError.NETWORK_ERROR',
+  PROVIDER_ERROR: 'entitlement.receiptError.PROVIDER_ERROR',
+};
+
+/** 영수증 인증 실패 코드 → 사용자 안내 문구 (성공/중복/불일치/미연결 상태별) */
 export function receiptErrorMessage(code: string | null | undefined): string {
-  switch (code) {
-    case 'PROVIDER_NOT_CONFIGURED':
-      return '영수증 자동 확인이 아직 연결되지 않았어요. 체육관에서 직접 확인받아 주세요.';
-    case 'DUPLICATE_RECEIPT':
-      return '이미 인증에 사용한 영수증이에요. 같은 영수증은 한 번만 인증할 수 있어요.';
-    case 'RECEIPT_MERCHANT_MISMATCH':
-      return '제휴 체육관 가맹점 영수증이 아니에요. 제휴 체육관 결제 영수증을 찍어 주세요.';
-    case 'RECEIPT_DATE_OUT_OF_RANGE':
-      return '결제일이 너무 오래됐거나 아직 결제되지 않은 영수증이에요.';
-    case 'RECEIPT_AMOUNT_INVALID':
-      return '승인 금액을 확인할 수 없어요. 금액이 보이게 다시 찍어 주세요.';
-    case 'RECEIPT_UNREADABLE':
-      return '영수증 내용을 읽지 못했어요. 밝은 곳에서 글자가 선명하게 다시 찍어 주세요.';
-    case 'UNSUPPORTED_IMAGE':
-      return '지원하지 않는 이미지 형식이에요. JPG · PNG · WEBP 사진을 올려 주세요.';
-    case 'IMAGE_TOO_LARGE':
-      return '사진 용량이 너무 커요. 조금 멀리서 다시 찍어 주세요.';
-    case 'INVALID_BODY':
-      return '영수증 사진을 다시 선택해 주세요.';
-    case 'UNAUTHORIZED':
-      return '로그인이 필요해요. 다시 로그인한 뒤 시도해 주세요.';
-    case 'NETWORK_ERROR':
-      return '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.';
-    case 'PROVIDER_ERROR':
-      return '영수증 확인 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
-    default:
-      return '영수증을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
-  }
+  const key = (code && RECEIPT_ERROR_KEYS[code]) || 'entitlement.receiptError.default';
+  return t(key);
 }
 
 // ---------------------------------------------------------------------------
@@ -318,13 +318,13 @@ export function describePurchaseAttempt(flags: { billingEnabled: boolean; storeC
     return {
       canPurchase: false,
       status: 'not_connected',
-      message: '스토어 결제 연동을 준비 중이에요. 결제가 승인되면 서버 확인 후 한 번만 적용돼요.',
+      message: t('entitlement.purchaseAttempt.notConnected'),
     };
   }
   return {
     canPurchase: true,
     status: 'ready',
-    message: '스토어 결제 후 서버 확인을 거쳐 평생 소장이 활성화돼요.',
+    message: t('entitlement.purchaseAttempt.ready'),
   };
 }
 
@@ -362,54 +362,33 @@ export type PurchaseErrorCode =
   | 'UNAUTHORIZED'
   | 'NETWORK_ERROR';
 
+const PURCHASE_ERROR_KEYS: Record<string, TranslationKey> = {
+  BILLING_NOT_CONFIGURED: 'entitlement.purchaseError.BILLING_NOT_CONFIGURED',
+  BILLING_DISABLED: 'entitlement.purchaseError.BILLING_DISABLED',
+  IOS_NOT_CONFIGURED: 'entitlement.purchaseError.IOS_NOT_CONFIGURED',
+  STORE_UNAVAILABLE: 'entitlement.purchaseError.STORE_UNAVAILABLE',
+  STORE_TIMEOUT: 'entitlement.purchaseError.STORE_TIMEOUT',
+  PURCHASE_CANCELED: 'entitlement.purchaseError.PURCHASE_CANCELED',
+  PURCHASE_PENDING: 'entitlement.purchaseError.PURCHASE_PENDING',
+  PURCHASE_ALREADY_USED: 'entitlement.purchaseError.PURCHASE_ALREADY_USED',
+  PURCHASE_ALREADY_OWNED: 'entitlement.purchaseError.PURCHASE_ALREADY_OWNED',
+  PURCHASE_NOT_FOUND: 'entitlement.purchaseError.PURCHASE_NOT_FOUND',
+  PURCHASE_INVALID: 'entitlement.purchaseError.PURCHASE_INVALID',
+  PRODUCT_MISMATCH: 'entitlement.purchaseError.PRODUCT_MISMATCH',
+  PRODUCT_NOT_AVAILABLE: 'entitlement.purchaseError.PRODUCT_NOT_AVAILABLE',
+  PLAY_API_ERROR: 'entitlement.purchaseError.PLAY_API_ERROR',
+  APPLE_API_ERROR: 'entitlement.purchaseError.APPLE_API_ERROR',
+  TRANSACTION_NOT_FOUND: 'entitlement.purchaseError.TRANSACTION_NOT_FOUND',
+  TRANSACTION_INVALID: 'entitlement.purchaseError.TRANSACTION_INVALID',
+  TRANSACTION_REVOKED: 'entitlement.purchaseError.TRANSACTION_REVOKED',
+  PURCHASE_IN_FLIGHT: 'entitlement.purchaseError.PURCHASE_IN_FLIGHT',
+  INVALID_BODY: 'entitlement.purchaseError.INVALID_BODY',
+  UNAUTHORIZED: 'entitlement.purchaseError.UNAUTHORIZED',
+  NETWORK_ERROR: 'entitlement.purchaseError.NETWORK_ERROR',
+};
+
 /** 결제·복원 실패 코드별 사용자 안내 (스토어/서버 어느 쪽에서 왔든 같은 문구를 쓴다) */
 export function purchaseErrorMessage(code: string | null | undefined): string {
-  switch (code) {
-    case 'BILLING_NOT_CONFIGURED':
-      return '스토어 결제 확인이 아직 준비되지 않았어요. 제휴 체육관 회원은 영수증 인증으로 무료로 열 수 있어요.';
-    case 'BILLING_DISABLED':
-      return PRO_GATE_COPY.purchasePendingNote;
-    case 'IOS_NOT_CONFIGURED':
-      return 'iPhone(iOS) 앱스토어 결제는 아직 준비 중이에요. 제휴 체육관 회원은 영수증 인증으로 무료로 열 수 있어요.';
-    case 'STORE_UNAVAILABLE':
-      return '스토어 결제를 시작할 수 없어요. 앱을 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.';
-    case 'STORE_TIMEOUT':
-      return '스토어 응답이 오지 않았어요. 잠시 후 다시 시도해 주세요.';
-    case 'PURCHASE_CANCELED':
-      return '결제가 취소됐어요. 다시 시도해 주세요.';
-    case 'PURCHASE_PENDING':
-      return '결제가 아직 승인 대기 중이에요. 승인이 끝나면 ‘구매 복원’으로 확인해 주세요.';
-    case 'PURCHASE_ALREADY_USED':
-      return '이미 다른 계정에 등록된 결제예요. 구매했던 계정으로 로그인해 주세요.';
-    case 'PURCHASE_ALREADY_OWNED':
-      return '이미 구매한 상품이에요. ‘구매 복원’으로 확인해 주세요.';
-    case 'PURCHASE_NOT_FOUND':
-      return 'Google Play에서 결제 내역을 찾지 못했어요.';
-    case 'PURCHASE_INVALID':
-      return '결제 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
-    case 'PRODUCT_MISMATCH':
-      return '평생 소장 상품 정보가 달라요. 앱을 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.';
-    case 'PRODUCT_NOT_AVAILABLE':
-      return '스토어에 평생 소장 상품이 아직 등록되지 않았어요. 잠시 후 다시 시도해 주세요.';
-    case 'PLAY_API_ERROR':
-      return 'Google Play 결제 확인 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
-    case 'APPLE_API_ERROR':
-      return 'App Store 결제 확인 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
-    case 'TRANSACTION_NOT_FOUND':
-      return 'App Store에서 결제 내역을 찾지 못했어요.';
-    case 'TRANSACTION_INVALID':
-      return 'App Store 거래 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
-    case 'TRANSACTION_REVOKED':
-      return '환불되었거나 취소된 결제예요. 다시 결제해 주세요.';
-    case 'PURCHASE_IN_FLIGHT':
-      return '결제가 이미 진행 중이에요. 잠시만 기다려 주세요.';
-    case 'INVALID_BODY':
-      return '결제 정보가 올바르지 않아요. 다시 시도해 주세요.';
-    case 'UNAUTHORIZED':
-      return '로그인이 필요해요. 다시 로그인한 뒤 시도해 주세요.';
-    case 'NETWORK_ERROR':
-      return '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.';
-    default:
-      return '결제를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
-  }
+  const key = (code && PURCHASE_ERROR_KEYS[code]) || 'entitlement.purchaseError.default';
+  return t(key);
 }

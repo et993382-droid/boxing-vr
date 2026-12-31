@@ -113,3 +113,28 @@ assets/voices/
 - **3R 실전 속도 (신호만 + 빠른 템포)**: 기본 4초 간격으로 더 타이트하게
 - 대기 화면에서 라운드별 `가이드 ↔ 신호만` 전환 · 신호 간격 3~10초 조절 가능 (`TimerConfig.memoryRoundKinds` · `memorySignalSec` · `memorySpeedSignalSec`)
 - 완료 세션은 기존 `drillId`/`drillName` 옵셔널 필드로 기록·동기화 (`aws/src/sync.mjs` `DRILL_IDS` 에 `memory_*` 4종 추가, 기존 스키마 호환)
+
+---
+
+## 영어 보이스 팩 (`assets/voices_en/`, 2026-12-31)
+
+한국어 UI·보이스 팩은 그대로 두고, 기기 언어가 한국어(`ko*`)가 아닐 때를 위한 **영어 UI + 4인 코치 영어 보이스 팩 208파일**을 추가했다.
+
+- **레이아웃은 `assets/voices/` 와 1:1 미러링** — 기본 코치 `gwanjang`(Coach Doyeon Kwon)은 `assets/voices_en/{combos,drills,memory}/`, 나머지 3인은 `assets/voices_en/packs/<coach>/...`
+- **10초 클래퍼(`clapper_10s.mp3`)는 언어 공용** — 한국어 팩 파일을 그대로 재사용(재생성 안 함)
+- 4코치 × (콤보 36 + 드릴 13 + 암기 3) = **208파일 · 2,593,088B (약 2.47MB)** · MP3 24kHz mono 64kbps
+- 전처리: 앞뒤 무음 20ms 여백 트림(−42dB) · 평균 RMS −16.5dB 기준 게인 · 리미터(−0.60) → 실측 mean −19.5~−16.9dB, peak −7.3~−2.0dBFS (0 clips over −1.5dBFS)
+
+| 코치 | 한국어 보이스 | 영어 보이스 | 톤 | 문구 예시 |
+|---|---|---|---|---|
+| `gwanjang` 권도건 관장님 | Charon | **Puck** | 밝고 에너지 넘치는 멘토 | "One more round with a smile!" |
+| `sangmyung` 남유찬 코치님 | Sadachbia | **Aoede** | 신나는 하이템포 | "Ready to sprint today?" |
+| `wonhyung` 차태오 코치님 | ko-kr-storyteller-1 | **Charon** | 담백·무심한 독설 | "Tired? Do it anyway." |
+| `jinwoo` 류재하 코치님 | ko-kr-podcaster-9 | **Achird** | 차분한 격려 | "Great work. Just a bit more!" |
+
+- 영어 문구: 펀치 1·2·3·4 = **Jab / Cross / Hook / Upper**, 방어 **Slip / Weave** — 콤보는 `"Jab, cross, hook!"` 처럼 쉼표로 또박또박(예: `a-1-2-3-4-3-2` → `"One-two-three-four-three-two!"`), 드릴 큐는 `"Jab!"`, `"Guard up!"`, `"Burst! All out!"` 등
+- 메타: `voiceManifestEn.ts` · `voiceDurationsEn.ts` (`COACH_*_DURATION_MS_EN`) · `voiceAssetsEn.ts` (`VOICE_PACKS_EN`)
+- 해석: `voiceAssets.ts` 의 `resolveCoachCueAudio(coachId, cueKey)` 가 활성 로케일을 보고 `'en'` 이면 영어 팩 → 없으면 한국어 팩으로 폴백, `'ko'` 는 기존과 100% 동일
+- 길이 조회(`getComboVoiceDurationMs` · `getClapperVoiceDurationMs` · `getDrillCueDurationMs` · `getMemoryCueDurationMs`)도 로케일을 따라 영어 실측값을 돌려준다 (템포 스케줄러가 자동 반영)
+- 검증: `tests/voiceEn.test.ts` (208파일 존재·헤더·용량·미러·길이 메타·해석/폴백) + `scripts/validate_sounds.py` 의 `voices_en` 체크
+- 참고: 영어 클립은 한국어보다 길어(평균 ~2.5초 vs ~0.7초) 라운드당 소화 가능한 콤보 수가 적다 — 실측 길이 기반 스케줄러가 자동으로 간격을 조정한다

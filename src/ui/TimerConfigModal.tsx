@@ -13,7 +13,8 @@ import {
   normalizeConfig,
   totalPlannedMs,
 } from '../core/timerMachine';
-import { LEVEL_LABELS, LEVEL_ORDER } from '../core/combos';
+import { LEVEL_ORDER, getLevelLabel } from '../core/combos';
+import { t } from '../i18n';
 import { LEVEL_TEMPO_PROFILE, resolveTempoLevel } from '../core/comboCallout';
 import { isMemoryDrillId } from '../core/drillIds';
 import type { Level, TimerConfig } from '../core/types';
@@ -29,22 +30,24 @@ export interface TimerConfigModalProps {
 }
 
 function secLabel(sec: number): string {
-  if (sec <= 0) return '없음';
-  if (sec < 60) return `${sec}초`;
+  if (sec <= 0) return t('timerConfig.none');
+  if (sec < 60) return t('common.seconds', { sec });
   const m = Math.floor(sec / 60);
   const s = sec % 60;
-  return s > 0 ? `${m}분 ${s}초` : `${m}분`;
+  return s > 0 ? t('common.minutesSeconds', { min: m, sec: s }) : t('common.minutes', { min: m });
 }
 
 /** 콤보 간 휴식 라벨: 0.6초 · 0.7초 · 1.2초 · 2초 · 3.5초 */
 function recoveryLabel(sec: number): string {
-  return Number.isInteger(sec) ? `${sec}초` : `${sec.toFixed(1)}초`;
+  return Number.isInteger(sec) ? t('common.seconds', { sec }) : t('timerConfig.secondsDecimal', { sec: sec.toFixed(1) });
 }
 
 /** 난이도별 기본 휴식 안내: '입문 2.0초 · 중급 1.2초 · 고급 0.7초' */
-const LEVEL_DEFAULT_GAP_TEXT = LEVEL_ORDER.map(
-  (lv) => `${LEVEL_LABELS[lv]} ${LEVEL_TEMPO_PROFILE[lv].defaultGapSec.toFixed(1)}초`,
-).join(' · ');
+function levelDefaultGapText(): string {
+  return LEVEL_ORDER.map((lv) =>
+    t('timerConfig.levelDefaultGap', { level: getLevelLabel(lv), sec: LEVEL_TEMPO_PROFILE[lv].defaultGapSec.toFixed(1) }),
+  ).join(' · ');
+}
 
 const MIN_RECOVERY = COMBO_RECOVERY_PRESETS[0];
 const MAX_RECOVERY = COMBO_RECOVERY_PRESETS[COMBO_RECOVERY_PRESETS.length - 1];
@@ -71,7 +74,7 @@ function StepperRow({
         <Pressable
           onPress={minusDisabled ? undefined : onMinus}
           accessibilityRole="button"
-          accessibilityLabel={`${label} 줄이기`}
+          accessibilityLabel={t('memoryUi.decreaseA11y', { label })}
           style={({ pressed }) => [
             styles.stepBtn,
             minusDisabled && { opacity: 0.3 },
@@ -86,7 +89,7 @@ function StepperRow({
         <Pressable
           onPress={plusDisabled ? undefined : onPlus}
           accessibilityRole="button"
-          accessibilityLabel={`${label} 늘리기`}
+          accessibilityLabel={t('memoryUi.increaseA11y', { label })}
           style={({ pressed }) => [
             styles.stepBtn,
             plusDisabled && { opacity: 0.3 },
@@ -138,17 +141,17 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="설정 닫기" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t('timerConfig.closeA11y')} />
         <View style={styles.sheet}>
           <View style={styles.header}>
             <View>
-              <Text style={styles.kicker}>라운드 세팅</Text>
-              <Text style={styles.title}>타이머 설정</Text>
+              <Text style={styles.kicker}>{t('timerConfig.kicker')}</Text>
+              <Text style={styles.title}>{t('timerConfig.title')}</Text>
             </View>
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="닫기"
+              accessibilityLabel={t('common.close')}
               style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
             >
               <Ionicons name="close" size={20} color={colors.text} />
@@ -158,12 +161,12 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
           <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
             {/* 훈련 모드: 코치 콤보(기본) ↔ 드릴 ↔ 자율(코치 없음) */}
             <View style={styles.modeRow}>
-              <Text style={styles.rowLabel}>훈련 모드</Text>
+              <Text style={styles.rowLabel}>{t('timerConfig.modeLabel')}</Text>
               <View style={styles.modeSegment}>
                 <Pressable
                   onPress={() => setDraft((prev) => ({ ...prev, mode: 'coach' }))}
                   accessibilityRole="button"
-                  accessibilityLabel="코치 콤보 모드"
+                  accessibilityLabel={t('timerConfig.modeCoachA11y')}
                   accessibilityState={{ selected: draft.mode === 'coach' }}
                   style={[styles.modeOption, draft.mode === 'coach' && styles.modeOptionActive]}
                 >
@@ -173,13 +176,13 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
                     color={draft.mode === 'coach' ? colors.accentText : colors.textDim}
                   />
                   <Text style={[styles.modeOptionText, draft.mode === 'coach' && styles.modeOptionTextActive]}>
-                    코치
+                    {t('timerConfig.modeCoach')}
                   </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setDraft((prev) => ({ ...prev, mode: 'drill' }))}
                   accessibilityRole="button"
-                  accessibilityLabel="복싱 드릴 모드"
+                  accessibilityLabel={t('timerConfig.modeDrillA11y')}
                   accessibilityState={{ selected: draft.mode === 'drill' }}
                   style={[styles.modeOption, draft.mode === 'drill' && styles.modeOptionActive]}
                 >
@@ -189,13 +192,13 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
                     color={draft.mode === 'drill' ? colors.accentText : colors.textDim}
                   />
                   <Text style={[styles.modeOptionText, draft.mode === 'drill' && styles.modeOptionTextActive]}>
-                    드릴
+                    {t('timerConfig.modeDrill')}
                   </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setDraft((prev) => ({ ...prev, mode: 'free' }))}
                   accessibilityRole="button"
-                  accessibilityLabel="자율 쉐도우 — 코치 없음"
+                  accessibilityLabel={t('timerConfig.modeFreeA11y')}
                   accessibilityState={{ selected: draft.mode === 'free' }}
                   style={[styles.modeOption, draft.mode === 'free' && styles.modeOptionActive]}
                 >
@@ -205,7 +208,7 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
                     color={draft.mode === 'free' ? colors.accentText : colors.textDim}
                   />
                   <Text style={[styles.modeOptionText, draft.mode === 'free' && styles.modeOptionTextActive]}>
-                    자율
+                    {t('timerConfig.modeFree')}
                   </Text>
                 </Pressable>
               </View>
@@ -213,31 +216,27 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
             {draft.mode === 'free' ? (
               <View style={styles.freeNote}>
                 <Ionicons name="mic-off-outline" size={15} color={colors.accent} />
-                <Text style={styles.freeNoteText}>
-                  자율 쉐도우 — 코치 음성·콤보 콜아웃·자막 없이 라운드 시작 벨과 10초 전 알림·휴식 신호만 울려요.
-                </Text>
+                <Text style={styles.freeNoteText}>{t('timerConfig.freeNote')}</Text>
               </View>
             ) : null}
             {draft.mode === 'drill' ? (
               <View style={styles.freeNote}>
                 <Ionicons name="barbell-outline" size={15} color={colors.accent} />
                 <Text style={styles.freeNoteText}>
-                  {isMemoryDrill
-                    ? '암기 드릴 — 대기 화면의 [암기 드릴] 탭에서 시퀀스를 고르세요. 1R 가이드 → 2R·3R 신호만(간격은 대기 화면에서 3~10초로 조절)으로 진행돼요.'
-                    : '복싱 드릴 — 대기 화면의 [가이드 드릴] 탭에서 드릴 카드 4장 중 골라 주세요. 난이도별 템포와 추천 코치 음성이 적용돼요.'}
+                  {isMemoryDrill ? t('timerConfig.drillNoteMemory') : t('timerConfig.drillNoteGuide')}
                 </Text>
               </View>
             ) : null}
             <StepperRow
-              label="라운드 수"
-              valueLabel={`${draft.rounds}라운드`}
+              label={t('timerConfig.rounds')}
+              valueLabel={t('common.roundsUnit', { n: draft.rounds })}
               onMinus={() => adjust('rounds', -1)}
               onPlus={() => adjust('rounds', 1)}
               minusDisabled={draft.rounds <= TIMER_RANGES.rounds.min}
               plusDisabled={draft.rounds >= TIMER_RANGES.rounds.max}
             />
             <StepperRow
-              label="라운드 시간"
+              label={t('timerConfig.roundTime')}
               valueLabel={formatClock(draft.roundSec * 1000)}
               onMinus={() => adjust('roundSec', -1)}
               onPlus={() => adjust('roundSec', 1)}
@@ -245,7 +244,7 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
               plusDisabled={draft.roundSec >= TIMER_RANGES.roundSec.max}
             />
             <StepperRow
-              label="휴식 시간"
+              label={t('timerConfig.restTime')}
               valueLabel={secLabel(draft.restSec)}
               onMinus={() => adjust('restSec', -1)}
               onPlus={() => adjust('restSec', 1)}
@@ -253,7 +252,7 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
               plusDisabled={draft.restSec >= TIMER_RANGES.restSec.max}
             />
             <StepperRow
-              label="준비 시간"
+              label={t('timerConfig.readyTime')}
               valueLabel={secLabel(draft.readySec)}
               onMinus={() => adjust('readySec', -1)}
               onPlus={() => adjust('readySec', 1)}
@@ -261,8 +260,8 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
               plusDisabled={draft.readySec >= TIMER_RANGES.readySec.max}
             />
             <StepperRow
-              label="세트 수"
-              valueLabel={`${draft.sets}세트`}
+              label={t('timerConfig.sets')}
+              valueLabel={t('common.setsUnit', { n: draft.sets })}
               onMinus={() => adjust('sets', -1)}
               onPlus={() => adjust('sets', 1)}
               minusDisabled={draft.sets <= TIMER_RANGES.sets.min}
@@ -271,7 +270,7 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
             {draft.mode !== 'free' ? (
               <>
                 <StepperRow
-                  label={isMemoryDrill ? '1R 가이드 간격' : '콤보 간 휴식'}
+                  label={isMemoryDrill ? t('timerConfig.memoryGuideGap') : t('timerConfig.comboGap')}
                   valueLabel={recoveryLabel(draft.comboIntervalSec)}
                   onMinus={() => adjustRecovery(-1)}
                   onPlus={() => adjustRecovery(1)}
@@ -279,11 +278,17 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
                   plusDisabled={draft.comboIntervalSec >= MAX_RECOVERY - 0.001}
                 />
                 <Text style={[styles.recoveryHint, isAutoGap && styles.recoveryHintAuto]}>
-                  {`난이도별 자동 — ${LEVEL_DEFAULT_GAP_TEXT}\n현재 ${LEVEL_LABELS[tempoLevel]}: ${recoveryLabel(draft.comboIntervalSec)}${
-                    isAutoGap
-                      ? ' (기본값 자동)'
-                      : ` (수동 설정 · ${LEVEL_LABELS[tempoLevel]} 기본 ${levelProfile.defaultGapSec.toFixed(1)}초)`
-                  }`}
+                  {t('timerConfig.recoveryHint', {
+                    autoLine: t('timerConfig.autoByLevel', { levels: levelDefaultGapText() }),
+                    level: getLevelLabel(tempoLevel),
+                    sec: recoveryLabel(draft.comboIntervalSec),
+                    suffix: isAutoGap
+                      ? t('timerConfig.autoDefault')
+                      : t('timerConfig.manualSetting', {
+                          level: getLevelLabel(tempoLevel),
+                          sec: levelProfile.defaultGapSec.toFixed(1),
+                        }),
+                  })}
                 </Text>
               </>
             ) : null}
@@ -291,16 +296,16 @@ export function TimerConfigModal({ visible, config, level, onClose, onApply }: T
             <View style={styles.summaryBox}>
               <Ionicons name="timer-outline" size={16} color={colors.accent} />
               <Text style={styles.summaryText}>
-                총 {totalRounds}라운드 · 예상 {secLabel(plannedSec)}
-                {draft.sets > 1 ? ` (${draft.sets}세트 × ${draft.rounds}라운드)` : ''}
+                {t('timerConfig.summary', { total: totalRounds, planned: secLabel(plannedSec) })}
+                {draft.sets > 1 ? t('timerConfig.summarySets', { sets: draft.sets, rounds: draft.rounds }) : ''}
               </Text>
             </View>
           </ScrollView>
 
           <View style={styles.actions}>
-            <AppButton label="취소" variant="ghost" onPress={onClose} style={styles.actionBtn} />
+            <AppButton label={t('common.cancel')} variant="ghost" onPress={onClose} style={styles.actionBtn} />
             <AppButton
-              label="적용하기"
+              label={t('timerConfig.apply')}
               variant="primary"
               icon="checkmark"
               onPress={() => onApply(normalizeConfig(draft))}

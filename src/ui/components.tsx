@@ -19,6 +19,7 @@ import { colors, radius, spacing } from '../theme';
 import { COACH_AVATARS } from '../assets/coaches';
 import type { CoachId } from '../core/types';
 import type { AccessLevel } from '../core/entitlement';
+import { t } from '../i18n';
 
 export type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -189,7 +190,7 @@ export function AccessLockBadge({ access, small }: { access: AccessLevel; small?
     <View style={[styles.lockBadge, pro && styles.lockBadgePro, small && styles.lockBadgeSmall]}>
       <Ionicons name="lock-closed" size={small ? 9 : 10} color={pro ? colors.accent : colors.textDim} />
       <Text style={[styles.lockBadgeText, pro && styles.lockBadgeTextPro, small && { fontSize: 9.5 }]}>
-        {pro ? 'Pro' : '로그인'}
+        {pro ? t('common.pro') : t('common.login')}
       </Text>
     </View>
   );

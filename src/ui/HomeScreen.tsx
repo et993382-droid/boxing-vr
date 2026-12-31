@@ -9,7 +9,7 @@ import Svg, { Rect, Text as SvgText } from 'react-native-svg';
 import { colors, radius, spacing } from '../theme';
 import { getCoach } from '../core/coaches';
 import { greetingForHour } from '../core/metrics';
-import { QUICK_ROUTINES, routineDurationLabel, type Routine } from '../core/routines';
+import { getQuickRoutines, routineDurationLabel, type Routine } from '../core/routines';
 import type { DrillDefinition } from '../core/drills';
 import {
   generateDailyMemoryDrill,
@@ -21,13 +21,14 @@ import {
 import { computeCurrentStreak, getWeekDays, toDateKey } from '../core/streak';
 import type { CoachId, DrillId, Session } from '../core/types';
 import {
-  ENTITLEMENT_TIER_LABELS,
-  PRO_LIFETIME_PRICE_LINE,
   formatKrw,
+  getEntitlementTierLabel,
+  getProLifetimePriceLine,
   hasProAccess,
   type AccessLevel,
   type EntitlementStatus,
 } from '../core/entitlement';
+import { t, tKey } from '../i18n';
 import { AccessLockBadge, Card, Chip, CoachAvatar, SectionHeader, type IconName } from './components';
 import { DrillCards } from './DrillCards';
 import { DrillKindTabs, DailyMemoryDrillCard, MemoryDrillCards, type DrillKindTab } from './MemoryDrillCards';
@@ -110,7 +111,7 @@ export function HomeScreen({
   const groupW = chartWidth / 7;
   const barW = Math.min(14, groupW * 0.5);
 
-  const dateLabel = `${today.getMonth() + 1}월 ${today.getDate()}일`;
+  const dateLabel = t('date.monthDay', { month: tKey(`month.${today.getMonth() + 1}`), day: today.getDate() });
 
   return (
     <ScrollView
@@ -120,20 +121,22 @@ export function HomeScreen({
     >
       {/* 헤더 */}
       <View style={styles.topRow}>
-        <Text style={styles.eyebrow}>원투레이너</Text>
+        <Text style={styles.eyebrow}>{t('brand.name')}</Text>
         <Text style={styles.date}>{dateLabel}</Text>
       </View>
       <Text style={styles.greeting}>{greetingForHour(today.getHours())},</Text>
       <Text style={styles.title}>
-        오늘도 <Text style={styles.titleAccent}>한 라운드</Text> 어때요?
+        {t('home.titlePrefix')}
+        <Text style={styles.titleAccent}>{t('home.titleAccent')}</Text>
+        {t('home.titleSuffix')}
       </Text>
 
       {/* 오늘의 코치 */}
-      <Card onPress={onOpenCoach} accessibilityLabel="오늘의 코치 변경" style={styles.coachCard}>
+      <Card onPress={onOpenCoach} accessibilityLabel={t('home.changeCoachA11y')} style={styles.coachCard}>
         <View style={styles.coachRow}>
           <CoachAvatar coachId={coach.id} size={68} />
           <View style={styles.coachInfo}>
-            <Text style={styles.coachCaption}>오늘의 코치</Text>
+            <Text style={styles.coachCaption}>{t('home.coachCaption')}</Text>
             <View style={styles.coachNameRow}>
               <Text style={styles.coachName}>{coach.name}</Text>
               <Chip
@@ -157,10 +160,10 @@ export function HomeScreen({
             <View style={styles.streakNumberRow}>
               <Text style={styles.streakFlame}>🔥</Text>
               <Text style={styles.streakNumber}>{streak}</Text>
-              <Text style={styles.streakUnit}>일</Text>
+              <Text style={styles.streakUnit}>{t('home.streakUnit')}</Text>
             </View>
-            <Text style={styles.streakLabel}>연속 운동</Text>
-            <Text style={styles.weekTotal}>이번 주 {weekRounds}라운드</Text>
+            <Text style={styles.streakLabel}>{t('home.streakLabel')}</Text>
+            <Text style={styles.weekTotal}>{t('home.weekTotal', { rounds: weekRounds })}</Text>
           </View>
 
           <View style={{ width: chartWidth, height: chartHeight }}>
@@ -207,7 +210,7 @@ export function HomeScreen({
       {cloudConfigured && onOpenEntitlement ? (
         <Card
           onPress={onOpenEntitlement}
-          accessibilityLabel="원투레이너 Pro · 회원 영수증 인증 안내 열기"
+          accessibilityLabel={t('home.proA11y')}
           style={styles.proCard}
         >
           <View style={styles.proRow}>
@@ -220,17 +223,20 @@ export function HomeScreen({
             </View>
             <View style={styles.proInfo}>
               <View style={styles.proTitleRow}>
-                <Text style={styles.proTitle}>원투레이너 Pro</Text>
+                <Text style={styles.proTitle}>{t('brand.pro')}</Text>
                 <Chip
-                  label={ENTITLEMENT_TIER_LABELS[entitlement?.tier ?? 'free']}
+                  label={getEntitlementTierLabel(entitlement?.tier ?? 'free')}
                   tone={hasProAccess(entitlement?.tier ?? 'free') ? 'accentSoft' : 'outline'}
                   style={{ marginLeft: 8 }}
                 />
               </View>
               <Text style={styles.proSub} numberOfLines={2}>
                 {hasProAccess(entitlement?.tier ?? 'free')
-                  ? '모든 기능이 열려 있어요 — 암기 드릴 4종 포함'
-                  : `제휴 체육관 회원은 영수증 인증으로 무료 해금 · 외부 유저는 ${formatKrw(entitlement?.priceKrw ?? 4900)} ${PRO_LIFETIME_PRICE_LINE}`}
+                  ? t('home.proUnlocked')
+                  : t('home.proLocked', {
+                      price: formatKrw(entitlement?.priceKrw ?? 4900),
+                      priceLine: getProLifetimePriceLine(),
+                    })}
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.textFaint} />
@@ -240,13 +246,13 @@ export function HomeScreen({
 
       {/* 빠른 시작 */}
       <SectionHeader
-        title="빠른 시작"
-        subtitle="탭 한 번으로 라운드가 바로 시작돼요"
+        title={t('home.quickStart')}
+        subtitle={t('home.quickStartSub')}
         style={{ marginTop: spacing.xxl }}
       />
       <View style={styles.grid}>
-        {QUICK_ROUTINES.map((routine) => {
-          const isHiit = routine.tag === '고강도';
+        {getQuickRoutines().map((routine) => {
+          const isHiit = routine.id === 'hiit-storm';
           const tint = isHiit ? colors.danger : colors.accent;
           const tintBg = isHiit ? colors.dangerMuted : colors.accentMuted;
           const access = getRoutineAccess?.(routine.id) ?? 'open';
@@ -254,7 +260,7 @@ export function HomeScreen({
             <Card
               key={routine.id}
               onPress={() => onStartRoutine(routine)}
-              accessibilityLabel={`${routine.name} 루틴 시작`}
+              accessibilityLabel={t('home.routineStartA11y', { name: routine.name })}
               style={[styles.routineCard, { width: cardWidth }]}
             >
               <View style={styles.routineTop}>
@@ -278,7 +284,7 @@ export function HomeScreen({
                   </View>
                 </View>
                 <Text style={styles.routineRest}>
-                  {routine.config.restSec > 0 ? `휴식 ${routine.config.restSec}초` : '휴식 없음'}
+                  {routine.config.restSec > 0 ? t('home.restSeconds', { sec: routine.config.restSec }) : t('home.noRest')}
                 </Text>
               </View>
             </Card>
@@ -288,8 +294,8 @@ export function HomeScreen({
 
       {/* 복싱 드릴 — 암기 드릴(시퀀스 먼저 · 신호만) ↔ 가이드 드릴(실시간 콜아웃) 탭으로 구분 */}
       <SectionHeader
-        title="복싱 드릴"
-        subtitle="암기 드릴은 시퀀스를 먼저 외우고 신호만으로 치고, 가이드 드릴은 코치가 매 순간 불러 줘요"
+        title={t('home.drillsTitle')}
+        subtitle={t('home.drillsSub')}
         style={{ marginTop: spacing.xxl }}
       />
       <DrillKindTabs value={drillTab} onChange={setDrillTab} />
@@ -314,7 +320,7 @@ export function HomeScreen({
       {/* 자율 쉐도우 — 코치 개입 없이 벨 소리만으로 내 페이스 타이머 */}
       <Card
         onPress={onOpenFreeShadow}
-        accessibilityLabel="자율 쉐도우 타이머 열기"
+        accessibilityLabel={t('home.freeShadowA11y')}
         style={styles.freeCard}
       >
         <View style={styles.freeRow}>
@@ -323,20 +329,18 @@ export function HomeScreen({
           </View>
           <View style={styles.freeInfo}>
             <View style={styles.freeTitleRow}>
-              <Text style={styles.freeTitle}>자율 쉐도우</Text>
-              <Chip label="코치 없음" tone="accentSoft" style={{ marginLeft: 8 }} />
+              <Text style={styles.freeTitle}>{t('home.freeShadowTitle')}</Text>
+              <Chip label={t('home.freeShadowChip')} tone="accentSoft" style={{ marginLeft: 8 }} />
             </View>
             <Text style={styles.freeSub} numberOfLines={2}>
-              코치 음성·콤보 없이 벨 소리만 — 라운드·휴식·라운드 수를 직접 정해 내 페이스로
+              {t('home.freeShadowSub')}
             </Text>
           </View>
           <Ionicons name="chevron-forward" size={20} color={colors.textFaint} />
         </View>
       </Card>
 
-      <Text style={styles.footer}>
-        코치 4인마다 목소리가 달라요 · 암기 드릴은 익히기 → 신호만 → 실전 속도 3라운드로 진행돼요.
-      </Text>
+      <Text style={styles.footer}>{t('home.footer')}</Text>
     </ScrollView>
   );
 }

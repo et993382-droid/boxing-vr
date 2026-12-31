@@ -11,6 +11,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing } from '../theme';
 import { AppButton } from './components';
+import { t } from '../i18n';
 
 export interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -65,16 +66,14 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             <View style={styles.iconWrap}>
               <Ionicons name="warning-outline" size={24} color={colors.danger} />
             </View>
-            <Text style={styles.title}>화면을 표시하는 중 문제가 생겼어요</Text>
+            <Text style={styles.title}>{t('error.title')}</Text>
             <Text style={styles.message} numberOfLines={6}>
               {errorMessage(error)}
             </Text>
-            <Text style={styles.hint}>
-              다시 시도하거나 홈으로 돌아가세요. 저장된 운동 기록과 내 콤보는 그대로 남아 있어요.
-            </Text>
+            <Text style={styles.hint}>{t('error.hint')}</Text>
             <View style={styles.actions}>
-              <AppButton label="다시 시도" variant="primary" onPress={this.handleRetry} style={styles.button} />
-              <AppButton label="홈으로" variant="secondary" onPress={this.handleGoHome} style={styles.button} />
+              <AppButton label={t('error.retry')} variant="primary" onPress={this.handleRetry} style={styles.button} />
+              <AppButton label={t('error.goHome')} variant="secondary" onPress={this.handleGoHome} style={styles.button} />
             </View>
           </View>
         </View>

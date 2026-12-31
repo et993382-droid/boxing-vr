@@ -6,6 +6,7 @@
  */
 
 import type { Session } from './types';
+import { tKey } from '../i18n';
 
 export const WEEKDAY_LABELS_MON = ['월', '화', '수', '목', '금', '토', '일'] as const;
 export const WEEKDAY_LABELS_SUN = ['일', '월', '화', '수', '목', '금', '토'] as const;
@@ -169,7 +170,7 @@ export function getWeekDays(sessions: Session[], todayKey: string): WeekDay[] {
     const act = byDay[dateKey];
     days.push({
       dateKey,
-      label: WEEKDAY_LABELS_MON[i],
+      label: tKey(`weekday.${(i + 1) % 7}`),
       rounds: act?.rounds ?? 0,
       durationSec: act?.durationSec ?? 0,
       calories: act?.calories ?? 0,
@@ -193,7 +194,7 @@ export function getLast7Days(sessions: Session[], todayKey: string): RecentDay[]
     const parts = parseDateKey(dateKey)!;
     days.push({
       dateKey,
-      label: WEEKDAY_LABELS_SUN[weekdaySunIndex(dateKey)],
+      label: tKey(`weekday.${weekdaySunIndex(dateKey)}`),
       dayOfMonth: parts.day,
       rounds: act?.rounds ?? 0,
       durationSec: act?.durationSec ?? 0,

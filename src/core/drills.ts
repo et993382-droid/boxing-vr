@@ -18,6 +18,7 @@ import { LEVEL_TEMPO_PROFILE, resolveTempoLevel, type LevelTempoProfile } from '
 import { comboSpeechText, getComboById } from './combos';
 import { DRILL_IDS, GUIDE_DRILL_IDS, isDrillId } from './drillIds';
 import { getComboVoiceDurationMs, getDrillCueDurationMs } from '../audio/voiceDurations';
+import { t, tKey } from '../i18n';
 import type { CoachId, DrillCueKey, DrillId, Level, PunchTokenId, TimerConfig } from './types';
 
 // 드릴 id 판별은 drillIds.ts 로 분리했다 (가이드 4종 + 암기 4종 = 8종).
@@ -68,6 +69,11 @@ const DRILL_CUE_TOKENS: Partial<Record<DrillCueKey, PunchTokenId[]>> = {
 
 export function isDrillCueKey(value: unknown): value is DrillCueKey {
   return typeof value === 'string' && (DRILL_CUE_KEYS as string[]).includes(value);
+}
+
+/** 현재 로케일의 드릴 큐 문구 (= 자막 · TTS 폴백 문구) */
+export function getDrillCueText(cueKey: DrillCueKey | string): string {
+  return tKey(`drillCue.${cueKey}`);
 }
 
 export function isDrillMode(mode: unknown): boolean {
@@ -190,13 +196,26 @@ export const DRILLS: DrillDefinition[] = [
   },
 ];
 
+/** 기본 드릴 정의(한국어)를 현재 로케일 문구로 바꾼다. */
+function localizeDrill(base: DrillDefinition): DrillDefinition {
+  return {
+    ...base,
+    name: tKey(`drill.${base.id}.name`),
+    subtitle: tKey(`drill.${base.id}.subtitle`),
+    difficultyLabel: t(`level.${base.difficulty}`),
+    compositionBadge: tKey(`drill.${base.id}.compositionBadge`),
+    roundTitles: base.roundTitles.map((_, i) => tKey(`drill.${base.id}.roundTitle.${i}`)),
+  };
+}
+
 export function getDrill(id: DrillId | string | null | undefined): DrillDefinition | undefined {
   if (!isDrillId(id)) return undefined;
-  return DRILLS.find((d) => d.id === id);
+  const found = DRILLS.find((d) => d.id === id);
+  return found ? localizeDrill(found) : undefined;
 }
 
 export function getDrillOrDefault(id?: DrillId | string | null): DrillDefinition {
-  return getDrill(id) ?? DRILLS[0];
+  return getDrill(id) ?? localizeDrill(DRILLS[0]);
 }
 
 /** 드릴 기본 설정을 정규화 없이 복사한다 (normalizeConfig 를 timerMachine 에서 적용). */
@@ -357,7 +376,7 @@ export function getDrillCueVoiceDurationMs(
   }
   const measured = getDrillCueDurationMs(coachId, cue.id);
   if (measured !== undefined) return measured;
-  const text = DRILL_CUE_TEXT[cue.id as DrillCueKey] ?? '';
+  const text = getDrillCueText(cue.id);
   const chars = text.replace(/[\s!·]/g, '').length;
   return Math.max(300, chars * 110);
 }
@@ -374,7 +393,7 @@ export function getDrillCueExecuteMs(cue: DrillCueRef, profile: LevelTempoProfil
 }
 
 function cueTextOf(cue: DrillCueRef): string {
-  if (cue.kind === 'drill') return DRILL_CUE_TEXT[cue.id as DrillCueKey] ?? '';
+  if (cue.kind === 'drill') return getDrillCueText(cue.id);
   return comboSpeechText({ tokens: (cue.tokens ?? []) as PunchTokenId[] });
 }
 
@@ -426,13 +445,13 @@ function buildJabStepTimeline(ctx: TimelineContext): { events: DrillEvent[]; seg
 
   const guard: CueCycleItem = {
     cue: drillCueRef('guard_up'),
-    text: DRILL_CUE_TEXT.guard_up,
-    detail: '치고 나면 바로 가드!',
+    text: getDrillCueText('guard_up'),
+    detail: t('drill.jabStep.detail.guard'),
   };
   const jab: CueCycleItem = {
     cue: drillCueRef('jab'),
-    text: DRILL_CUE_TEXT.jab,
-    detail: '잽은 가볍게, 어깨 힘 빼고!',
+    text: getDrillCueText('jab'),
+    detail: t('drill.jabStep.detail.jab'),
   };
   let cycle: CueCycleItem[];
   if (roundIdx === 0) {
@@ -441,9 +460,9 @@ function buildJabStepTimeline(ctx: TimelineContext): { events: DrillEvent[]; seg
   } else if (roundIdx === 1) {
     // 2R: 잽 + 전진/후진 스텝
     cycle = [
-      { cue: drillCueRef('step_forward'), text: DRILL_CUE_TEXT.step_forward, detail: '앞발부터 가볍게 앞으로!' },
+      { cue: drillCueRef('step_forward'), text: getDrillCueText('step_forward'), detail: t('drill.jabStep.detail.stepForward') },
       jab,
-      { cue: drillCueRef('step_back'), text: DRILL_CUE_TEXT.step_back, detail: '뒷발로 빠르게 뒤로!' },
+      { cue: drillCueRef('step_back'), text: getDrillCueText('step_back'), detail: t('drill.jabStep.detail.stepBack') },
       jab,
     ];
   } else {
@@ -451,7 +470,7 @@ function buildJabStepTimeline(ctx: TimelineContext): { events: DrillEvent[]; seg
     const oneTwo = comboRef('b-1-2');
     const combo = getComboById('b-1-2');
     cycle = [
-      { cue: oneTwo, text: cueTextOf(oneTwo), detail: combo?.hint ?? '잽-투, 정확하게!' },
+      { cue: oneTwo, text: cueTextOf(oneTwo), detail: combo?.hint ?? t('drill.jabStep.detail.oneTwoFallback') },
       guard,
     ];
   }
@@ -509,11 +528,9 @@ const DEFENSE_PATTERNS: CounterPattern[][] = [
   ],
 ];
 
-const DEFENSE_LABELS: Record<DefenseCueKey, string> = {
-  slip: '슬립',
-  duck: '덕킹',
-  roll: '롤링',
-};
+function defenseLabel(key: DefenseCueKey): string {
+  return tKey(`drill.defense.${key}`);
+}
 
 function buildDefenseCounterTimeline(ctx: TimelineContext): { events: DrillEvent[]; segments: DrillSegment[] } {
   const { roundNumber, roundTitle, roundMs, level, profile, coachId, gapMs } = ctx;
@@ -528,7 +545,7 @@ function buildDefenseCounterTimeline(ctx: TimelineContext): { events: DrillEvent
     loop += 1;
     const pattern = patterns[pIdx % patterns.length];
     const defenseCue = drillCueRef(pattern.defense);
-    const defenseText = DRILL_CUE_TEXT[pattern.defense];
+    const defenseText = getDrillCueText(pattern.defense);
     const defenseVoiceMs = getDrillCueVoiceDurationMs(defenseCue, coachId);
     const defenseExecMs = profile.defenseMs;
     const counterText = cueTextOf(pattern.counter);
@@ -539,7 +556,7 @@ function buildDefenseCounterTimeline(ctx: TimelineContext): { events: DrillEvent
     const counterAt = at + defenseVoiceMs + defenseExecMs + COUNTER_DELAY_MS[level];
     if (counterAt + counterVoiceMs + counterExecMs > roundMs - 200) break;
 
-    const stepLabel = `${DEFENSE_LABELS[pattern.defense]} → ${stripBang(counterText)}`;
+    const stepLabel = t('drill.defense.stepLabel', { defense: defenseLabel(pattern.defense), counter: stripBang(counterText) });
     const stageIndex = (pIdx % patterns.length) + 1;
     const stageTotal = patterns.length;
 
@@ -549,7 +566,7 @@ function buildDefenseCounterTimeline(ctx: TimelineContext): { events: DrillEvent
         kind: 'cue',
         text: defenseText,
         stepLabel,
-        detail: `${DEFENSE_LABELS[pattern.defense]}으로 피하고 바로 카운터!`,
+        detail: t('drill.defense.counterDetail', { defense: defenseLabel(pattern.defense) }),
         cue: defenseCue,
         haptic: 'light',
         stageIndex,
@@ -562,7 +579,7 @@ function buildDefenseCounterTimeline(ctx: TimelineContext): { events: DrillEvent
         kind: 'cue',
         text: counterText,
         stepLabel,
-        detail: `카운터! ${roundTitle}`,
+        detail: t('drill.defense.counterNow', { roundTitle }),
         cue: pattern.counter,
         haptic: 'medium',
         stageIndex,
@@ -585,23 +602,30 @@ interface LadderStage {
   detail: string;
 }
 
-const LADDER_STAGES: LadderStage[] = (() => {
+function buildLadderStages(): LadderStage[] {
   const one = drillCueRef('jab');
   const two = comboRef('b-1-2');
   const three = comboRef('b-1-2-3');
   const four = drillCueRef('ladder_four');
+  const stage = (punches: number, idx: number, cue: DrillCueRef, text: string): LadderStage => ({
+    punches,
+    label: t('drill.ladder.stageLabel', { n: punches }),
+    cue,
+    text,
+    detail: tKey(`drill.ladder.detail.${idx}`),
+  });
   return [
-    { punches: 1, label: '사다리 1타 구간', cue: one, text: DRILL_CUE_TEXT.jab, detail: '올라가는 사다리 — 잽 하나로 가볍게!' },
-    { punches: 2, label: '사다리 2타 구간', cue: two, text: cueTextOf(two), detail: '원투 리듬을 붙여!' },
-    { punches: 3, label: '사다리 3타 구간', cue: three, text: cueTextOf(three), detail: '원투훅까지 연결!' },
-    { punches: 4, label: '사다리 4타 구간', cue: four, text: DRILL_CUE_TEXT.ladder_four, detail: '훅을 바디로 떨어뜨려!' },
-    { punches: 3, label: '사다리 3타 구간', cue: three, text: cueTextOf(three), detail: '내려오는 사다리 — 리듬 유지!' },
-    { punches: 2, label: '사다리 2타 구간', cue: two, text: cueTextOf(two), detail: '원투로 정리!' },
-    { punches: 1, label: '사다리 1타 구간', cue: one, text: DRILL_CUE_TEXT.jab, detail: '마무리 잽!' },
+    stage(1, 1, one, getDrillCueText('jab')),
+    stage(2, 2, two, cueTextOf(two)),
+    stage(3, 3, three, cueTextOf(three)),
+    stage(4, 4, four, getDrillCueText('ladder_four')),
+    stage(3, 5, three, cueTextOf(three)),
+    stage(2, 6, two, cueTextOf(two)),
+    stage(1, 7, one, getDrillCueText('jab')),
   ];
-})();
+}
 
-export const LADDER_STAGE_COUNT = LADDER_STAGES.length;
+export const LADDER_STAGE_COUNT = 7;
 
 function buildComboLadderTimeline(ctx: TimelineContext): {
   events: DrillEvent[];
@@ -610,6 +634,7 @@ function buildComboLadderTimeline(ctx: TimelineContext): {
 } {
   const { roundMs, profile, coachId, gapMs } = ctx;
   const stageTotal = Math.max(1, Math.ceil(roundMs / LADDER_STAGE_MS));
+  const ladderStages = buildLadderStages();
   const events: DrillEvent[] = [];
   const nextStageCue = drillCueRef('next_stage');
   const nextStageVoiceMs = getDrillCueVoiceDurationMs(nextStageCue, coachId);
@@ -618,7 +643,7 @@ function buildComboLadderTimeline(ctx: TimelineContext): {
     const stageStart = k * LADDER_STAGE_MS;
     const stageEnd = Math.min(roundMs, stageStart + LADDER_STAGE_MS);
     if (stageEnd - stageStart < 800) break;
-    const stage = LADDER_STAGES[k % LADDER_STAGES.length];
+    const stage = ladderStages[k % ladderStages.length];
     const stageIndex = k + 1;
     const voiceMs = getDrillCueVoiceDurationMs(stage.cue, coachId);
     const execMs = getDrillCueExecuteMs(stage.cue, profile);
@@ -630,7 +655,7 @@ function buildComboLadderTimeline(ctx: TimelineContext): {
         baseEvent({
           atMs: Math.round(stageStart),
           kind: 'stage',
-          text: DRILL_CUE_TEXT.next_stage,
+          text: getDrillCueText('next_stage'),
           stepLabel: stage.label,
           detail: stage.detail,
           cue: nextStageCue,
@@ -690,7 +715,7 @@ function buildFinishBurstTimeline(ctx: TimelineContext): {
     const recoverEnd = Math.min(cycleStart + BURST_CYCLE_MS, roundMs);
     if (burstEnd - burstStart < 500) break;
 
-    const burstLabel = `버스트 ${setIndex}/${setTotal}`;
+    const burstLabel = t('drill.burst.label', { set: setIndex, total: setTotal });
     segments.push({
       kind: 'burst',
       startMs: burstStart,
@@ -704,9 +729,9 @@ function buildFinishBurstTimeline(ctx: TimelineContext): {
       baseEvent({
         atMs: burstStart,
         kind: 'burst',
-        text: DRILL_CUE_TEXT.burst,
+        text: getDrillCueText('burst'),
         stepLabel: burstLabel,
-        detail: '20초 전력 연타 — 멈추지 마!',
+        detail: t('drill.burst.detail'),
         badge: 'BURST',
         cue: burstCue,
         playBell: true,
@@ -726,7 +751,7 @@ function buildFinishBurstTimeline(ctx: TimelineContext): {
           kind: 'countdown',
           text: String(c),
           stepLabel: burstLabel,
-          detail: '20초 전력 연타 — 멈추지 마!',
+          detail: t('drill.burst.detail'),
           badge: 'BURST',
           cue: null,
           haptic: 'light',
@@ -740,7 +765,7 @@ function buildFinishBurstTimeline(ctx: TimelineContext): {
     }
 
     if (recoverEnd - recoverStart >= 500) {
-      const recoverLabel = `회복 ${setIndex}/${setTotal}`;
+      const recoverLabel = t('drill.recover.label', { set: setIndex, total: setTotal });
       segments.push({
         kind: 'recover',
         startMs: recoverStart,
@@ -754,9 +779,9 @@ function buildFinishBurstTimeline(ctx: TimelineContext): {
         baseEvent({
           atMs: recoverStart,
           kind: 'recover',
-          text: DRILL_CUE_TEXT.recover,
+          text: getDrillCueText('recover'),
           stepLabel: recoverLabel,
-          detail: '10초 가드 올리고 숨 고르기!',
+          detail: t('drill.recover.detail'),
           badge: 'RECOVER',
           cue: recoverCue,
           playBell: true,
@@ -776,7 +801,7 @@ function buildFinishBurstTimeline(ctx: TimelineContext): {
             kind: 'countdown',
             text: String(c),
             stepLabel: recoverLabel,
-            detail: '10초 가드 올리고 숨 고르기!',
+            detail: t('drill.recover.detail'),
             badge: 'RECOVER',
             cue: null,
             haptic: 'light',
@@ -855,17 +880,17 @@ export function buildDrillRoundTimeline(options: BuildDrillRoundOptions): DrillR
 // 스냅샷 (화면 표시)
 // ---------------------------------------------------------------------------
 export function getDrillSnapshot(timeline: DrillRoundTimeline, elapsedMs: number): DrillSnapshot {
-  const t = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
+  const ms = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
   let lastAny: DrillEvent | null = null;
   let lastPrimary: DrillEvent | null = null;
   for (const ev of timeline.events) {
-    if (ev.atMs > t) break;
+    if (ev.atMs > ms) break;
     lastAny = ev;
     if (ev.kind !== 'countdown') lastPrimary = ev;
   }
 
   const segment =
-    timeline.segments.find((s) => t >= s.startMs && t < s.endMs) ?? null;
+    timeline.segments.find((s) => ms >= s.startMs && ms < s.endMs) ?? null;
 
   let stepLabel: string;
   let actionText: string;
@@ -880,7 +905,7 @@ export function getDrillSnapshot(timeline: DrillRoundTimeline, elapsedMs: number
   if (!lastPrimary) {
     const first = timeline.events[0];
     stepLabel = first?.stepLabel ?? timeline.roundTitle;
-    actionText = '준비!';
+    actionText = t('drill.snapshot.ready');
     detail = timeline.roundTitle;
     badge = null;
     if (first) {
@@ -904,8 +929,8 @@ export function getDrillSnapshot(timeline: DrillRoundTimeline, elapsedMs: number
   let segmentRemainingMs: number | null = null;
   if (segment) {
     const span = Math.max(1, segment.endMs - segment.startMs);
-    segmentProgress = Math.max(0, Math.min(1, (t - segment.startMs) / span));
-    segmentRemainingMs = Math.max(0, segment.endMs - t);
+    segmentProgress = Math.max(0, Math.min(1, (ms - segment.startMs) / span));
+    segmentRemainingMs = Math.max(0, segment.endMs - ms);
     stepLabel = segment.label;
     badge = segment.badge;
     setIndex = segment.setIndex;

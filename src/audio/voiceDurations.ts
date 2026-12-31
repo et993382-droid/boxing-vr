@@ -12,7 +12,15 @@
  */
 
 import { isCoachId } from '../core/coaches';
+import { getActiveLocale } from '../i18n';
 import type { CoachId, DrillCueKey, MemoryCueKey } from '../core/types';
+import {
+  COACH_COMBO_VOICE_DURATION_MS_EN,
+  COACH_VOICE_LABELS_EN,
+  COACH_VOICE_NAMES_EN,
+  DRILL_CUE_DURATION_MS_EN,
+  MEMORY_CUE_DURATION_MS_EN,
+} from './voiceDurationsEn';
 
 export const DEFAULT_VOICE_COACH_ID: CoachId = 'gwanjang';
 
@@ -315,16 +323,29 @@ function resolveCoachId(coachId?: CoachId | string | null): CoachId {
   return isCoachId(coachId) ? coachId : DEFAULT_VOICE_COACH_ID;
 }
 
+/** 지금 로케일에 맞는 코치 보이스 이름 (ko: Charon / en: Puck …) */
+export function getCoachVoiceName(coachId?: CoachId | string | null): string {
+  const coach = resolveCoachId(coachId);
+  return getActiveLocale() === 'en' ? COACH_VOICE_NAMES_EN[coach] : COACH_VOICE_NAMES[coach];
+}
+
+/** 지금 로케일에 맞는 코치 보이스 톤 라벨 */
+export function getCoachVoiceLabel(coachId?: CoachId | string | null): string {
+  const coach = resolveCoachId(coachId);
+  return getActiveLocale() === 'en' ? COACH_VOICE_LABELS_EN[coach] : COACH_VOICE_LABELS[coach];
+}
+
 /** 실측 녹음 음성이 있는 기본 콤보의 길이(ms). 없으면 undefined (내 콤보). */
 export function getComboVoiceDurationMs(
   comboId: string,
   coachId?: CoachId | string | null,
 ): number | undefined {
   const coach = resolveCoachId(coachId);
-  const pack = COACH_COMBO_VOICE_DURATION_MS[coach] ?? COACH_COMBO_VOICE_DURATION_MS[DEFAULT_VOICE_COACH_ID];
+  const table = getActiveLocale() === 'en' ? COACH_COMBO_VOICE_DURATION_MS_EN : COACH_COMBO_VOICE_DURATION_MS;
+  const pack = table[coach] ?? table[DEFAULT_VOICE_COACH_ID];
   if (!Object.prototype.hasOwnProperty.call(pack, comboId)) {
     if (coach !== DEFAULT_VOICE_COACH_ID) {
-      const def = COACH_COMBO_VOICE_DURATION_MS[DEFAULT_VOICE_COACH_ID];
+      const def = table[DEFAULT_VOICE_COACH_ID];
       return Object.prototype.hasOwnProperty.call(def, comboId) ? def[comboId] : undefined;
     }
     return undefined;
@@ -332,7 +353,7 @@ export function getComboVoiceDurationMs(
   return pack[comboId];
 }
 
-/** 코치별 10초 전 콜아웃 길이(ms) */
+/** 코치별 10초 전 콜아웃 길이(ms) — 클래퍼는 언어 공용이라 한국어 팩 파일을 그대로 쓴다 */
 export function getClapperVoiceDurationMs(coachId?: CoachId | string | null): number {
   const coach = resolveCoachId(coachId);
   return COACH_CLAPPER_VOICE_DURATION_MS[coach] ?? CLAPPER_VOICE_DURATION_MS;
@@ -344,10 +365,11 @@ export function getDrillCueDurationMs(
   cueKey: DrillCueKey | string,
 ): number | undefined {
   const coach = resolveCoachId(coachId);
-  const pack = DRILL_CUE_DURATION_MS[coach] ?? DRILL_CUE_DURATION_MS[DEFAULT_VOICE_COACH_ID];
+  const table = getActiveLocale() === 'en' ? DRILL_CUE_DURATION_MS_EN : DRILL_CUE_DURATION_MS;
+  const pack = table[coach] ?? table[DEFAULT_VOICE_COACH_ID];
   if (Object.prototype.hasOwnProperty.call(pack, cueKey)) return (pack as Record<string, number>)[cueKey];
   if (coach !== DEFAULT_VOICE_COACH_ID) {
-    const def = DRILL_CUE_DURATION_MS[DEFAULT_VOICE_COACH_ID] as Record<string, number>;
+    const def = table[DEFAULT_VOICE_COACH_ID] as Record<string, number>;
     return Object.prototype.hasOwnProperty.call(def, cueKey) ? def[cueKey] : undefined;
   }
   return undefined;
@@ -359,10 +381,11 @@ export function getMemoryCueDurationMs(
   cueKey: MemoryCueKey | string,
 ): number | undefined {
   const coach = resolveCoachId(coachId);
-  const pack = MEMORY_CUE_DURATION_MS[coach] ?? MEMORY_CUE_DURATION_MS[DEFAULT_VOICE_COACH_ID];
+  const table = getActiveLocale() === 'en' ? MEMORY_CUE_DURATION_MS_EN : MEMORY_CUE_DURATION_MS;
+  const pack = table[coach] ?? table[DEFAULT_VOICE_COACH_ID];
   if (Object.prototype.hasOwnProperty.call(pack, cueKey)) return (pack as Record<string, number>)[cueKey];
   if (coach !== DEFAULT_VOICE_COACH_ID) {
-    const def = MEMORY_CUE_DURATION_MS[DEFAULT_VOICE_COACH_ID] as Record<string, number>;
+    const def = table[DEFAULT_VOICE_COACH_ID] as Record<string, number>;
     return Object.prototype.hasOwnProperty.call(def, cueKey) ? def[cueKey] : undefined;
   }
   return undefined;

@@ -20,6 +20,7 @@ import type { CoachId, Combo, Session } from '../core/types';
 import type { SyncedDataPatch } from '../core/storage';
 import type { EntitlementStatus } from '../core/entitlement';
 import type { CloudSyncController } from '../sync/useCloudSync';
+import { t } from '../i18n';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, SectionHeader } from './components';
 import { AccountSyncCard } from './AccountSyncCard';
 
@@ -63,8 +64,8 @@ function WeekBarChart({ days, mode, width }: { days: RecentDay[]; mode: ChartMod
           : mode === 'rounds'
             ? `${val}R`
             : val < 60
-              ? `${val}초`
-              : `${Math.round(val / 60)}분`;
+              ? t('history.chart.secondsValue', { val })
+              : t('history.chart.minutesValue', { val: Math.round(val / 60) });
         return (
           <React.Fragment key={day.dateKey}>
             {active ? (
@@ -98,7 +99,7 @@ function WeekBarChart({ days, mode, width }: { days: RecentDay[]; mode: ChartMod
               fill={colors.textFaint}
               textAnchor="middle"
             >
-              {day.dayOfMonth}일
+              {t('date.dayOfMonth', { day: day.dayOfMonth })}
             </SvgText>
           </React.Fragment>
         );
@@ -128,17 +129,17 @@ export function HistoryScreen({
   const hasSessions = sessions.length > 0;
 
   const confirmReset = () => {
-    Alert.alert('기록 초기화', '모든 운동 기록을 삭제할까요?\n삭제한 기록은 되돌릴 수 없어요.', [
-      { text: '취소', style: 'cancel' },
-      { text: '삭제', style: 'destructive', onPress: onResetHistory },
+    Alert.alert(t('history.resetTitle'), t('history.resetMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('common.delete'), style: 'destructive', onPress: onResetHistory },
     ]);
   };
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Text style={styles.kicker}>기록</Text>
-      <Text style={styles.title}>쌓여가는 라운드</Text>
-      <Text style={styles.subtitle}>운동을 마칠 때마다 자동으로 저장돼요.</Text>
+      <Text style={styles.kicker}>{t('history.kicker')}</Text>
+      <Text style={styles.title}>{t('history.title')}</Text>
+      <Text style={styles.subtitle}>{t('history.subtitle')}</Text>
 
       {/* 클라우드 로그인 · 동기화 (미설정이면 로컬 저장 모드 안내) */}
       <AccountSyncCard
@@ -151,24 +152,24 @@ export function HistoryScreen({
 
       {/* 2×2 요약 지표 */}
       <View style={styles.metricRow}>
-        <MetricCard label="누적 라운드" value={`${summary.totalRounds}`} unit="R" icon="podium-outline" />
+        <MetricCard label={t('history.metric.totalRounds')} value={`${summary.totalRounds}`} unit="R" icon="podium-outline" />
         <MetricCard
-          label="총 운동 시간"
+          label={t('history.metric.totalTime')}
           value={formatDuration(summary.totalDurationSec)}
           icon="time-outline"
         />
       </View>
       <View style={[styles.metricRow, { marginTop: spacing.sm }]}>
         <MetricCard
-          label="추정 소모 칼로리"
+          label={t('history.metric.calories')}
           value={`${summary.totalCalories}`}
           unit="kcal"
           icon="flame-outline"
         />
         <MetricCard
-          label="최장 스트릭"
+          label={t('history.metric.longestStreak')}
           value={`${summary.longestStreak}`}
-          unit="일"
+          unit={t('history.metric.streakUnit')}
           icon="trophy-outline"
           accent={colors.accent}
         />
@@ -180,9 +181,9 @@ export function HistoryScreen({
           <Card style={styles.chartCard}>
             <View style={styles.chartHead}>
               <View>
-                <Text style={styles.chartTitle}>최근 7일</Text>
+                <Text style={styles.chartTitle}>{t('history.chart.title')}</Text>
                 <Text style={styles.chartSub}>
-                  {mode === 'rounds' ? '완료한 라운드 수' : '운동한 시간'}
+                  {mode === 'rounds' ? t('history.chart.subRounds') : t('history.chart.subTime')}
                 </Text>
               </View>
               <View style={styles.modeToggle}>
@@ -192,7 +193,7 @@ export function HistoryScreen({
                   accessibilityState={{ selected: mode === 'rounds' }}
                   style={[styles.modeBtn, mode === 'rounds' && styles.modeBtnActive]}
                 >
-                  <Text style={[styles.modeText, mode === 'rounds' && styles.modeTextActive]}>라운드</Text>
+                  <Text style={[styles.modeText, mode === 'rounds' && styles.modeTextActive]}>{t('history.chart.rounds')}</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setMode('time')}
@@ -200,7 +201,7 @@ export function HistoryScreen({
                   accessibilityState={{ selected: mode === 'time' }}
                   style={[styles.modeBtn, mode === 'time' && styles.modeBtnActive]}
                 >
-                  <Text style={[styles.modeText, mode === 'time' && styles.modeTextActive]}>시간</Text>
+                  <Text style={[styles.modeText, mode === 'time' && styles.modeTextActive]}>{t('history.chart.time')}</Text>
                 </Pressable>
               </View>
             </View>
@@ -211,8 +212,8 @@ export function HistoryScreen({
 
           {/* 최근 세션 */}
           <SectionHeader
-            title="최근 세션"
-            subtitle={`총 ${sessions.length}개`}
+            title={t('history.sessions.title')}
+            subtitle={t('history.sessions.subtitle', { count: sessions.length })}
             style={{ marginTop: spacing.xxl }}
           />
           {sessions.slice(0, 30).map((s) => (
@@ -230,13 +231,13 @@ export function HistoryScreen({
                     {s.routineName}
                   </Text>
                   <Chip
-                    label={s.completed ? '완주' : '중단'}
+                    label={s.completed ? t('history.session.completed') : t('history.session.stopped')}
                     tone={s.completed ? 'accentSoft' : 'neutral'}
                   />
                 </View>
                 <Text style={styles.sessionDate}>{formatSessionDate(s.startedAt)}</Text>
                 <Text style={styles.sessionMeta} numberOfLines={1}>
-                  {s.drillId ? (isMemoryDrillId(s.drillId) ? '암기 드릴 · ' : '드릴 · ') : ''}
+                  {s.drillId ? (isMemoryDrillId(s.drillId) ? t('history.session.memoryPrefix') : t('history.session.drillPrefix')) : ''}
                   {s.rounds}/{s.totalPlannedRounds}R · {formatClockShort(s.durationSec)} ·{' '}
                   {s.calories}kcal{s.punches > 0 ? ` · 🥊 ${s.punches}` : ''}
                 </Text>
@@ -244,11 +245,11 @@ export function HistoryScreen({
             </View>
           ))}
           {sessions.length > 30 ? (
-            <Text style={styles.moreText}>최근 30개만 표시하고 있어요 (전체 {sessions.length}개)</Text>
+            <Text style={styles.moreText}>{t('history.more', { count: sessions.length })}</Text>
           ) : null}
 
           <AppButton
-            label="기록 초기화"
+            label={t('history.resetBtn')}
             variant="danger"
             icon="trash-outline"
             small
@@ -262,12 +263,10 @@ export function HistoryScreen({
           <View style={styles.emptyIcon}>
             <Ionicons name="stats-chart-outline" size={30} color={colors.accent} />
           </View>
-          <Text style={styles.emptyTitle}>아직 기록이 없어요</Text>
-          <Text style={styles.emptyDesc}>
-            첫 라운드를 완주하면 여기에 기록이 쌓여요.{'\n'}오늘 한 라운드부터 가볍게 시작해 보세요.
-          </Text>
+          <Text style={styles.emptyTitle}>{t('history.emptyTitle')}</Text>
+          <Text style={styles.emptyDesc}>{t('history.emptyDesc')}</Text>
           <AppButton
-            label="빠른 시작 하러 가기"
+            label={t('history.emptyBtn')}
             variant="primary"
             icon="flame-outline"
             onPress={onGoHome}

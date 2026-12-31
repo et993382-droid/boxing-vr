@@ -7,6 +7,7 @@
  */
 
 import { ComboCalloutController } from './comboCallout';
+import { t, translate } from '../i18n';
 import type { ComboPicker } from './comboPicker';
 import type { CoachId, Level, TimerConfig, TimerMode } from './types';
 
@@ -23,6 +24,42 @@ export const FREE_SHADOW_PHASE_CUES = {
   paused: '일시정지 — 계속하기를 누르면 이어집니다.',
   finished: '오늘 훈련 완료! 수고했어요.',
 } as const;
+
+/** 현재 로케일의 자율 쉐도우 루틴명 ('자율 쉐도우' / 'Free Shadow') */
+export function getFreeShadowRoutineName(): string {
+  return t('freeShadow.routineName');
+}
+
+/** 현재 로케일의 코치 트레이닝 루틴명 */
+export function getCoachTrainingRoutineName(): string {
+  return t('freeShadow.coachTrainingName');
+}
+
+/** 현재 로케일의 자율 쉐도우 배지 문구 */
+export function getFreeShadowBadgeText(): string {
+  return t('freeShadow.badgeText');
+}
+
+/** 현재 로케일의 자율 모드 페이즈 안내 문구 */
+export function getFreeShadowPhaseCues(): {
+  idle: string;
+  ready: string;
+  round: string;
+  clapper: string;
+  rest: string;
+  paused: string;
+  finished: string;
+} {
+  return {
+    idle: t('freeShadow.hint'),
+    ready: t('freeShadow.cue.ready'),
+    round: t('freeShadow.cue.round'),
+    clapper: t('freeShadow.cue.clapper'),
+    rest: t('freeShadow.cue.rest'),
+    paused: t('freeShadow.cue.paused'),
+    finished: t('freeShadow.cue.finished'),
+  };
+}
 
 /** 저장/입력값에서 모드를 방어적으로 해석한다. 'free' · 'drill' 이 아니면 기본 코치 모드. */
 export function resolveTimerMode(value: unknown): TimerMode {
@@ -89,14 +126,18 @@ export function nextRoutineNameAfterConfigChange(params: {
   configChanged: boolean;
 }): string {
   const { currentName, prevMode, nextMode, configChanged } = params;
-  if (nextMode === 'free') return FREE_SHADOW_ROUTINE_NAME;
+  if (nextMode === 'free') return getFreeShadowRoutineName();
   if (nextMode === 'drill') return currentName;
-  if (prevMode === 'free' || prevMode === 'drill') return COACH_TRAINING_ROUTINE_NAME;
+  if (prevMode === 'free' || prevMode === 'drill') return getCoachTrainingRoutineName();
   if (!configChanged) return currentName;
-  return currentName.endsWith('커스텀') ? currentName : `${currentName} 커스텀`;
+  const suffix = t('freeShadow.customSuffix');
+  return currentName.endsWith(suffix) ? currentName : `${currentName} ${suffix}`;
 }
 
-/** 기록에 남은 세션 이름이 자율 모드인지 (스키마 변경 없이 루틴명으로 구분) */
+/** 기록에 남은 세션 이름이 자율 모드인지 (스키마 변경 없이 루틴명으로 구분 — 한국어·영어 이름 모두 인식) */
 export function isFreeShadowRoutineName(name: string | null | undefined): boolean {
-  return typeof name === 'string' && name.startsWith(FREE_SHADOW_ROUTINE_NAME);
+  return (
+    typeof name === 'string' &&
+    (name.startsWith(FREE_SHADOW_ROUTINE_NAME) || name.startsWith(translate('en', 'freeShadow.routineName')))
+  );
 }

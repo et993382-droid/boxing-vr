@@ -49,6 +49,9 @@ import {
 } from './src/core/entitlement';
 import { useCloudSync } from './src/sync/useCloudSync';
 import { useEntitlement } from './src/entitlement/useEntitlement';
+import { t, setLanguageOverride } from './src/i18n';
+import { useLocale } from './src/i18n/useI18n';
+import { loadLanguageOverride } from './src/storage/languageStorage';
 
 type PendingAction =
   | { type: 'routine'; routine: Routine }
@@ -64,6 +67,8 @@ interface GateState {
 }
 
 export default function App() {
+  // 활성 로케일 구독 — 오버라이드가 바뀌면 App 과 화면 전체가 다시 렌더된다.
+  useLocale();
   const { data, loaded, actions } = useAppData();
   const [tab, setTab] = useState<TabKey>('home');
   const [timerRequest, setTimerRequest] = useState<TimerRequest | null>(null);
@@ -93,9 +98,12 @@ export default function App() {
   const [gate, setGate] = useState<GateState | null>(null);
   const pendingRef = useRef<PendingAction | null>(null);
 
-  // 앱 시작: 오디오 모드 설정 + 4종 WAV preload (플레이어는 지연 생성)
+  // 앱 시작: 오디오 모드 설정 + 4종 WAV preload (플레이어는 지연 생성) + 저장된 언어 오버라이드 복원
   useEffect(() => {
     void soundEngine.init().catch((err) => console.warn('[App] sound init failed', err));
+    void loadLanguageOverride()
+      .then((value) => setLanguageOverride(value))
+      .catch(() => undefined);
     return () => {
       stopVoiceCallout();
       coachVoicePlayer.dispose();
@@ -265,14 +273,14 @@ export default function App() {
       return;
     }
     pendingRef.current = { type: 'freeShadow' };
-    openGate('login', '자율 쉐도우');
+    openGate('login', t('gate.freeShadowFeature'));
   }, [openFreeShadow, openGate]);
 
   const handleOpenProMenu = useCallback(() => {
     const access = resolveProMenuAccess(ctxRef.current);
     if (access === 'login_required') {
       pendingRef.current = { type: 'proMenu' };
-      openGate('login', '원투레이너 Pro · 회원 영수증 인증');
+      openGate('login', t('gate.proGateFeature'));
       return;
     }
     pendingRef.current = null;
@@ -360,7 +368,7 @@ export default function App() {
   const handleLockedFreeShadow = useCallback(
     (access: AccessLevel) => {
       pendingRef.current = null;
-      openGate(access === 'pro_required' ? 'pro' : 'login', '자율 쉐도우');
+      openGate(access === 'pro_required' ? 'pro' : 'login', t('gate.freeShadowFeature'));
     },
     [openGate],
   );

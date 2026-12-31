@@ -14,6 +14,7 @@ import { DRILLS, type DrillDefinition } from '../core/drills';
 import type { DrillId, Level } from '../core/types';
 import { AccessLockBadge, Card, Chip, CoachAvatar, type IconName } from './components';
 import type { AccessLevel } from '../core/entitlement';
+import { t } from '../i18n';
 
 export interface DrillCardsProps {
   variant?: 'full' | 'compact';
@@ -41,7 +42,7 @@ export function DrillCards({ variant = 'full', selectedDrillId, onSelect, getAcc
               key={drill.id}
               onPress={() => onSelect(drill)}
               accessibilityRole="button"
-              accessibilityLabel={`${drill.name} 드릴 선택`}
+              accessibilityLabel={t('drillCards.selectA11y', { name: drill.name })}
               accessibilityState={{ selected }}
               style={({ pressed }) => [
                 styles.compactCard,
@@ -70,7 +71,7 @@ export function DrillCards({ variant = 'full', selectedDrillId, onSelect, getAcc
                 <View style={styles.compactMetaRow}>
                   <CoachAvatar coachId={coach.id} size={14} />
                   <Text style={styles.compactMeta} numberOfLines={1}>
-                    {coach.name} 추천 · {drill.compositionBadge}
+                    {t('combo.recommendedBy', { coach: coach.name })} · {drill.compositionBadge}
                   </Text>
                 </View>
               </View>
@@ -95,7 +96,7 @@ export function DrillCards({ variant = 'full', selectedDrillId, onSelect, getAcc
           <Card
             key={drill.id}
             onPress={() => onSelect(drill)}
-            accessibilityLabel={`${drill.name} 드릴 시작`}
+            accessibilityLabel={t('drillCards.startA11y', { name: drill.name })}
             style={styles.fullCard}
           >
             <View style={styles.fullTop}>
@@ -113,7 +114,7 @@ export function DrillCards({ variant = 'full', selectedDrillId, onSelect, getAcc
                 <View style={styles.fullCoachRow}>
                   <CoachAvatar coachId={coach.id} size={18} />
                   <Text style={styles.fullCoachText} numberOfLines={1}>
-                    {coach.name} 추천 · {coach.style}
+                    {t('combo.recommendedBy', { coach: coach.name })} · {coach.style}
                   </Text>
                 </View>
               </View>
@@ -127,7 +128,7 @@ export function DrillCards({ variant = 'full', selectedDrillId, onSelect, getAcc
               <View style={styles.fullStart}>
                 <Ionicons name={access === 'open' ? 'play' : 'lock-closed'} size={12} color={colors.accentText} />
                 <Text style={styles.fullStartText}>
-                  {access === 'open' ? '시작' : access === 'pro_required' ? 'Pro' : '로그인'}
+                  {access === 'open' ? t('common.start') : access === 'pro_required' ? t('common.pro') : t('common.login')}
                 </Text>
               </View>
             </View>

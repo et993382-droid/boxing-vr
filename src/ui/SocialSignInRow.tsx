@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { radius, spacing } from '../theme';
 import type { SocialProvider } from '../auth/oauth';
+import { t } from '../i18n';
 
 export interface SocialSignInRowProps {
   syncing: boolean;
@@ -22,26 +23,26 @@ export function SocialSignInRow({ syncing, onSignIn, naverEnabled }: SocialSignI
         onPress={() => onSignIn('Google')}
         disabled={syncing}
         accessibilityRole="button"
-        accessibilityLabel="Google로 시작"
+        accessibilityLabel={t('auth.startGoogle')}
         accessibilityState={{ disabled: syncing }}
         style={({ pressed }) => [styles.providerBtn, styles.googleBtn, pressed && styles.pressed, syncing && styles.disabled]}
       >
         <Ionicons name="logo-google" size={14} color="#1F1F1F" />
         <Text style={[styles.providerText, { color: '#1F1F1F' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
-          Google로 시작
+          {t('auth.startGoogle')}
         </Text>
       </Pressable>
       <Pressable
         onPress={() => onSignIn('Kakao')}
         disabled={syncing}
         accessibilityRole="button"
-        accessibilityLabel="카카오로 시작"
+        accessibilityLabel={t('auth.startKakao')}
         accessibilityState={{ disabled: syncing }}
         style={({ pressed }) => [styles.providerBtn, styles.kakaoBtn, pressed && styles.pressed, syncing && styles.disabled]}
       >
         <Ionicons name="chatbubble-ellipses" size={14} color="#191600" />
         <Text style={[styles.providerText, { color: '#191600' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
-          카카오로 시작
+          {t('auth.startKakao')}
         </Text>
       </Pressable>
       {naverEnabled ? (
@@ -49,13 +50,13 @@ export function SocialSignInRow({ syncing, onSignIn, naverEnabled }: SocialSignI
           onPress={() => onSignIn('Naver')}
           disabled={syncing}
           accessibilityRole="button"
-          accessibilityLabel="네이버로 시작"
+          accessibilityLabel={t('auth.startNaver')}
           accessibilityState={{ disabled: syncing }}
           style={({ pressed }) => [styles.providerBtn, styles.naverBtn, pressed && styles.pressed, syncing && styles.disabled]}
         >
           <Text style={styles.naverLogo}>N</Text>
           <Text style={[styles.providerText, { color: '#FFFFFF' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>
-            네이버로 시작
+            {t('auth.startNaver')}
           </Text>
         </Pressable>
       ) : null}

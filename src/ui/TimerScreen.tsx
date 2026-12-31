@@ -28,8 +28,8 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { Accelerometer } from 'expo-sensors';
 import { colors, radius, spacing } from '../theme';
 import { getCoach, pickCoachLine } from '../core/coaches';
-import { LEVEL_LABELS, comboCalloutText } from '../core/combos';
-import { COACH_VOICE_NAMES } from '../audio/voiceDurations';
+import { comboCalloutText, getLevelLabel } from '../core/combos';
+import { getCoachVoiceName } from '../audio/voiceDurations';
 import {
   DRILLS,
   DrillEngine,
@@ -57,10 +57,10 @@ import {
   type MemoryDrillSnapshot,
 } from '../core/memoryDrills';
 import { createComboPicker } from '../core/comboPicker';
-import { ComboCalloutController, LEVEL_TEMPO_PROFILE } from '../core/comboCallout';
+import { ComboCalloutController, LEVEL_TEMPO_PROFILE, getTempoLabel } from '../core/comboCallout';
 import { buildSession, shouldRecordSession } from '../core/metrics';
 import { PunchDetector } from '../core/punchDetector';
-import { QUICK_ROUTINES } from '../core/routines';
+import { getQuickRoutines } from '../core/routines';
 import {
   createTimerState,
   finishTimer,
@@ -82,9 +82,9 @@ import {
   type TimerState,
 } from '../core/timerMachine';
 import {
-  FREE_SHADOW_BADGE_TEXT,
-  FREE_SHADOW_PHASE_CUES,
   createRoundCalloutController,
+  getFreeShadowBadgeText,
+  getFreeShadowPhaseCues,
   isFreeShadowConfig,
   nextRoutineNameAfterConfigChange,
   shouldAnnounceCoachVoice,
@@ -100,6 +100,7 @@ import {
 } from '../audio/voicePlayer';
 import { trackWorkoutComplete, trackWorkoutStart } from '../analytics/ga4';
 import { SESSION_SAVE_BANNER_COPY, type AccessLevel } from '../core/entitlement';
+import { t } from '../i18n';
 import { AppButton, Card, Chip, CoachAvatar, MetricCard, ToggleButton } from './components';
 import { TimerConfigModal } from './TimerConfigModal';
 import { DrillCards } from './DrillCards';
@@ -156,7 +157,6 @@ export interface TimerScreenProps {
   maxRounds?: number;
 }
 
-const DEFAULT_ROUTINE = QUICK_ROUTINES[0];
 
 /** 훈련 중에만 화면 꺼짐을 막는 헬퍼 컴포넌트 */
 function KeepAwakeActive() {
@@ -178,9 +178,10 @@ export function TimerScreen(props: TimerScreenProps) {
   const { width } = useWindowDimensions();
 
   // ---- 타이머 & 세션 메타 -------------------------------------------------
+  const defaultRoutine = getQuickRoutines()[0];
   const [meta, setMeta] = useState<{ routineName: string; level: Level; drillId?: DrillId }>({
-    routineName: DEFAULT_ROUTINE.name,
-    level: DEFAULT_ROUTINE.level,
+    routineName: defaultRoutine.name,
+    level: defaultRoutine.level,
   });
   const metaRef = useRef(meta);
   metaRef.current = meta;
@@ -198,7 +199,7 @@ export function TimerScreen(props: TimerScreenProps) {
   const [hintVisible, setHintVisible] = useState(false);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [timer, setTimer] = useState<TimerState>(() => createTimerState(DEFAULT_ROUTINE.config));
+  const [timer, setTimer] = useState<TimerState>(() => createTimerState(getQuickRoutines()[0].config));
   const timerRef = useRef(timer);
   const setTimerBoth = useCallback((next: TimerState) => {
     timerRef.current = next;
@@ -413,8 +414,8 @@ export function TimerScreen(props: TimerScreenProps) {
             const nextKind = resolveMemoryRoundKind(cfg.memoryRoundKinds, nextRound);
             setCueText(
               nextKind === 'signal'
-                ? `다음 ${nextRound}R — 암기 테스트! 외운 시퀀스를 떠올려 — 신호만 울려요.`
-                : `다음 ${nextRound}R — 가이드! 코치 목소리로 한 번 더 익혀요.`,
+                ? t('timer.restNextRoundSignal', { round: nextRound })
+                : t('timer.restNextRoundGuide', { round: nextRound }),
             );
           } else if (!isFree) {
             setCueText(pickCoachLine(coachNow.restTips, ev.round - 1));
@@ -426,14 +427,14 @@ export function TimerScreen(props: TimerScreenProps) {
           if (isDrillConfig(cfg)) break;
           soundEngine.play('clapper_10s');
           soundEngine.haptic('medium');
-          if (!isFree) setCueText('10초 남았어요! 마무리!');
+          if (!isFree) setCueText(t('timer.clapperCue'));
           if (shouldAnnounceCoachVoice(cfg.mode, s.voiceEnabled)) announceClapperCallout(s.selectedCoachId);
           break;
         }
         case 'finished': {
           soundEngine.play('bell_end');
           soundEngine.haptic('success');
-          if (!isFree) setCueText('오늘 훈련 완료! 수고했어요.');
+          if (!isFree) setCueText(t('timer.finishedCue'));
           break;
         }
         default:
@@ -626,7 +627,7 @@ export function TimerScreen(props: TimerScreenProps) {
       sessionStartedAtRef.current = new Date();
       const tr = startTimer(base);
       setTimerBoth(tr.state);
-      setCueText('곧 시작합니다 — 가드 올리고!');
+      setCueText(t('timer.readyCue'));
       handleEventsRef.current(tr.events);
     } else {
       setTimerBoth(base);
@@ -665,9 +666,9 @@ export function TimerScreen(props: TimerScreenProps) {
     };
 
     if (isActiveTimer(timerRef.current)) {
-      Alert.alert('새 루틴 시작', '진행 중인 훈련을 멈추고 새 루틴을 시작할까요?', [
-        { text: '취소', style: 'cancel' },
-        { text: '새로 시작', style: 'destructive', onPress: applyRequest },
+      Alert.alert(t('timer.newRoutineTitle'), t('timer.newRoutineMessage'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('timer.newRoutineConfirm'), style: 'destructive', onPress: applyRequest },
       ]);
     } else {
       applyRequest();
@@ -801,7 +802,7 @@ export function TimerScreen(props: TimerScreenProps) {
     sessionStartedAtRef.current = new Date();
     const tr = startTimer(timerRef.current);
     setTimerBoth(tr.state);
-    setCueText('곧 시작합니다 — 가드 올리고!');
+    setCueText(t('timer.readyCue'));
     handleEventsRef.current(tr.events);
   };
 
@@ -850,10 +851,10 @@ export function TimerScreen(props: TimerScreenProps) {
   const handleStop = () => {
     const cur = timerRef.current;
     if (!isActiveTimer(cur)) return;
-    Alert.alert('훈련 종료', '지금 훈련을 종료할까요?', [
-      { text: '계속하기', style: 'cancel' },
+    Alert.alert(t('timer.stopTitle'), t('timer.stopMessage'), [
+      { text: t('common.keepGoing'), style: 'cancel' },
       {
-        text: '종료',
+        text: t('timer.stopConfirm'),
         style: 'destructive',
         onPress: () => {
           stopVoiceCallout();
@@ -1101,17 +1102,18 @@ export function TimerScreen(props: TimerScreenProps) {
       : null;
 
   // 자율 모드 안내 문구 — 코치 대사 대신 상태에 맞는 중립 문구만 보여 준다.
-  let freeCue: string = FREE_SHADOW_PHASE_CUES.idle;
+  const freePhaseCues = getFreeShadowPhaseCues();
+  let freeCue: string = freePhaseCues.idle;
   if (timer.paused && isActiveTimer(timer)) {
-    freeCue = FREE_SHADOW_PHASE_CUES.paused;
+    freeCue = freePhaseCues.paused;
   } else if (timer.status === 'ready') {
-    freeCue = FREE_SHADOW_PHASE_CUES.ready;
+    freeCue = freePhaseCues.ready;
   } else if (timer.status === 'round') {
-    freeCue = timer.clapperFired ? FREE_SHADOW_PHASE_CUES.clapper : FREE_SHADOW_PHASE_CUES.round;
+    freeCue = timer.clapperFired ? freePhaseCues.clapper : freePhaseCues.round;
   } else if (timer.status === 'rest') {
-    freeCue = FREE_SHADOW_PHASE_CUES.rest;
+    freeCue = freePhaseCues.rest;
   } else if (timer.status === 'finished') {
-    freeCue = FREE_SHADOW_PHASE_CUES.finished;
+    freeCue = freePhaseCues.finished;
   }
 
   const ringSize = Math.min(width - 72, 292);
@@ -1131,17 +1133,21 @@ export function TimerScreen(props: TimerScreenProps) {
       ? colors.danger
       : colors.accent;
 
-  const badgeText = isSummary ? '완료' : phaseLabel(timer.status, timer.paused);
+  const badgeText = isSummary ? t('phase.finished') : phaseLabel(timer.status, timer.paused);
   const badgeIsDanger = !isSummary && !timer.paused && timer.status === 'rest';
   const badgeIsAccent = isSummary || (!timer.paused && (timer.status === 'ready' || timer.status === 'round' || timer.status === 'finished'));
 
   let subInfo = '';
   if (isSummary) {
-    subInfo = `${summary!.routineName} · 기록 저장됨`;
+    subInfo = t('timer.sub.saved', { name: summary!.routineName });
   } else if (isIdle) {
-    subInfo = `${timer.config.rounds}라운드${timer.config.sets > 1 ? ` × ${timer.config.sets}세트` : ''} · 휴식 ${timer.config.restSec}초`;
+    subInfo = t('timer.sub.idle', {
+      rounds: timer.config.rounds,
+      sets: timer.config.sets > 1 ? t('timer.sub.idleSets', { sets: timer.config.sets }) : '',
+      rest: timer.config.restSec,
+    });
   } else if (timer.status === 'ready') {
-    subInfo = '곧 시작합니다';
+    subInfo = t('timer.sub.startingSoon');
   } else if (timer.status === 'round') {
     if (isMemoryDrill && memorySnap) {
       subInfo = memorySnap.roundTitle;
@@ -1150,11 +1156,11 @@ export function TimerScreen(props: TimerScreenProps) {
     } else {
       subInfo =
         info.sets > 1
-          ? `세트 ${info.set}/${info.sets} · 라운드 ${info.roundInSet}/${info.roundsPerSet}`
-          : `라운드 ${info.round} / ${info.totalRounds}`;
+          ? t('timer.sub.setRound', { set: info.set, sets: info.sets, round: info.roundInSet, rounds: info.roundsPerSet })
+          : t('timer.sub.round', { round: info.round, total: info.totalRounds });
     }
   } else if (timer.status === 'rest') {
-    subInfo = `다음 라운드 ${info.round + 1} / ${info.totalRounds}`;
+    subInfo = t('timer.sub.nextRound', { next: info.round + 1, total: info.totalRounds });
   }
 
   const canConfigure = timer.status === 'idle' && !summary;
@@ -1167,7 +1173,9 @@ export function TimerScreen(props: TimerScreenProps) {
           {/* 헤더 */}
           <View style={styles.header}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.headerKicker}>{isFree ? '자율 타이머' : isMemoryDrill ? '암기 드릴' : isDrill ? '복싱 드릴' : '실전 훈련'}</Text>
+              <Text style={styles.headerKicker}>
+                {isFree ? t('timer.header.free') : isMemoryDrill ? t('timer.header.memory') : isDrill ? t('timer.header.drill') : t('timer.header.coach')}
+              </Text>
               <Text style={styles.headerTitle} numberOfLines={1}>
                 {meta.routineName}
               </Text>
@@ -1176,7 +1184,7 @@ export function TimerScreen(props: TimerScreenProps) {
                   <View style={styles.modeBadge}>
                     <Ionicons name="mic-off" size={12} color={colors.accent} />
                     <Text style={styles.modeBadgeText} numberOfLines={1}>
-                      {FREE_SHADOW_BADGE_TEXT}
+                      {getFreeShadowBadgeText()}
                     </Text>
                   </View>
                 ) : (
@@ -1184,7 +1192,7 @@ export function TimerScreen(props: TimerScreenProps) {
                     <CoachAvatar coachId={selectedCoachId} size={20} />
                     <Text style={styles.headerCoachText} numberOfLines={1}>
                       {isDrill
-                        ? `${coach.name} · ${COACH_VOICE_NAMES[selectedCoachId]}`
+                        ? `${coach.name} · ${getCoachVoiceName(selectedCoachId)}`
                         : `${coach.name} · ${coach.style}`}
                     </Text>
                   </>
@@ -1195,7 +1203,7 @@ export function TimerScreen(props: TimerScreenProps) {
               onPress={() => canConfigure && setConfigModalVisible(true)}
               disabled={!canConfigure}
               accessibilityRole="button"
-              accessibilityLabel="타이머 설정"
+              accessibilityLabel={t('timer.settingsA11y')}
               style={({ pressed }) => [
                 styles.gear,
                 !canConfigure && { opacity: 0.3 },
@@ -1293,7 +1301,7 @@ export function TimerScreen(props: TimerScreenProps) {
                 <View style={styles.comboInfo}>
                   <View style={styles.drillKickerRow}>
                     <Text style={styles.comboKicker} numberOfLines={1}>
-                      {activeDrill?.name ?? '드릴'} · {drillSnap.stepLabel}
+                      {activeDrill?.name ?? t('timer.drillFallback')} · {drillSnap.stepLabel}
                     </Text>
                     {drillSnap.badge ? (
                       <View
@@ -1349,7 +1357,7 @@ export function TimerScreen(props: TimerScreenProps) {
               >
                 <CoachAvatar coachId={selectedCoachId} size={46} />
                 <View style={styles.comboInfo}>
-                  <Text style={styles.comboKicker}>{coach.name} 콤보!</Text>
+                  <Text style={styles.comboKicker}>{t('timer.comboKicker', { coach: coach.name })}</Text>
                   <Text style={styles.comboText} numberOfLines={1} adjustsFontSizeToFit>
                     {comboCalloutText(activeCombo.combo)}
                   </Text>
@@ -1375,12 +1383,12 @@ export function TimerScreen(props: TimerScreenProps) {
           {/* 모드 선택 (대기 중에만) — 코치 콤보 ↔ 드릴 ↔ 자율 · 코치 없음 */}
           {canConfigure ? (
             <View style={styles.modeBlock}>
-              <Text style={styles.modeBlockLabel}>모드</Text>
+              <Text style={styles.modeBlockLabel}>{t('timer.modeLabel')}</Text>
               <View style={styles.modeSegment}>
                 <Pressable
                   onPress={() => handleSelectMode('coach')}
                   accessibilityRole="button"
-                  accessibilityLabel="코치 모드"
+                  accessibilityLabel={t('timer.modeCoachA11y')}
                   accessibilityState={{ selected: timer.config.mode === 'coach' }}
                   style={[styles.modeOption, timer.config.mode === 'coach' && styles.modeOptionActive]}
                 >
@@ -1395,13 +1403,13 @@ export function TimerScreen(props: TimerScreenProps) {
                       timer.config.mode === 'coach' && styles.modeOptionTextActive,
                     ]}
                   >
-                    코치
+                    {t('timer.modeCoach')}
                   </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => handleSelectMode('drill')}
                   accessibilityRole="button"
-                  accessibilityLabel="드릴 모드"
+                  accessibilityLabel={t('timer.modeDrillA11y')}
                   accessibilityState={{ selected: isDrill }}
                   style={[styles.modeOption, isDrill && styles.modeOptionActive]}
                 >
@@ -1411,13 +1419,13 @@ export function TimerScreen(props: TimerScreenProps) {
                     color={isDrill ? colors.accentText : colors.textDim}
                   />
                   <Text style={[styles.modeOptionText, isDrill && styles.modeOptionTextActive]}>
-                    드릴
+                    {t('timer.modeDrill')}
                   </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => handleSelectMode('free')}
                   accessibilityRole="button"
-                  accessibilityLabel="자율 쉐도우 — 코치 없음"
+                  accessibilityLabel={t('timer.modeFreeA11y')}
                   accessibilityState={{ selected: isFree }}
                   style={[styles.modeOption, isFree && styles.modeOptionActive]}
                 >
@@ -1427,13 +1435,13 @@ export function TimerScreen(props: TimerScreenProps) {
                     color={isFree ? colors.accentText : colors.textDim}
                   />
                   <Text style={[styles.modeOptionText, isFree && styles.modeOptionTextActive]}>
-                    자율
+                    {t('timer.modeFree')}
                   </Text>
                 </Pressable>
               </View>
               {isDrill ? (
                 <View style={styles.drillPicker}>
-                  <Text style={styles.modeBlockLabel}>드릴 선택</Text>
+                  <Text style={styles.modeBlockLabel}>{t('timer.drillSelect')}</Text>
                   <DrillKindTabs value={drillTab} onChange={setDrillTab} />
                   {drillTab === 'memory' ? (
                     <>
@@ -1442,7 +1450,7 @@ export function TimerScreen(props: TimerScreenProps) {
                           <Text style={styles.dailyActiveEmoji}>📅</Text>
                           <View style={{ flex: 1, marginLeft: spacing.sm }}>
                             <Text style={styles.dailyActiveTitle} numberOfLines={1}>
-                              오늘의 암기 드릴 · {dailyDrill.chipLabel}
+                              {t('timer.dailyActiveTitle', { chip: dailyDrill.chipLabel })}
                             </Text>
                             <Text style={styles.dailyActiveSeq} numberOfLines={1}>
                               {memorySequenceText(dailyDrill.sequence)}
@@ -1483,7 +1491,7 @@ export function TimerScreen(props: TimerScreenProps) {
           {/* 토글 (자율 모드에서는 코치 음성을 끈다) */}
           <View style={styles.toggleRow}>
             <ToggleButton
-              label="소리"
+              label={t('timer.toggleSound')}
               icon={soundEnabled ? 'volume-high' : 'volume-mute'}
               active={soundEnabled}
               onPress={() => props.onToggleSound(!soundEnabled)}
@@ -1491,7 +1499,7 @@ export function TimerScreen(props: TimerScreenProps) {
             />
             {!isFree ? (
               <ToggleButton
-                label="음성"
+                label={t('timer.toggleVoice')}
                 icon={voiceEnabled ? 'mic' : 'mic-off'}
                 active={voiceEnabled}
                 onPress={() => props.onToggleVoice(!voiceEnabled)}
@@ -1499,7 +1507,7 @@ export function TimerScreen(props: TimerScreenProps) {
               />
             ) : null}
             <ToggleButton
-              label="펀치"
+              label={t('timer.togglePunch')}
               icon="hand-left-outline"
               active={punchCounterEnabled}
               onPress={() => props.onTogglePunchCounter(!punchCounterEnabled)}
@@ -1507,12 +1515,10 @@ export function TimerScreen(props: TimerScreenProps) {
             />
           </View>
           {punchCounterEnabled && running ? (
-            <Text style={styles.punchHint}>
-              가속도계로 펀치를 세는 중 · 폰을 쥐고 쳐 보세요 (현재 {punchCount}회)
-            </Text>
+            <Text style={styles.punchHint}>{t('timer.punchHintCounting', { count: punchCount })}</Text>
           ) : null}
           {punchCounterEnabled && !running && !isIdle && !isSummary ? (
-            <Text style={styles.punchHint}>일시정지 중입니다</Text>
+            <Text style={styles.punchHint}>{t('timer.punchHintPaused')}</Text>
           ) : null}
 
           {/* 하단 컨트롤 / 완료 요약 */}
@@ -1526,51 +1532,53 @@ export function TimerScreen(props: TimerScreenProps) {
                         {summary!.completed
                           ? summary!.drillId
                             ? isMemoryDrillId(summary!.drillId)
-                              ? '암기 드릴 완주!'
-                              : '드릴 완주!'
-                            : '라운드 완주!'
-                          : '훈련 종료'}
+                              ? t('timer.summary.memoryDone')
+                              : t('timer.summary.drillDone')
+                            : t('timer.summary.roundDone')
+                          : t('timer.summary.stopped')}
                       </Text>
                       <Text style={styles.summarySub}>
                         {summary!.routineName} ·{' '}
                         {isFree
-                          ? '코치 없음'
+                          ? t('timer.summary.noCoach')
                           : summary!.drillId
-                            ? `${isMemoryDrillId(summary!.drillId) ? '암기 드릴' : '드릴'} · ${getCoach(summary!.coachId).name}`
+                            ? isMemoryDrillId(summary!.drillId)
+                              ? t('timer.summary.memoryLine', { coach: getCoach(summary!.coachId).name })
+                              : t('timer.summary.drillLine', { coach: getCoach(summary!.coachId).name })
                             : getCoach(summary!.coachId).name}
                       </Text>
                     </View>
                     <View style={styles.savedBadge}>
                       <Ionicons name="checkmark-circle" size={14} color={colors.accent} />
-                      <Text style={styles.savedText}>기록 저장됨</Text>
+                      <Text style={styles.savedText}>{t('timer.savedBadge')}</Text>
                     </View>
                   </View>
                   <View style={styles.summaryGrid}>
                     <View style={styles.summaryRow}>
                       <MetricCard
-                        label="완료 라운드"
+                        label={t('timer.metric.completedRounds')}
                         value={`${summary!.rounds}/${summary!.totalPlannedRounds}`}
                         unit="R"
                         icon="podium-outline"
                         accent={colors.accent}
                       />
                       <MetricCard
-                        label="총 시간"
+                        label={t('timer.metric.totalTime')}
                         value={formatClock(summary!.durationSec * 1000)}
                         icon="time-outline"
                       />
                     </View>
                     <View style={styles.summaryRow}>
                       <MetricCard
-                        label="추정 칼로리"
+                        label={t('timer.metric.estCalories')}
                         value={`${summary!.calories}`}
                         unit="kcal"
                         icon="flame-outline"
                       />
                       <MetricCard
-                        label="펀치 수"
+                        label={t('timer.metric.punches')}
                         value={summary!.punches > 0 || punchCounterEnabled ? `${summary!.punches}` : '-'}
-                        unit={summary!.punches > 0 || punchCounterEnabled ? '회' : ''}
+                        unit={summary!.punches > 0 || punchCounterEnabled ? t('common.timesUnit', { n: '' }).trim() : ''}
                         icon="hand-left-outline"
                       />
                     </View>
@@ -1594,14 +1602,14 @@ export function TimerScreen(props: TimerScreenProps) {
                 </Card>
                 <View style={styles.secondaryRow}>
                   <AppButton
-                    label="한 번 더"
+                    label={t('timer.repeat')}
                     variant="primary"
                     icon="refresh-outline"
                     onPress={handleRepeat}
                     style={{ flex: 1 }}
                   />
                   <AppButton
-                    label="홈으로"
+                    label={t('timer.goHome')}
                     variant="secondary"
                     icon="home-outline"
                     onPress={handleGoHome}
@@ -1612,7 +1620,7 @@ export function TimerScreen(props: TimerScreenProps) {
             ) : isIdle ? (
               <>
                 <AppButton
-                  label={isMemoryDrill ? '암기 브리핑 · 시작' : '훈련 시작'}
+                  label={isMemoryDrill ? t('timer.startWithBriefing') : t('timer.startWorkout')}
                   variant="primary"
                   icon="play"
                   onPress={handleStart}
@@ -1620,7 +1628,7 @@ export function TimerScreen(props: TimerScreenProps) {
                 />
                 <View style={styles.secondaryRow}>
                   <AppButton
-                    label="타이머 설정"
+                    label={t('timer.timerSettings')}
                     variant="secondary"
                     icon="settings-outline"
                     onPress={() => setConfigModalVisible(true)}
@@ -1628,7 +1636,7 @@ export function TimerScreen(props: TimerScreenProps) {
                   />
                   {props.onOpenCoach ? (
                     <AppButton
-                      label="코치·콤보"
+                      label={t('timer.coachCombos')}
                       variant="ghost"
                       icon="people-outline"
                       onPress={props.onOpenCoach}
@@ -1640,7 +1648,7 @@ export function TimerScreen(props: TimerScreenProps) {
             ) : (
               <>
                 <AppButton
-                  label={timer.paused ? '계속하기' : '일시정지'}
+                  label={timer.paused ? t('timer.continue') : t('timer.pause')}
                   variant="primary"
                   icon={timer.paused ? 'play' : 'pause'}
                   onPress={handlePauseResume}
@@ -1648,7 +1656,7 @@ export function TimerScreen(props: TimerScreenProps) {
                 />
                 <View style={styles.secondaryRow}>
                   <AppButton
-                    label="건너뛰기"
+                    label={t('timer.skip')}
                     variant="secondary"
                     icon="play-skip-forward"
                     onPress={handleSkip}
@@ -1656,7 +1664,7 @@ export function TimerScreen(props: TimerScreenProps) {
                     style={{ flex: 1 }}
                   />
                   <AppButton
-                    label="종료"
+                    label={t('timer.end')}
                     variant="danger"
                     icon="stop"
                     onPress={handleStop}
@@ -1669,17 +1677,33 @@ export function TimerScreen(props: TimerScreenProps) {
 
           {isIdle ? (
             <Text style={styles.idleHint}>
-              라운드 {timer.config.rounds}개 · {formatClock(timer.config.roundSec * 1000)} 씩 · 휴식{' '}
-              {timer.config.restSec}초
-              {timer.config.sets > 1 ? ` · ${timer.config.sets}세트` : ''}
+              {t('timer.idleHintLine1', {
+                rounds: timer.config.rounds,
+                len: formatClock(timer.config.roundSec * 1000),
+                rest: timer.config.restSec,
+                sets: timer.config.sets > 1 ? t('timer.idleHintSets', { sets: timer.config.sets }) : '',
+              })}
               {'\n'}
               {isFree
-                ? '자율 모드 · 코치 음성·콤보 콜아웃·자막 없이 라운드·휴식 벨만 울려요'
+                ? t('timer.idleHintFree')
                 : isMemoryDrill && activeMemoryDrill
-                  ? `암기 드릴 · ${activeMemoryDrill.sequence.length}수 시퀀스 · 1R 가이드 → 2R 신호만 → 3R 실전 속도 · 보이스 ${COACH_VOICE_NAMES[selectedCoachId]} (${coach.name})`
+                  ? t('timer.idleHintMemory', {
+                      count: activeMemoryDrill.sequence.length,
+                      voice: getCoachVoiceName(selectedCoachId),
+                      coach: coach.name,
+                    })
                   : isDrill
-                    ? `드릴 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} · 보이스 ${COACH_VOICE_NAMES[selectedCoachId]} (${coach.name})`
-                    : `콤보 템포: ${LEVEL_LABELS[meta.level]} · ${LEVEL_TEMPO_PROFILE[meta.level].label} (기본 휴식 ${LEVEL_TEMPO_PROFILE[meta.level].defaultGapSec}초)`}
+                    ? t('timer.idleHintDrill', {
+                        level: getLevelLabel(meta.level),
+                        tempo: getTempoLabel(meta.level),
+                        voice: getCoachVoiceName(selectedCoachId),
+                        coach: coach.name,
+                      })
+                    : t('timer.idleHintCombo', {
+                        level: getLevelLabel(meta.level),
+                        tempo: getTempoLabel(meta.level),
+                        gap: LEVEL_TEMPO_PROFILE[meta.level].defaultGapSec,
+                      })}
             </Text>
           ) : null}
         </View>
