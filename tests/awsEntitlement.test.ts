@@ -25,7 +25,9 @@ const {
   validateReceiptExtraction: (
     extraction: unknown,
     opts: { config: unknown; nowMs: number },
-  ) => { ok: true; value: { merchant: string; matchedKeyword: string; approvedAt: string; amount: number; hash: string } } | { ok: false; code: string };
+  ) =>
+    | { ok: true; value: { merchant: string; matchedKeyword: string | null; matchedBy: string; matchedValue: string; approvedAt: string; amount: number; hash: string } }
+    | { ok: false; code: string };
   verifyReceipt: (
     repo: unknown,
     sub: string,
@@ -120,6 +122,49 @@ describe('영수증 해시 — SHA-256(normalizedMerchant|approvedAt|amount)', (
     expect(codeOf(validateReceiptExtraction({ ...VALID, approvedAt: '2027-02-01' }, { config: CONFIG, nowMs: NOW }))).toBe('RECEIPT_DATE_OUT_OF_RANGE');
     expect(codeOf(validateReceiptExtraction({ ...VALID, amount: '0' }, { config: CONFIG, nowMs: NOW }))).toBe('RECEIPT_AMOUNT_INVALID');
     expect(codeOf(validateReceiptExtraction({ ...VALID, approvedAt: '어제' }, { config: CONFIG, nowMs: NOW }))).toBe('RECEIPT_UNREADABLE');
+  });
+
+  it('실물 OK복싱 영수증(상호 오케이복심 · 02-816-1230 · 99884271 · 양녕로 257) — 상호/전화/가맹점 번호/도로명 주소로 인정, 무관한 매장은 거절', () => {
+    const real = {
+      merchant: '오케이복심',
+      phone: '02-816-1230',
+      merchantNumber: '99884271',
+      address: '서울 동작구 양녕로 257 지하1층(상도1동)',
+      approvedAt: '2026/07/13 17:39:10',
+      amount: '330,000원',
+    };
+    const ok = validateReceiptExtraction(real, { config: CONFIG, nowMs: NOW });
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) throw new Error('expected ok');
+    // CONFIG 는 기본 키워드에 오케이복심 이 없는 사용자 정의 목록 → 키워드는 빗나가고 전화번호로 인정된다
+    expect(ok.value.matchedKeyword).toBeNull();
+    expect(ok.value.matchedBy).toBe('phone');
+    expect(ok.value.approvedAt).toBe('2026-07-13');
+    expect(ok.value.amount).toBe(330000);
+
+    // 기본 설정(코드 기본 키워드)에서는 오케이복심 자체가 키워드로 인정된다
+    const defaultOk = validateReceiptExtraction(real, { config: { ...CONFIG, merchantKeywords: ['OK복싱', '오케이복싱', 'OKBOXING', 'OK BOXING', '오케이복심'] }, nowMs: NOW });
+    expect(defaultOk.ok).toBe(true);
+    if (!defaultOk.ok) throw new Error('expected ok');
+    expect(defaultOk.value.matchedKeyword).toBe('오케이복심');
+
+    const codeOf = (r: unknown) => (r as { code?: string }).code;
+    // 상호가 안 읽히고 전화번호만 하이픈 없이 찍혀도 통과
+    expect(
+      validateReceiptExtraction(
+        { merchant: null, rawText: 'TEL: 028161230', approvedAt: '2026-07-13', amount: 330000 },
+        { config: CONFIG, nowMs: NOW },
+      ).ok,
+    ).toBe(true);
+    // 도시/지역명만 있는 무관한 영수증은 거절
+    expect(
+      codeOf(
+        validateReceiptExtraction(
+          { merchant: '스타벅스 동작점', address: '서울 동작구', approvedAt: '2026-07-13', amount: 5000 },
+          { config: CONFIG, nowMs: NOW },
+        ),
+      ),
+    ).toBe('RECEIPT_MERCHANT_MISMATCH');
   });
 });
 

@@ -548,7 +548,10 @@ test('entitlementConfigFromEnv reads deployment parameters with safe defaults', 
     priceKrw: 4900,
     maxAgeDays: 365,
     minAmountKrw: 0,
-    merchantKeywords: ['OK복싱', '오케이복싱', 'OKBOXING', 'OK BOXING'],
+    merchantKeywords: ['OK복싱', '오케이복싱', 'OKBOXING', 'OK BOXING', '오케이복심'],
+    merchantPhones: ['02-816-1230'],
+    merchantIds: ['99884271'],
+    merchantAddresses: ['양녕로 257'],
   });
   assert.deepEqual(
     entitlementConfigFromEnv({
@@ -556,11 +559,173 @@ test('entitlementConfigFromEnv reads deployment parameters with safe defaults', 
       RECEIPT_MAX_AGE_DAYS: '90',
       RECEIPT_MIN_AMOUNT_KRW: '10000',
       RECEIPT_MERCHANT_KEYWORDS: 'OK복싱, 오케이복싱 ,',
+      RECEIPT_MERCHANT_PHONES: '02-999-0000, 031-111-2222',
+      RECEIPT_MERCHANT_IDS: '12345678',
+      RECEIPT_MERCHANT_ADDRESSES: '테헤란로 1',
     }),
-    { priceKrw: 5900, maxAgeDays: 90, minAmountKrw: 10000, merchantKeywords: ['OK복싱', '오케이복싱'] },
+    {
+      priceKrw: 5900,
+      maxAgeDays: 90,
+      minAmountKrw: 10000,
+      merchantKeywords: ['OK복싱', '오케이복싱'],
+      merchantPhones: ['02-999-0000', '031-111-2222'],
+      merchantIds: ['12345678'],
+      merchantAddresses: ['테헤란로 1'],
+    },
   );
   assert.equal(entitlementConfigFromEnv({ PRO_LIFETIME_PRICE_KRW: 'abc' }).priceKrw, 4900);
   assert.equal(entitlementConfigFromEnv({ RECEIPT_MAX_AGE_DAYS: '0' }).maxAgeDays, 365);
+});
+
+// ---------------------------------------------------------------------------
+// 실물 OK복싱 상도점 영수증(열전사 흐려짐) 매칭 — 상호·전화·가맹점 번호·도로명 주소
+// ---------------------------------------------------------------------------
+const REAL_RECEIPT = {
+  merchant: '오케이복심',
+  phone: '02-816-1230',
+  merchantNumber: '99884271',
+  address: '서울 동작구 양녕로 257 지하1층(상도1동)',
+  approvedAt: '2026/07/13 17:39:10',
+  amount: '330,000원',
+};
+
+test('real OK복싱 receipt (상호 오케이복심 · 02-816-1230 · 99884271 · 양녕로 257) passes validation and grants member_receipt', async () => {
+  const config = entitlementConfigFromEnv({});
+  const ok = validateReceiptExtraction({ ...REAL_RECEIPT }, { config, nowMs: NOW });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.value.matchedKeyword, '오케이복심');
+  assert.equal(ok.value.matchedBy, 'keyword');
+  assert.equal(ok.value.approvedAt, '2026-07-13');
+  assert.equal(ok.value.amount, 330000);
+  assert.equal(
+    ok.value.hash,
+    computeReceiptHash({ merchant: '오케이복심', approvedAt: '2026-07-13', amount: 330000 }),
+  );
+
+  const { handler } = setup({ provider: makeProvider({ ...REAL_RECEIPT }) });
+  const res = await handler(makeEvent({
+    method: 'POST', path: '/entitlement/receipt-verify', sub: SUB_A, body: { imageBase64: JPEG_B64 },
+  }));
+  assert.equal(res.statusCode, 200);
+  const body = parse(res);
+  assert.equal(body.ok, true);
+  assert.equal(body.entitlement.tier, 'member_receipt');
+  assert.deepEqual(body.verification, { merchant: '오케이복심', approvedAt: '2026-07-13', amountKrw: 330000 });
+});
+
+test('phone number identifies the gym with hyphen/spacing variants in OCR text (02-816-1230 · 028161230 · 02 816 1230)', () => {
+  const config = entitlementConfigFromEnv({});
+  for (const rawText of [
+    '상호:알수없음\nTEL:02-816-1230',
+    '상호:알수없음 TEL:028161230',
+    'TEL:02 816 1230\n서울 동작구',
+    'TEL:02.816.1230',
+    'TEL:02 - 816 - 1230\n가맹:11112222',
+    'TEL:02-816-1230 99884271',
+  ]) {
+    const res = validateReceiptExtraction(
+      { merchant: null, rawText, approvedAt: '2026-07-13', amount: 330000 },
+      { config, nowMs: NOW },
+    );
+    assert.equal(res.ok, true, rawText);
+    assert.equal(res.value.matchedBy, 'phone', rawText);
+    assert.equal(res.value.matchedKeyword, null, rawText);
+    // 상호가 안 읽혔으면 일치한 매장 식별자를 해시 키로 쓴다(같은 영수증은 같은 해시)
+    assert.equal(res.value.merchant, 'phone:028161230', rawText);
+  }
+
+  // 상호가 달라도 같은 전화번호면 같은 매장으로 인정된다
+  const withName = validateReceiptExtraction(
+    { merchant: '오케이복싱 상도점', approvedAt: '2026-07-13', amount: 330000 },
+    { config, nowMs: NOW },
+  );
+  assert.equal(withName.ok, true);
+  assert.equal(withName.value.matchedBy, 'keyword');
+});
+
+test('merchant number 99884271 or road address 양녕로 257 alone identify OK복싱 상도점 even when the merchant name is misread', () => {
+  const config = entitlementConfigFromEnv({});
+
+  const byId = validateReceiptExtraction(
+    { merchant: '알수없는상호', rawText: '가맹:99884271', approvedAt: '2026-07-13', amount: 330000 },
+    { config, nowMs: NOW },
+  );
+  assert.equal(byId.ok, true);
+  assert.equal(byId.value.matchedBy, 'merchant_id');
+  assert.equal(byId.value.matchedValue, '99884271');
+  assert.equal(byId.value.matchedKeyword, null);
+  assert.equal(byId.value.merchant, '알수없는상호');
+
+  for (const address of ['서울 동작구 양녕로 257 지하1층(상도1동)', '서울 동작구 양녕로257 지하1층', '양녕로 257']) {
+    const byAddress = validateReceiptExtraction(
+      { merchant: null, address, approvedAt: '2026-07-13', amount: 330000 },
+      { config, nowMs: NOW },
+    );
+    assert.equal(byAddress.ok, true, address);
+    assert.equal(byAddress.value.matchedBy, 'address', address);
+    assert.equal(byAddress.value.matchedKeyword, null, address);
+    assert.equal(byAddress.value.merchant, 'address:양녕로257', address);
+  }
+});
+
+test('unrelated receipts are rejected even when they contain 서울/동작구 or look-alike digits', () => {
+  const config = entitlementConfigFromEnv({});
+  const unrelated = [
+    { merchant: '스타벅스 동작점', address: '서울 동작구', approvedAt: '2026-12-20', amount: 5000 },
+    { merchant: '스타벅스', rawText: '서울 동작구 상도로 123\nTEL:02-816-0000\n가맹:99884270', approvedAt: '2026-12-20', amount: 5000 },
+    { merchant: '편의점 CU', rawText: 'TEL:02-816-12300', approvedAt: '2026-12-20', amount: 5000 },
+    { merchant: '편의점 CU', address: '서울 동작구 양녕로 2570', approvedAt: '2026-12-20', amount: 5000 },
+    { merchant: '편의점 CU', rawText: '서울 동작구 양녕로 25', approvedAt: '2026-12-20', amount: 5000 },
+  ];
+  for (const extraction of unrelated) {
+    const res = validateReceiptExtraction(extraction, { config, nowMs: NOW });
+    assert.equal(res.ok, false, JSON.stringify(extraction));
+    assert.equal(res.code, 'RECEIPT_MERCHANT_MISMATCH', JSON.stringify(extraction));
+  }
+
+  // 예전처럼 상호만 맞으면 통과한다 (기존 동작 유지)
+  const keywordOnly = validateReceiptExtraction(
+    { merchant: 'OK복싱 상도점', approvedAt: '2026-12-20', amount: '150,000원' },
+    { config, nowMs: NOW },
+  );
+  assert.equal(keywordOnly.ok, true);
+  assert.equal(keywordOnly.value.matchedBy, 'keyword');
+});
+
+test('merchant identifier lists are configurable by env and an explicit empty list disables that identifier', () => {
+  const custom = {
+    priceKrw: 4900,
+    maxAgeDays: 365,
+    minAmountKrw: 0,
+    merchantKeywords: ['테스트짐'],
+    merchantPhones: [],
+    merchantIds: [],
+    merchantAddresses: [],
+  };
+  // 명시적 빈 목록이면 기본 식별자(전화·가맹점 번호·주소)로 통과하지 않는다
+  assert.equal(
+    validateReceiptExtraction({ merchant: '오케이복심', phone: '02-816-1230', address: '양녕로 257', rawText: '가맹:99884271', approvedAt: '2026-07-13', amount: 330000 }, { config: custom, nowMs: NOW }).code,
+    'RECEIPT_MERCHANT_MISMATCH',
+  );
+
+  const fromEnv = entitlementConfigFromEnv({
+    RECEIPT_MERCHANT_PHONES: '02-999-0000',
+    RECEIPT_MERCHANT_IDS: '12345678',
+    RECEIPT_MERCHANT_ADDRESSES: '테헤란로 1',
+  });
+  const changed = validateReceiptExtraction(
+    { merchant: '알수없는상호', phone: '02-999-0000', approvedAt: '2026-07-13', amount: 330000 },
+    { config: fromEnv, nowMs: NOW },
+  );
+  assert.equal(changed.ok, true);
+  assert.equal(changed.value.matchedBy, 'phone');
+  // env 로 바꾼 목록에서는 예전 기본 전화번호가 통과하지 않는다
+  assert.equal(
+    validateReceiptExtraction({ merchant: '알수없는상호', phone: '02-816-1230', approvedAt: '2026-07-13', amount: 330000 }, { config: fromEnv, nowMs: NOW }).code,
+    'RECEIPT_MERCHANT_MISMATCH',
+  );
+  // 맨 기본 설정은 여전히 기본 목록을 상속한다
+  assert.deepEqual(entitlementConfigFromEnv({}).merchantPhones, ['02-816-1230']);
 });
 
 // ---------------------------------------------------------------------------
@@ -623,6 +788,74 @@ test('parseTextractExpense + textract adapter extract vendor, date and total fro
   assert.equal(fromEnv.name, 'textract');
 });
 
+test('Textract AnalyzeExpense response for the real OK복싱 receipt keeps phone/address/rawText evidence and passes validation', async () => {
+  const textractResponse = {
+    ExpenseDocuments: [
+      {
+        SummaryFields: [
+          { Type: { Text: 'VENDOR_NAME' }, ValueDetection: { Text: '오케이복심' } },
+          { Type: { Text: 'INVOICE_RECEIPT_DATE' }, ValueDetection: { Text: '07/13/2026' } },
+          { Type: { Text: 'TOTAL' }, ValueDetection: { Text: '330,000' } },
+          { Type: { Text: 'VENDOR_PHONE' }, ValueDetection: { Text: '02-816-1230' } },
+          { Type: { Text: 'VENDOR_ADDRESS' }, ValueDetection: { Text: '서울 동작구 양녕로 257 지하1층(상도1동)' } },
+        ],
+        Blocks: [
+          { BlockType: 'LINE', Text: 'MS신용승인' },
+          { BlockType: 'WORD', Text: '가맹' },
+          { BlockType: 'LINE', Text: '상호:오케이복심' },
+          { BlockType: 'LINE', Text: 'TEL:02-816-1230' },
+          { BlockType: 'LINE', Text: '서울 동작구 양녕로 257 지하1층(상도1동)' },
+          { BlockType: 'LINE', Text: '거래일시: 2026/07/13 17:39:10' },
+          { BlockType: 'LINE', Text: '가맹:99884271' },
+        ],
+      },
+    ],
+  };
+
+  const extraction = parseTextractExpense(textractResponse);
+  assert.equal(extraction.merchant, '오케이복심');
+  assert.equal(extraction.approvedAt, '07/13/2026');
+  assert.equal(extraction.amount, '330,000');
+  assert.equal(extraction.phone, '02-816-1230');
+  assert.equal(extraction.address, '서울 동작구 양녕로 257 지하1층(상도1동)');
+  assert.match(extraction.rawText, /^MS신용승인\n상호:오케이복심\n/);
+  assert.match(extraction.rawText, /가맹:99884271/);
+
+  const provider = createTextractProvider({ analyzeExpense: async () => textractResponse });
+  const out = await provider.verify({ imageBytes: new Uint8Array([0xff, 0xd8, 0xff]), mimeType: 'image/jpeg' });
+  assert.equal(out.ok, true);
+  const checked = validateReceiptExtraction(out.extraction, { config: entitlementConfigFromEnv({}), nowMs: NOW });
+  assert.equal(checked.ok, true);
+  assert.equal(checked.value.approvedAt, '2026-07-13');
+  assert.equal(checked.value.amount, 330000);
+});
+
+test('Textract response whose vendor name is misread is still verified through rawText evidence (phone/merchant id/address)', async () => {
+  const textractResponse = {
+    ExpenseDocuments: [
+      {
+        SummaryFields: [
+          { Type: { Text: 'INVOICE_RECEIPT_DATE' }, ValueDetection: { Text: '07/13/2026' } },
+          { Type: { Text: 'TOTAL' }, ValueDetection: { Text: '330,000' } },
+        ],
+        Blocks: [
+          { BlockType: 'LINE', Text: '상호:오게이복쉼' },
+          { BlockType: 'LINE', Text: 'TEL:02-816-1230' },
+          { BlockType: 'LINE', Text: '가맹점:99884271' },
+        ],
+      },
+    ],
+  };
+  const provider = createTextractProvider({ analyzeExpense: async () => textractResponse });
+  const out = await provider.verify({ imageBytes: new Uint8Array([0xff, 0xd8, 0xff]), mimeType: 'image/jpeg' });
+  assert.equal(out.ok, true);
+  assert.equal(out.extraction.merchant, null);
+  const checked = validateReceiptExtraction(out.extraction, { config: entitlementConfigFromEnv({}), nowMs: NOW });
+  assert.equal(checked.ok, true);
+  assert.equal(checked.value.matchedBy, 'phone');
+  assert.equal(checked.value.matchedKeyword, null);
+});
+
 test('http OCR adapter validates URL config, sends bearer key and never logs image payload', async () => {
   const noUrl = createHttpProvider({ url: '' });
   assert.equal(noUrl.isConfigured, false);
@@ -677,4 +910,35 @@ test('http OCR adapter validates URL config, sends bearer key and never logs ima
     fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }),
   });
   assert.deepEqual(await emptyBody.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'UNREADABLE' });
+});
+
+test('http OCR adapter forwards optional phone/address/merchantNumber/rawText evidence and validates the real receipt', async () => {
+  const provider = createHttpProvider({
+    url: 'https://ocr.example.com/verify',
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        merchant: '오케이복심',
+        approvedAt: '2026-07-13',
+        amount: 330000,
+        phone: '02-816-1230',
+        merchantNumber: '99884271',
+        text: '가맹:99884271',
+      }),
+    }),
+  });
+  const out = await provider.verify({ imageBytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mimeType: 'image/jpeg' });
+  assert.equal(out.ok, true);
+  assert.deepEqual(out.extraction, {
+    merchant: '오케이복심',
+    approvedAt: '2026-07-13',
+    amount: 330000,
+    phone: '02-816-1230',
+    merchantNumber: '99884271',
+    rawText: '가맹:99884271',
+  });
+  const checked = validateReceiptExtraction(out.extraction, { config: entitlementConfigFromEnv({}), nowMs: NOW });
+  assert.equal(checked.ok, true);
+  assert.equal(checked.value.matchedKeyword, '오케이복심');
 });

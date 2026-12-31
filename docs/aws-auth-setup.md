@@ -305,7 +305,7 @@ npx expo start --android    # 개발 빌드/에뮬레이터. .env 값이 인라�
 ## 엔타이틀먼트 — OK복싱 회원 영수증 인증 + ₩4,900 평생 소장 게이트
 
 - 이제 별도 API 와 배포 파라미터로 연결돼 있습니다: `GET /entitlement/status` · `POST /entitlement/receipt-verify`
-  (+ 템플릿 파라미터 `ReceiptOcrProvider` · `ReceiptOcrApiUrl` · `ReceiptOcrApiKey` · `ReceiptMerchantKeywords` · `ReceiptMaxAgeDays` · `ReceiptMinAmountKrw` · `ProLifetimePriceKrw`).
+  (+ 템플릿 파라미터 `ReceiptOcrProvider` · `ReceiptOcrApiUrl` · `ReceiptOcrApiKey` · `ReceiptMerchantKeywords` · `ReceiptMerchantPhones` · `ReceiptMerchantIds` · `ReceiptMerchantAddresses` · `ReceiptMaxAgeDays` · `ReceiptMinAmountKrw` · `ProLifetimePriceKrw`). `ReceiptOcrProvider` 기본값은 `textract`(영수증 1장당 소액 과금 · `textract:AnalyzeExpense` IAM 은 조건부 부여).
 - 프로필의 `entitlement`(`'free' | 'gym_member' | 'lifetime_pro'`)·`gymCode` **서버 전용 읽기 필드**는 그대로 유지되며(클라이언트가 보내도 서버가 무시),
   실제 등급은 `USER#<sub> / ENTITLEMENT` 항목이 진실원입니다. (없으면 기존 PROFILE 슬롯을 폴백으로 읽음)
 - 영수증 이미지 원본은 저장하지 않고 해시(`RECEIPT_HASH#<sha256>`)만 조건부 저장으로 중복을 막습니다. OCR 미설정 시 `PROVIDER_NOT_CONFIGURED`(503).

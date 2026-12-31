@@ -93,7 +93,7 @@
 | 409 | `DUPLICATE_RECEIPT` | 이미 인증에 사용한 영수증 (다른 계정 포함) |
 | 413 | `IMAGE_TOO_LARGE` | 이미지가 4MB 초과 |
 | 415 | `UNSUPPORTED_IMAGE` | JPG/PNG/WEBP 가 아님 |
-| 422 | `RECEIPT_MERCHANT_MISMATCH` | OK복싱 가맹점 키워드 불일치 |
+| 422 | `RECEIPT_MERCHANT_MISMATCH` | OK복싱 상도점 매장 식별자 불일치 — 상호 키워드·전화번호·가맹점 번호·도로명 주소 어느 것도 일치하지 않음 |
 | 422 | `RECEIPT_DATE_OUT_OF_RANGE` | 결제일이 허용 기간(기본 365일) 밖이거나 미래 |
 | 422 | `RECEIPT_AMOUNT_INVALID` | 승인금액을 읽을 수 없음 / 최소 금액 미달 |
 | 422 | `RECEIPT_UNREADABLE` | 가맹점명·결제일을 읽지 못함 |
@@ -104,11 +104,11 @@
 
 ## 3. 개인정보 · 중복 방지 설계
 
-- OCR 에서 뽑는 값은 **가맹점명 · 결제일시 · 승인금액** 세 가지뿐입니다.
+- OCR 에서 뽑는 값은 **가맹점명 · 결제일시 · 승인금액** 과, 매칭 보조 증거(**전화번호 · 주소 · 가맹점 번호 · OCR 원문**)입니다. 보조 증거는 **메모리에서 매칭에만 쓰고 저장・로깅하지 않습니다**(원문 길이는 8,192자 상한).
 - **이미지 원본은 S3 · DynamoDB · CloudWatch 로그 어디에도 저장하지 않습니다.**
   핸들러의 `finally` 에서 디코드한 이미지 버퍼를 0으로 채워 즉시 폐기합니다(`bytes.fill(0)`).
   요청 본문(base64)도 로그로 남기지 않으며, 오류 로그에는 예외 `name` 만 기록합니다.
-- 저장하는 것은 `SHA-256(normalizedMerchant|approvedAt|amount)` **해시 하나**입니다.
+- 저장하는 것은 `SHA-256(normalizedMerchant|approvedAt|amount)` **해시 하나**입니다. (상호가 안 읽히면 `normalizedMerchant` 자리에 일치한 매장 식별자 키 `phone:028161230` 등을 씁니다)
   - DynamoDB 아이템: `pk = RECEIPT_HASH#<hash>`, `sk = RECEIPT`, `type = receipt_hash`, `createdAt`
   - `attribute_not_exists(pk)` **조건부 쓰기**로 원자적 선점 → 같은 영수증은 같은 사용자든 다른 사용자든 재인증 불가(409).
   - 가맹점명·금액·결제일시 원문은 DynamoDB 에 저장하지 않습니다. (응답의 `verification` 은 그 요청에 대한 안내용)
@@ -119,19 +119,36 @@
 
 ---
 
-## 4. OCR 어댑터 (`aws/src/receiptOcr.mjs`)
+## 4. OCR 어댑터 (`aws/src/receiptOcr.mjs`) · 매장 매칭
 
-`RECEIPT_OCR_PROVIDER` 로 선택합니다. **비어 있거나 알 수 없는 값이면 `PROVIDER_NOT_CONFIGURED`** 를 돌려주며
+`RECEIPT_OCR_PROVIDER` 로 선택합니다. 템플릿 기본값은 `textract` 이고, **텍스트를 비워 두거나 알 수 없는 값이면 `PROVIDER_NOT_CONFIGURED`** 를 돌려주며
 어떤 입력도 승인하지 않습니다. 단위 테스트에서만 추출기를 목 주입합니다.
 
 | 값 | 동작 | 필요한 설정 |
 |---|---|---|
-| `''` (기본) | PROVIDER_NOT_CONFIGURED (503) | — |
-| `textract` | Amazon Textract `AnalyzeExpense` — `VENDOR_NAME` · `INVOICE_RECEIPT_DATE` · `TOTAL` | IAM `textract:AnalyzeExpense` (템플릿이 조건부로 부여) · `@aws-sdk/client-textract` dependency |
-| `http` | 외부 AI/비전 OCR HTTP API `POST { imageBase64, mimeType }` → `{ merchant, approvedAt, amount }` | `RECEIPT_OCR_API_URL` · (선택) `RECEIPT_OCR_API_KEY` (Bearer) |
+| `textract` (템플릿 기본) | Amazon Textract `AnalyzeExpense` — `VENDOR_NAME` · `INVOICE_RECEIPT_DATE` · `TOTAL` + (읽힌 경우) `VENDOR_PHONE` · `VENDOR_ADDRESS` · `Blocks` LINE 원문 | IAM `textract:AnalyzeExpense` (템플릿이 `UseTextractOcr` 조건으로 부여) · `@aws-sdk/client-textract` dependency · 영수증 1장당 소액 과금 |
+| `''` (명시적으로 끔) | PROVIDER_NOT_CONFIGURED (503) | — |
+| `http` | 외부 AI/비전 OCR HTTP API `POST { imageBase64, mimeType }` → `{ merchant, approvedAt, amount, (선택) phone, address, merchantNumber, rawText }` | `RECEIPT_OCR_API_URL` · (선택) `RECEIPT_OCR_API_KEY` (Bearer) |
 
-> Textract 모델은 한국어 영수증 정확도가 제한적일 수 있습니다. 실제 운영에서는 `http` 로 국내 영수증 OCR/비전 API 를 붙이거나
-> Textract 결과를 확인한 뒤 키워드·금액 기준을 조정하세요.
+### 매장 매칭 규칙 — 상호가 흐려도 OK복싱 상도점 영수증임을 확인
+
+실물(열전사) 영수증은 흐려짐으로 상호가 **`오케이복심`** 처럼 잘못 찍힙니다(실제 제보 사진: `상호:오케이복심` · `TEL:02-816-1230` · `가맹:99884271` · `서울 동작구 양녕로 257 지하1층(상도1동)`).
+그래서 가맹점 판별은 아래 **OR 조건**입니다 — 하나라도 일치하면 OK복싱 상도점 영수증으로 인정합니다.
+
+| 식별자 | 기본값 | 배포 파라미터 · 환경변수 | 비교 방법 |
+|---|---|---|---|
+| 상호 키워드 | `OK복싱` · `오케이복싱` · `OKBOXING` · `OK BOXING` · `오케이복심` | `ReceiptMerchantKeywords` · `RECEIPT_MERCHANT_KEYWORDS` | 소문자·공백/문장부호·법인 표기 제거 후 포함 |
+| 전화번호 | `02-816-1230` | `ReceiptMerchantPhones` · `RECEIPT_MERCHANT_PHONES` | 숫자 사이 `-` 공백 `.` `()` 무시 — `028161230` 도 일치. 다른 숫자에 붙은 경우(`...12300`)는 불일치 |
+| 가맹점 번호 | `99884271` | `ReceiptMerchantIds` · `RECEIPT_MERCHANT_IDS` | 독립된 숫자 토큰으로 일치 |
+| 도로명 주소 | `양녕로 257` | `ReceiptMerchantAddresses` · `RECEIPT_MERCHANT_ADDRESSES` | 공백·문장부호 무시 후 부분 일치 (`양녕로257` 포함). 숫자 경계 확인(`양녕로 2570` 은 불일치) |
+
+- 매칭 텍스트는 OCR 이 돌려준 `merchant` · `phone` · `address` · `merchantNumber` · `rawText`(Textract `Blocks` LINE 원문, 최대 8,192자)를 합친 것입니다. 상호가 비어도 원문의 전화·가맹점 번호·주소로 확인합니다.
+- **`서울` · `동작구` 같은 도시/지역명만으로는 통과하지 않습니다.** 매장 고유 식별자만 인정합니다(오탐 방지).
+- 목록은 쉼표 구분으로 바꿀 수 있고, 코드에 명시적 빈 배열(`[]`)을 주면 그 식별자는 꺼집니다. 빈 환경변수는 코드 기본값을 씁니다.
+- 상호가 안 읽혀 식별자로 통과한 경우 `verification.merchant` 에는 일치한 식별자 값(예: `02-816-1230` · `99884271` · `양녕로 257`)이 다 표시되고, 중복 방지 해시의 가맹점 키는 `phone:028161230` 같은 식별자 값이 됩니다.
+
+> Textract 모델은 한국어 열전사 영수증 정확도가 제한적일 수 있습니다. 실제 운영에서는 `http` 로 국내 영수증 OCR/비전 API 를 붙이거나
+> Textract 결과를 확인한 뒤 키워드·식별자 기준을 조정하세요.
 
 ---
 
@@ -141,22 +158,25 @@
 
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|
-| `ReceiptOcrProvider` | `''` | `''` \| `textract` \| `http`. 비어 있으면 영수증 인증은 503 (앱은 친절히 "준비 중" 안내) |
+| `ReceiptOcrProvider` | `textract` | `textract` \| `''` \| `http`. 기본값 `textract` 라 별도 지정 없이 영수증 인증이 동작한다(영수증 1장당 소액 과금 · IAM 은 조건부). `''` 이면 503 (앱은 친절한 "준비 중" 안내) |
 | `ReceiptOcrApiUrl` | `''` | `http` 공급자 URL |
 | `ReceiptOcrApiKey` | `''` | NoEcho. `http` 공급자 Bearer 키 (Lambda 서버에만) |
-| `ReceiptMerchantKeywords` | `OK복싱,오케이복싱,OKBOXING,OK BOXING` | 가맹점명 키워드(쉼표 구분) |
+| `ReceiptMerchantKeywords` | `OK복싱,오케이복싱,OKBOXING,OK BOXING,오케이복심` | 상호 키워드(쉼표 구분) — `오케이복심` 은 흐려진 오인식 상호 |
+| `ReceiptMerchantPhones` | `02-816-1230` | 매장 대표 전화번호(쉼표 구분, 구분자 무시) |
+| `ReceiptMerchantIds` | `99884271` | 매장 가맹점 번호(쉼표 구분) |
+| `ReceiptMerchantAddresses` | `양녕로 257` | 매장 도로명 주소 키(쉼표 구분, 공백 무시) |
 | `ReceiptMaxAgeDays` | `365` | 결제일 인정 기간(일) |
 | `ReceiptMinAmountKrw` | `0` | 최소 승인금액(0 이면 1원 이상 통과) |
 | `ProLifetimePriceKrw` | `4900` | 평생 소장 가격 — `GET /entitlement/status.priceKrw` |
 
-예) Textract 로 켜는 배포:
+예) Textract 로 켜는 배포(기본값이 textract 라 `ReceiptOcrProvider` 를 생략해도 된다):
 
 ```bash
 cd aws
 sam build
 sam deploy --parameter-overrides \
   Stage=prod EnableGoogle=true EnableKakao=true EnableNaver=true \
-  ReceiptOcrProvider=textract ReceiptMerchantKeywords="OK복싱,오케이복싱,OKBOXING"
+  ReceiptOcrProvider=textract
 ```
 
 예) 외부 비전 OCR API 로 켜는 배포:
@@ -167,8 +187,15 @@ sam deploy --parameter-overrides \
   ReceiptOcrApiUrl=https://ocr.example.com/verify ReceiptOcrApiKey=<시크릿>
 ```
 
+예) OCR 을 끄는 배포(`PROVIDER_NOT_CONFIGURED` · 자동 승인 없음):
+
+```bash
+sam deploy --parameter-overrides Stage=prod ReceiptOcrProvider=""
+```
+
 - 템플릿 검증(배포 전 필수): `python3 scripts/check_cfn_cycles.py` (기본 · `--param ReceiptOcrProvider=textract` 둘 다) ·
   `cfn-lint aws/template.yaml` · `sam validate --lint`.
+- `ReceiptOcrProvider` 기본값을 `textract` 로 바꿔도 `UseTextractOcr` 조건 덕분에 IAM `textract:AnalyzeExpense` 정책은 `textract` 일 때만 붙고, 다른 값이면 붙지 않는다.
 - 새 라우트 `GET /entitlement/status` · `POST /entitlement/receipt-verify` 는 `BoxingAuthorizer` 기본 인증을 그대로 씁니다.
 - `http` 공급자 키는 Lambda 환경변수에만 있고 앱 번들(`EXPO_PUBLIC_*`)에는 넣지 않습니다.
 
@@ -201,4 +228,4 @@ sam deploy --parameter-overrides \
 - 앱: `npm run type-check` · `npm test` — `tests/entitlement.test.ts`(정책·문구·구매 어댑터) ·
   `tests/entitlementApi.test.ts`(API 래퍼·오류 매핑) · `tests/awsEntitlement.test.ts`(해시·중복 차단·미설정 503)
 - 백엔드: `cd aws && npm test` — `test/entitlement.test.mjs` (라우트·인증·성공/중복/불일치/날짜/금액/형식/용량/
-  공급자 미설정/해시 정규화/메모리 0-필/Textract 파서/HTTP 어댑터)
+  공급자 미설정/해시 정규화/메모리 0-필/Textract 파서/HTTP 어댑터/실물 영수증 `오케이복심`·전화·가맹점 번호·주소 매칭·오탐 거절)
