@@ -283,7 +283,7 @@ npx eas-cli build -p android --profile preview
 - **엔타이틀먼트(맛보기 → 로그인 유도 → OK복싱 회원 영수증 무료 해금 / ₩4,900 평생 소장)** — 무료/유료 경계는 단일 정책 파일 `src/core/entitlement.ts`
   - `.env` 미설정(로컬 저장 모드)이면 모든 기능 open — 기존과 100% 동일. 클라우드 설정 시 비로그인 체험은 **기본 체험 루틴 1라운드(`shadow-beginner` · 1R 제한) + 기본 드릴 1종(`jab_step`)** 뿐이고, 나머지는 라운드 완료 요약 배너·잠긴 카드에서 소셜 로그인(`Google · 카카오 · 네이버`)을 유도합니다
   - 로그인(free) 사용자는 암기 드릴 4종이 **Pro** 잠금 — 모달에서 `₩4,900 · 1회 결제 평생 소장` 안내 + **OK복싱 회원은 결제 영수증 인증으로 무료 해금**
-  - `GET /entitlement/status` → `{ tier: free | member_receipt | pro_lifetime, source, verifiedAt, priceKrw: 4900 }` · `POST /entitlement/receipt-verify` → 영수증 이미지에서 **가맹점명 · 결제일시 · 승인금액**을 OCR 검증(`RECEIPT_OCR_PROVIDER` 어댑터: `textract`(템플릿 기본) / `http` / `''` → `PROVIDER_NOT_CONFIGURED` · 자동 승인 없음)
+  - `GET /entitlement/status` → `{ tier: free | member_receipt | pro_lifetime, source, verifiedAt, priceKrw: 4900 }` · `POST /entitlement/receipt-verify` → 영수증 이미지에서 **가맹점명 · 결제일시 · 승인금액**을 OCR 검증(`RECEIPT_OCR_PROVIDER` 어댑터: `textract`(템플릿 기본 — Amazon Textract **DetectDocumentText**, 한국어 공식 지원) / `http` / `''` → `PROVIDER_NOT_CONFIGURED` · 자동 승인 없음)
   - 가맹점 판별은 OR 조건 — 상호 키워드(`OK복싱`, `오케이복싱`, `OKBOXING`, `OK BOXING`, 열전사 오인식 `오케이복심`) · 전화번호(`02-816-1230`, 하이픈/공백 무시) · 가맹점 번호(`99884271`) · 도로명 주소(`양녕로 257`). `서울`/`동작구` 같은 지역명만으로는 통과하지 않고, 목록은 배포 파라미터로 조절합니다
   - 이미지 원본은 S3 · DynamoDB · 로그 어디에도 저장하지 않고 메모리에서 즉시 폐기(0-필). 저장하는 것은 `SHA-256(normalizedMerchant|approvedAt|amount)` 해시뿐이며 `RECEIPT_HASH#<hash>` 조건부 쓰기(`attribute_not_exists`)로 동일 영수증 중복 인증을 차단합니다
   - `"리뷰"`는 조건이 아닙니다 — **리뷰 작성 조건 없음 · 체육관 회원 자격 확인용** 문구만 표시

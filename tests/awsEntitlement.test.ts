@@ -35,8 +35,27 @@ const {
     deps: { provider: unknown; config: unknown; now: number },
   ) => Promise<{ status: number; body: Record<string, any> }>;
 } = entitlementMod as any;
-const { createReceiptOcrProvider }: { createReceiptOcrProvider: (env: Record<string, string | undefined>) => { isConfigured: boolean; verify: (i: unknown) => Promise<unknown> } } =
-  receiptOcrMod as any;
+const {
+  createReceiptOcrProvider,
+  createTextractProvider,
+  parseTextractDocumentText,
+}: {
+  createReceiptOcrProvider: (env: Record<string, string | undefined>, deps?: { detectDocumentText?: (bytes: Uint8Array) => Promise<unknown> }) => { isConfigured: boolean; verify: (i: unknown) => Promise<unknown> };
+  createTextractProvider: (deps?: { detectDocumentText?: (bytes: Uint8Array) => Promise<unknown> }) => {
+    name: string;
+    isConfigured: boolean;
+    verify: (input: { imageBytes: Uint8Array; mimeType: string }) => Promise<{ ok: boolean; code?: string; extraction?: Record<string, any> }>;
+  };
+  parseTextractDocumentText: (response: unknown) => {
+    merchant: string | null;
+    approvedAt: string | null;
+    amount: string | null;
+    phone?: string;
+    address?: string;
+    merchantNumber?: string;
+    rawText?: string;
+  };
+} = receiptOcrMod as any;
 
 const NOW = Date.UTC(2026, 11, 30, 0, 0, 0); // 2026-12-30 09:00 KST
 const JPEG_B64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01]).toString('base64');
@@ -258,5 +277,118 @@ describe('OCR 공급자 미설정 — 절대 자동 승인하지 않는다', () 
     expect(res.status).toBe(200);
     expect(seen).not.toBeNull();
     expect([...(seen as unknown as Uint8Array)]).toEqual(new Array(16).fill(0));
+  });
+});
+
+describe('Textract DetectDocumentText — 한국어 영수증 LINE 블록 파싱 (AnalyzeExpense 전환)', () => {
+  const doc = (lines: string[]) => ({ Blocks: lines.flatMap((Text) => [{ BlockType: 'LINE', Text }, { BlockType: 'WORD', Text }]) });
+  // 실물 OK복싱 상도점 KSnet 카드영수증(2026-12-31 제보 사진)에서 읽힌 LINE 블록
+  const REAL_LINES = [
+    'KS net',
+    '가맹점명·주소가 상세히 다를 경우 신고 안내',
+    '여신금융협회 TEL) 02-2011-0777',
+    'MS신용승인',
+    'NO:002891',
+    '상호:오케이복심',
+    'T-ID:1N89443996',
+    'TEL:02-816-1230',
+    '서울 동작구 양녕로 257 지하1층(상도1동)',
+    '금액',
+    '330,000원',
+    '합계',
+    '330,000원',
+    'KB국민카드 [일시불]',
+    '카드번호: 5570 42**-****-406*(S)',
+    '거래일시: 2026/07/13 17:39:10',
+    '승인번호: 30061232',
+    '가맹:99884271',
+    '매입:KB국민카드',
+    '알림:전자서명전표',
+    '문의:TEL)1544-4700',
+    'VER:표준1.02J',
+  ];
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff]);
+  const defaultConfig = (entitlementMod as any).entitlementConfigFromEnv({});
+
+  it('실물 OK복싱 영수증 LINE 블록 → 오케이복심·2026-07-13·330,000원 정확 추출 + PASS', async () => {
+    const extraction = parseTextractDocumentText(doc(REAL_LINES));
+    expect(extraction.merchant).toBe('오케이복심');
+    expect(extraction.approvedAt).toBe('2026-07-13');
+    expect(extraction.amount).toBe('330,000원');
+    expect(extraction.phone).toBe('02-816-1230');
+    expect(extraction.address).toBe('서울 동작구 양녕로 257 지하1층(상도1동)');
+    expect(extraction.merchantNumber).toBe('99884271');
+    expect(extraction.rawText).toContain('거래일시: 2026/07/13 17:39:10');
+
+    const provider = createTextractProvider({ detectDocumentText: async () => doc(REAL_LINES) });
+    expect(provider.name).toBe('textract');
+    expect(provider.isConfigured).toBe(true);
+    const out = await provider.verify({ imageBytes: bytes, mimeType: 'image/jpeg' });
+    expect(out.ok).toBe(true);
+
+    const checked = validateReceiptExtraction(out.extraction, { config: defaultConfig, nowMs: NOW });
+    expect(checked.ok).toBe(true);
+    if (!checked.ok) throw new Error('expected ok');
+    expect(checked.value.matchedKeyword).toBe('오케이복심');
+    expect(checked.value.approvedAt).toBe('2026-07-13');
+    expect(checked.value.amount).toBe(330000);
+    expect(checked.value.hash).toBe(computeReceiptHash({ merchant: '오케이복심', approvedAt: '2026-07-13', amount: 330000 }));
+
+    // 핸들러 E2E — 200 member_receipt, 저장은 해시뿐(rawText 미저장)
+    const repo = createMiniRepo();
+    const res = await verifyReceipt(repo, 'sub-a', { imageBase64: JPEG_B64 }, { provider, config: defaultConfig, now: NOW });
+    expect(res.status).toBe(200);
+    expect(res.body.entitlement.tier).toBe('member_receipt');
+    expect(res.body.verification).toEqual({ merchant: '오케이복심', approvedAt: '2026-07-13', amountKrw: 330000 });
+    expect(JSON.stringify(repo.entries())).not.toContain('오케이복심');
+    expect(JSON.stringify(repo.entries())).not.toContain('330,000');
+  });
+
+  it('무관한 매장 영수증(스타벅스 등) → REJECT (RECEIPT_MERCHANT_MISMATCH)', async () => {
+    const provider = createTextractProvider({
+      detectDocumentText: async () =>
+        doc(['스타벅스 동작점', '서울 동작구 상도로 123', 'TEL:02-816-0000', '가맹:99884270', '합계 5,000원', '거래일시: 2026/12/20 09:12:00']),
+    });
+    const out = await provider.verify({ imageBytes: bytes, mimeType: 'image/jpeg' });
+    expect(out.ok).toBe(true);
+    const checked = validateReceiptExtraction(out.extraction, { config: defaultConfig, nowMs: NOW });
+    expect(checked.ok).toBe(false);
+    expect((checked as { code?: string }).code).toBe('RECEIPT_MERCHANT_MISMATCH');
+  });
+
+  it('빈 Blocks → UNREADABLE', async () => {
+    for (const response of [{ Blocks: [] }, { Blocks: [{ BlockType: 'WORD', Text: '상호' }] }, {}, null]) {
+      const provider = createTextractProvider({ detectDocumentText: async () => response });
+      const out = await provider.verify({ imageBytes: bytes, mimeType: 'image/jpeg' });
+      expect(out).toEqual({ ok: false, code: 'UNREADABLE' });
+    }
+  });
+
+  it('Textract 예외(AccessDeniedException 등) → PROVIDER_ERROR + 안전한 메타 로그만 남김', async () => {
+    const logged: unknown[][] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => logged.push(args);
+    let out: { ok: boolean; code?: string };
+    try {
+      const provider = createTextractProvider({
+        detectDocumentText: async () => {
+          const err = new Error('not authorized — 상호:오케이복심 330,000원') as Error & { code?: string; $metadata?: { httpStatusCode?: number } };
+          err.name = 'AccessDeniedException';
+          err.code = 'AccessDeniedException';
+          err.$metadata = { httpStatusCode: 400 };
+          throw err;
+        },
+      });
+      out = await provider.verify({ imageBytes: bytes, mimeType: 'image/jpeg' });
+    } finally {
+      console.error = original;
+    }
+    expect(out).toEqual({ ok: false, code: 'PROVIDER_ERROR' });
+    expect(logged.length).toBe(1);
+    expect(logged[0][1]).toEqual({ name: 'AccessDeniedException', code: 'AccessDeniedException', httpStatusCode: 400 });
+    const serialized = JSON.stringify(logged);
+    expect(serialized).not.toContain('오케이복심');
+    expect(serialized).not.toContain('330,000');
+    expect(serialized).not.toContain('stack');
   });
 });
