@@ -90,7 +90,7 @@ describe('entitlementApi — POST /entitlement/receipt-verify', () => {
   it('중복(409) · 불일치(422) · 미연결(503) · 읽기 실패(422) 를 상태별 한국어 메시지로 매핑한다', async () => {
     const cases: Array<[number, string, string]> = [
       [409, 'DUPLICATE_RECEIPT', '이미 인증에 사용한 영수증'],
-      [422, 'RECEIPT_MERCHANT_MISMATCH', 'OK복싱 가맹점 영수증이 아니에요'],
+      [422, 'RECEIPT_MERCHANT_MISMATCH', '제휴 체육관 가맹점 영수증이 아니에요'],
       [422, 'RECEIPT_DATE_OUT_OF_RANGE', '결제일이 너무 오래됐거나'],
       [422, 'RECEIPT_AMOUNT_INVALID', '승인 금액을 확인할 수 없어요'],
       [422, 'RECEIPT_UNREADABLE', '영수증 내용을 읽지 못했어요'],

@@ -2,13 +2,13 @@
  * 오프라인 코치 음성 에셋 매핑 — 4인 코치별 보이스 팩 (24kHz mono 64kbps MP3).
  *
  * - voicePackByCoach[coachId] : 그 코치의 콤보 36 + 10초 콜아웃 + 드릴 큐 13종 에셋 모음
- *   · gwanjang(관장님, Charon)  : 기존 assets/voices/combos/*.mp3 · clapper_10s.mp3 (기존 37종 그대로)
+ *   · gwanjang(권도건 관장님, Charon)  : 기존 assets/voices/combos/*.mp3 · clapper_10s.mp3 (기존 37종 그대로)
  *                                  + assets/voices/drills/*.mp3 (드릴 큐 13종 추가)
- *   · sangmyung(상명, Sadachbia) · wonhyung(원형, ko-kr-storyteller-1)
- *     · jinwoo(진우, ko-kr-podcaster-9) : assets/voices/packs/<coach>/ 아래 전체 팩
+ *   · sangmyung(남유찬, Sadachbia) · wonhyung(차태오, ko-kr-storyteller-1)
+ *     · jinwoo(류재하, ko-kr-podcaster-9) : assets/voices/packs/<coach>/ 아래 전체 팩
  * - resolveCoachCueAudio(coachId, cueKey) : 코치 팩에서 큐 에셋을 찾는다.
  *   cueKey 형식: 'combo:<comboId>' · 'clapper_10s' · 'drill:<cueKey>' (맨몸 id 도 허용)
- *   해당 코치 팩에 없으면 기본(관장님 · Charon) 팩으로 안전하게 폴백한다 (fallback: true).
+ *   해당 코치 팩에 없으면 기본(권도건 관장님 · Charon) 팩으로 안전하게 폴백한다 (fallback: true).
  * - 큐 해석 로직은 voiceCueResolver.ts (순수 모듈), 실측 길이는 voiceDurations.ts.
  */
 
@@ -326,7 +326,7 @@ export const voicePackByCoach: Record<CoachId, VoicePack> = VOICE_PACKS;
 
 export const VOICE_PACK_LIST: VoicePack[] = COACH_IDS.map((id) => VOICE_PACKS[id]);
 
-// ---- 기존 호출부 호환 (기본 보이스 = 관장님 · Charon) -------------------------
+// ---- 기존 호출부 호환 (기본 보이스 = 권도건 관장님 · Charon) -------------------------
 export const COMBO_VOICE_ASSETS: Record<string, number> = GWANJANG_COMBO_ASSETS;
 export const CLAPPER_VOICE_ASSET: number = GWANJANG_CLAPPER_ASSET;
 export const COMBO_VOICE_IDS: string[] = Object.keys(COMBO_VOICE_ASSETS);
@@ -368,7 +368,7 @@ export function getCoachDrillCueAsset(
 
 /**
  * coachId 코치의 보이스 팩에서 cueKey 에 해당하는 에셋을 찾는다.
- * - 해당 코치 팩에 없거나 coachId 가 잘못됐으면 기본(관장님 · Charon) 팩으로 폴백한다.
+ * - 해당 코치 팩에 없거나 coachId 가 잘못됐으면 기본(권도건 관장님 · Charon) 팩으로 폴백한다.
  * - 큐 자체가 없으면 null.
  */
 export function resolveCoachCueAudio(

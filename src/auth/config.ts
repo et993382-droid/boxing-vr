@@ -1,5 +1,5 @@
 /**
- * OK복싱 클라우드(AWS) 설정 — Expo 공개 환경변수를 읽는다.
+ * 원투레이너 클라우드(AWS) 설정 — Expo 공개 환경변수를 읽는다.
  *
  * EXPO_PUBLIC_* 값은 빌드 시 정적으로 인라인되므로 process.env.EXPO_PUBLIC_X 표기만 사용한다.
  * 값이 하나라도 비어 있으면 isCloudConfigured() 가 false → 앱은 기존과 100% 같은 로컬 저장 모드로 동작한다.

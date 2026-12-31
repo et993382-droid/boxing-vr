@@ -17,13 +17,13 @@ export const SYNC_STATE_VERSION = 1;
 export const MAX_NICKNAME_LENGTH = 24;
 export const MAX_GYM_CODE_LENGTH = 32;
 
-/** 향후 유료화 확장 슬롯 — OK복싱 회원 무료 + 외부 유저 1회 결제 평생 소장 */
+/** 향후 유료화 확장 슬롯 — 제휴 체육관 회원 무료 + 외부 유저 1회 결제 평생 소장 */
 export type Entitlement = 'free' | 'gym_member' | 'lifetime_pro';
 export const ENTITLEMENTS: Entitlement[] = ['free', 'gym_member', 'lifetime_pro'];
 export const DEFAULT_ENTITLEMENT: Entitlement = 'free';
 export const ENTITLEMENT_LABELS: Record<Entitlement, string> = {
   free: '무료 이용',
-  gym_member: 'OK복싱 회원',
+  gym_member: '제휴 체육관 회원',
   lifetime_pro: '평생 소장',
 };
 

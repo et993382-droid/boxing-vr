@@ -1,5 +1,5 @@
 /**
- * OK복싱 트레이너 사운드·햅틱 엔진 (expo-audio + expo-haptics).
+ * 원투레이너 사운드·햅틱 엔진 (expo-audio + expo-haptics).
  *
  * - 앱 시작 시 오디오 모드 설정 + 4종 WAV preload 만 하고 플레이어는 지연 생성한다.
  * - 사운드별 플레이어 1개를 seekTo(0) 으로 재사용해 ExoPlayer 를 과도하게 만들지 않는다.

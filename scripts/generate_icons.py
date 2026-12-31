@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""OK복싱 트레이너 앱 아이콘·스플래시 생성 스크립트.
+"""원투레이너 앱 아이콘·스플래시 생성 스크립트.
 
 다크 스튜디오 팔레트(배경 #0E0F12, 라임 #C6FF00)에 맞춘
-타이머 링 + OK 모노그램 아이콘 3종(icon / adaptive-icon / splash)을 만든다.
+타이머 링 + "원투 / 레이너" 워드마크 아이콘 3종(icon / adaptive-icon / splash)을 만든다.
 
 사용법:
     python3 scripts/generate_icons.py
@@ -51,9 +51,10 @@ def draw_logo(
     ring_radius: float,
     ring_width: float,
     ring_progress: float,
-    ok_size: float,
+    main_size: float,
     sub_text: str | None,
     sub_size: float,
+    main_text: str = "원투",
     with_red_dot: bool = True,
 ) -> Image.Image:
     """슈퍼샘플링으로 그린 로고 이미지를 반환한다."""
@@ -93,10 +94,10 @@ def draw_logo(
         dr = w * 0.42
         d.ellipse([dx - dr, dy - dr, dx + dr, dy + dr], fill=RED)
 
-    font_black = ImageFont.truetype(first_existing(FONT_CANDIDATES_BLACK), int(ok_size * scale))
+    font_black = ImageFont.truetype(first_existing(FONT_CANDIDATES_BLACK), int(main_size * scale))
     font_bold = ImageFont.truetype(first_existing(FONT_CANDIDATES_BOLD), int(sub_size * scale))
 
-    ok_text = "OK"
+    ok_text = main_text
     ok_box = d.textbbox((0, 0), ok_text, font=font_black)
     ok_w = ok_box[2] - ok_box[0]
     ok_h = ok_box[3] - ok_box[1]
@@ -124,9 +125,9 @@ def main() -> None:
         ring_radius=330,
         ring_width=68,
         ring_progress=0.78,
-        ok_size=250,
-        sub_text="복싱 트레이너",
-        sub_size=58,
+        main_size=250,
+        sub_text="레이너",
+        sub_size=64,
         with_red_dot=True,
     )
     icon.convert("RGB").save(os.path.join(ASSETS, "icon.png"), optimize=True)
@@ -138,7 +139,7 @@ def main() -> None:
         ring_radius=236,
         ring_width=54,
         ring_progress=0.78,
-        ok_size=178,
+        main_size=178,
         sub_text=None,
         sub_size=40,
         with_red_dot=True,
@@ -152,9 +153,9 @@ def main() -> None:
         ring_radius=250,
         ring_width=56,
         ring_progress=0.78,
-        ok_size=190,
-        sub_text="복싱 트레이너",
-        sub_size=46,
+        main_size=190,
+        sub_text="레이너",
+        sub_size=54,
         with_red_dot=True,
     )
     splash.convert("RGB").save(os.path.join(ASSETS, "splash.png"), optimize=True)

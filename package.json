@@ -2,7 +2,7 @@
   "name": "boxing-vr",
   "version": "2.0.0",
   "private": true,
-  "description": "OK복싱 데일리 트레이너 — 다크 스튜디오 감성의 복싱 라운드 타이머 & 콤보 코치 앱",
+  "description": "원투레이너 — 다크 스튜디오 감성의 복싱 라운드 타이머 & 콤보 코치 앱",
   "main": "index.ts",
   "scripts": {
     "start": "expo start",

@@ -3,9 +3,9 @@
  *
  * - `assets/voices/` 에 내장된 코치별 사전 녹음 MP3(콤보 · 10초 콜아웃 · 드릴 큐)를
  *   `resolveCoachCueAudio(coachId, cueKey)` 로 찾아 `createAudioPlayer` 로 즉시 재생한다.
- * - 4인 코치마다 보이스 팩이 다르다 (관장님=Charon · 상명=Sadachbia ·
- *   원형=ko-kr-storyteller-1 · 진우=ko-kr-podcaster-9).
- * - 해당 코치 팩에 큐가 없으면 기본(관장님 · Charon) 팩으로 안전하게 폴백한다.
+ * - 4인 코치마다 보이스 팩이 다르다 (권도건 관장님=Charon · 남유찬=Sadachbia ·
+ *   차태오=ko-kr-storyteller-1 · 류재하=ko-kr-podcaster-9).
+ * - 해당 코치 팩에 큐가 없으면 기본(권도건 관장님 · Charon) 팩으로 안전하게 폴백한다.
  * - 새 콜아웃이 오면 직전 재생을 멈추고 바로 다음 음성을 재생한다.
  * - 플레이어는 지연 생성 + LRU 캐시(최대 6개)로 ExoPlayer/AudioPlayer 를 과도하게 만들지 않는다.
  * - 내 콤보(매핑에 없는 id)나 재생 실패 시에만 기존 expo-speech(speakKo)로 폴백한다.
@@ -103,7 +103,7 @@ class CoachVoicePlayer {
   /**
    * 코치 + 큐키로 사전 녹음 음성을 재생한다.
    * - cueKey: 'combo:<id>' · 'clapper_10s' · 'drill:<cueKey>'
-   * - 해당 코치 팩에 없으면 기본(관장님 · Charon) 팩으로 폴백한다.
+   * - 해당 코치 팩에 없으면 기본(권도건 관장님 · Charon) 팩으로 폴백한다.
    */
   playCue(coachId: CoachId | string | null | undefined, cueKey: string): boolean {
     const resolved = resolveCoachCueAudio(coachId, cueKey);

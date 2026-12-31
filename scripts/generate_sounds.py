@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OK복싱 트레이너 오프라인 사운드 5종 생성 스크립트 (표준 라이브러리만 사용).
+"""원투레이너 오프라인 사운드 5종 생성 스크립트 (표준 라이브러리만 사용).
 
 생성 파일 (48kHz · 16bit · mono WAV):
   - assets/sounds/bell_start.wav      : 라운드 시작 — 클래식 복싱 벨 1타 + 긴 울림
@@ -232,7 +232,7 @@ SOUND_BUILDERS = {
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="OK복싱 트레이너 사운드 생성")
+    ap = argparse.ArgumentParser(description="원투레이너 사운드 생성")
     ap.add_argument("--out", default=DEFAULT_OUT, help="출력 디렉터리 (기본: assets/sounds)")
     args = ap.parse_args()
 

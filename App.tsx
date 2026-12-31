@@ -1,12 +1,12 @@
 /**
- * OK복싱 데일리 트레이너 — 앱 진입점 (v2 피벗).
+ * 원투레이너 — 앱 진입점 (v2 피벗).
  *
  * 하단 탭 4개(홈 / 타이머 / 코치·콤보 / 기록)를 자체 탭바로 구성하고,
  * 전역 데이터(선택 코치·토글·내 콤보·세션 기록)는 AsyncStorage 에 저장한다.
  * 3D(expo-gl/three) 의존성은 완전히 제거했다. 로컬 저장이 기본이며, 클라우드 동기화는
  * .env 설정이 있을 때만 기록 탭의 AccountSyncCard 에서 선택적으로 켜진다 (오프라인 우선).
  *
- * 엔타이틀먼트(맛보기 → 로그인 유도 → OK복싱 회원 영수증 무료 해금 / ₩4,900 평생 소장):
+ * 엔타이틀먼트(맛보기 → 로그인 유도 → 제휴 체육관 회원 영수증 무료 해금 / ₩4,900 평생 소장):
  *   - 정책은 src/core/entitlement.ts 한 곳에 모여 있다.
  *   - .env 미설정(로컬 저장 모드)이면 정책상 모든 기능이 open — 기존 동작 그대로.
  *   - 클라우드 설정 시: 비로그인 체험(기본 루틴 1라운드 + 기본 드릴 1종)만 열어 두고
@@ -272,7 +272,7 @@ export default function App() {
     const access = resolveProMenuAccess(ctxRef.current);
     if (access === 'login_required') {
       pendingRef.current = { type: 'proMenu' };
-      openGate('login', 'OK복싱 Pro · 회원 영수증 인증');
+      openGate('login', '원투레이너 Pro · 회원 영수증 인증');
       return;
     }
     pendingRef.current = null;

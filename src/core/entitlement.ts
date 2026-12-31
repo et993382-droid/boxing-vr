@@ -1,9 +1,9 @@
 /**
- * OK복싱 트레이너 이용 권한(엔타이틀먼트) 정책 — 단일 정책 파일.
+ * 원투레이너 이용 권한(엔타이틀먼트) 정책 — 단일 정책 파일.
  *
  * 등급(tier)
  *   - free           : 로그인만 한 기본 이용자
- *   - member_receipt : OK복싱 체육관 결제 영수증 AI 인증으로 무료 해금
+ *   - member_receipt : 제휴 체육관 결제 영수증 AI 인증으로 무료 해금
  *   - pro_lifetime   : 외부 유저 1회 결제(₩4,900) 평생 소장
  *
  * 무료/유료 기능 경계는 이 파일의 ACCESS POLICY 한 곳에서만 정한다. (나중에 조정하려면 여기만 고친다)
@@ -55,7 +55,7 @@ export const PRO_LIFETIME_PRICE_LINE = '1회 결제 · 평생 소장';
 
 export const ENTITLEMENT_TIER_LABELS: Record<EntitlementTier, string> = {
   free: '무료 이용',
-  member_receipt: 'OK복싱 회원',
+  member_receipt: '제휴 체육관 회원',
   pro_lifetime: '평생 소장',
 };
 
@@ -172,7 +172,7 @@ export const LOGIN_PROMPT_COPY = {
   lockedTitle: '로그인하고 이어서 시작하세요',
   body: '라운드 기록·스트릭·내 콤보를 소셜 계정으로 안전하게 저장해요. 기기를 바꿔도 그대로 이어져요.',
   lockedBody: '다른 루틴과 드릴은 로그인한 뒤 바로 이어서 시작할 수 있어요.',
-  tierHint: 'OK복싱 회원 영수증 인증 · ₩4,900 평생 소장 안내도 로그인 후 이어집니다.',
+  tierHint: '제휴 체육관 회원 영수증 인증 · ₩4,900 평생 소장 안내도 로그인 후 이어집니다.',
   skipLabel: '지금은 이 기기에만 저장할게요',
   closeLabel: '닫기',
 } as const;
@@ -185,32 +185,32 @@ export const SESSION_SAVE_BANNER_COPY = {
 } as const;
 
 export const PRO_GATE_COPY = {
-  title: 'OK복싱 트레이너 Pro',
+  title: '원투레이너 Pro',
   priceLine: PRO_LIFETIME_PRICE_LINE,
   benefits: [
     '암기 드릴 4종 — 시퀀스를 외우고 신호만으로 치는 체육관식 드릴',
     '앞으로 추가되는 Pro 전용 드릴·루틴도 평생 포함',
     '한 번 결제로 끝 — 구독 없음, 기기를 바꿔도 유지',
   ],
-  receiptTitle: 'OK복싱 회원이신가요?',
-  receiptDesc: '체육관 결제 영수증을 인증하면 ₩4,900 없이 무료로 열려요.',
+  receiptTitle: '제휴 체육관 회원이신가요?',
+  receiptDesc: '제휴 체육관 결제 영수증을 인증하면 ₩4,900 없이 무료로 열려요.',
   receiptActionLabel: '영수증으로 무료 해금',
   purchaseActionLabel: '₩4,900 · 1회 결제 평생 소장',
-  purchasePendingNote: '스토어 결제는 다음 업데이트에서 열려요. 그동안 OK복싱 회원은 영수증 인증으로 무료로 해금할 수 있어요.',
+  purchasePendingNote: '스토어 결제는 다음 업데이트에서 열려요. 그동안 제휴 체육관 회원은 영수증 인증으로 무료로 해금할 수 있어요.',
   activeTitle: '이미 모든 기능을 이용 중이에요',
   closeLabel: '닫기',
 } as const;
 
 export const RECEIPT_VERIFY_COPY = {
-  title: 'OK복싱 결제 영수증 인증',
-  subtitle: 'OK복싱 체육관 결제 영수증을 찍으면 회원으로 확인돼 모든 기능이 무료로 열려요.',
+  title: '제휴 체육관 결제 영수증 인증',
+  subtitle: '제휴 체육관 결제 영수증을 찍으면 회원으로 확인돼 모든 기능이 무료로 열려요.',
   privacyNote: '카드번호·개인정보는 가리고 찍어도 됩니다',
-  purposeNote: '리뷰 작성 조건 없음 · 체육관 회원 자격 확인용',
+  purposeNote: '리뷰 작성 조건 없음 · 제휴 체육관 회원 자격 확인용',
   discardNote: '영수증 사진은 확인 즉시 폐기되며 어디에도 저장되지 않아요.',
   cameraLabel: '영수증 촬영',
   libraryLabel: '앨범에서 선택',
   retryLabel: '다시 찍기',
-  successMessage: 'OK복싱 회원 인증 완료! 이제 모든 기능을 무료로 이용할 수 있어요.',
+  successMessage: '제휴 체육관 회원 인증 완료! 이제 모든 기능을 무료로 이용할 수 있어요.',
   loginFirstNote: '영수증 인증은 로그인 후 이용할 수 있어요.',
   loginFirstAction: '로그인하러 가기',
   closeLabel: '닫기',
@@ -254,7 +254,7 @@ export function receiptErrorMessage(code: string | null | undefined): string {
     case 'DUPLICATE_RECEIPT':
       return '이미 인증에 사용한 영수증이에요. 같은 영수증은 한 번만 인증할 수 있어요.';
     case 'RECEIPT_MERCHANT_MISMATCH':
-      return 'OK복싱 가맹점 영수증이 아니에요. OK복싱 결제 영수증을 찍어 주세요.';
+      return '제휴 체육관 가맹점 영수증이 아니에요. 제휴 체육관 결제 영수증을 찍어 주세요.';
     case 'RECEIPT_DATE_OUT_OF_RANGE':
       return '결제일이 너무 오래됐거나 아직 결제되지 않은 영수증이에요.';
     case 'RECEIPT_AMOUNT_INVALID':

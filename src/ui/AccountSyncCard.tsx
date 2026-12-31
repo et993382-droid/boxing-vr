@@ -230,19 +230,19 @@ export function AccountSyncCard({
             <Text style={styles.entitlementTitle}>
               {hasProAccess(entitlementStatus.tier)
                 ? `${ENTITLEMENT_TIER_LABELS[entitlementStatus.tier]} 이용 중`
-                : 'OK복싱 회원 인증 · 평생 소장'}
+                : '제휴 체육관 회원 인증 · 평생 소장'}
             </Text>
           </View>
           {hasProAccess(entitlementStatus.tier) ? (
             <Text style={styles.entitlementDesc}>
               {entitlementStatus.tier === 'member_receipt'
-                ? 'OK복싱 결제 영수증으로 확인된 회원이에요. 모든 기능이 무료로 열려 있어요.'
+                ? '제휴 체육관 결제 영수증으로 확인된 회원이에요. 모든 기능이 무료로 열려 있어요.'
                 : `${formatKrw(entitlementStatus.priceKrw)} ${PRO_LIFETIME_PRICE_LINE} — 모든 기능을 평생 이용할 수 있어요.`}
             </Text>
           ) : (
             <>
               <Text style={styles.entitlementDesc}>
-                OK복싱 회원은 결제 영수증으로 무료 해금, 외부 유저는 {formatKrw(entitlementStatus.priceKrw)}{' '}
+                제휴 체육관 회원은 결제 영수증으로 무료 해금, 외부 유저는 {formatKrw(entitlementStatus.priceKrw)}{' '}
                 {PRO_LIFETIME_PRICE_LINE}.
               </Text>
               <View style={styles.actionRow}>

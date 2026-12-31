@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OK복싱 AWS SAM 템플릿의 CloudFormation 의존성 그래프에 순환(Circular dependency)이 없는지 검사한다.
+"""원투레이너 AWS SAM 템플릿의 CloudFormation 의존성 그래프에 순환(Circular dependency)이 없는지 검사한다.
 
 `aws/template.yaml` 을 실제 AWS SAM Translator(aws-sam-translator)로 CloudFormation 템플릿으로
 변환한 뒤(Serverless::Function → Lambda·Role·Permission, Serverless::HttpApi → Api·Stage 등),

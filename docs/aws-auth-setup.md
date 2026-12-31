@@ -1,4 +1,4 @@
-# OK복싱 트레이너 — AWS Cognito(Google · 카카오) + 네이버 로그인 + DynamoDB 동기화 설정 가이드
+# 원투레이너 — AWS Cognito(Google · 카카오) + 네이버 로그인 + DynamoDB 동기화 설정 가이드
 
 이 문서는 `aws/template.yaml`(AWS SAM) 스택을 배포하고, 앱에서 **Google · 카카오 · 네이버 로그인 + 운동 기록/스트릭/내 콤보 클라우드 동기화**를 켜는 순서를 다룹니다.
 스택 구성은 모두모아(`work/modumoa/aws/template.yaml`)와 같습니다: **SAM `nodejs22.x` arm64 + HTTP API + DynamoDB On-Demand(단일 테이블) + Cognito**.
@@ -116,7 +116,7 @@ sam deploy --guided
 ```
 
 1. [Naver Developers](https://developers.naver.com/) → **Application → 애플리케이션 등록**
-   - 애플리케이션 이름: 예) `OK복싱 트레이너`
+   - 애플리케이션 이름: 예) `원투레이너`
    - **사용 API**: `네이버 로그인` 선택
    - **권한·제공 정보**: `닉네임`, `프로필 사진`(또는 기본 제공 항목)이면 충분합니다. **이메일은 선택하지 않아도 됩니다** — 앱은 이메일 없이 `response.id`(애플리케이션별 고유 식별자)로 `sub = naver:<id>` 를 만들고 `pk = USER#naver:<id>` 로 데이터를 격리합니다.
    - **로그인 오픈 API 서비스 환경**: `PC 웹`(또는 `모바일 웹`) 선택 후 **Callback URL** 에 1단계 Outputs 의 `NaverCallbackUrl` 을 **글자 하나까지 그대로** 입력:
@@ -302,7 +302,7 @@ npx expo start --android    # 개발 빌드/에뮬레이터. .env 값이 인라�
 
 ---
 
-## 엔타이틀먼트 — OK복싱 회원 영수증 인증 + ₩4,900 평생 소장 게이트
+## 엔타이틀먼트 — 제휴 체육관 회원 영수증 인증 + ₩4,900 평생 소장 게이트
 
 - 이제 별도 API 와 배포 파라미터로 연결돼 있습니다: `GET /entitlement/status` · `POST /entitlement/receipt-verify`
   (+ 템플릿 파라미터 `ReceiptOcrProvider` · `ReceiptOcrApiUrl` · `ReceiptOcrApiKey` · `ReceiptMerchantKeywords` · `ReceiptMerchantPhones` · `ReceiptMerchantIds` · `ReceiptMerchantAddresses` · `ReceiptMaxAgeDays` · `ReceiptMinAmountKrw` · `ProLifetimePriceKrw`). `ReceiptOcrProvider` 기본값은 `textract`(Amazon Textract DetectDocumentText — 영수증 1장당 소액 과금 · `textract:DetectDocumentText` IAM 은 조건부 부여).
