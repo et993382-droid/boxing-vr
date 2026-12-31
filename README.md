@@ -285,8 +285,8 @@ npx eas-cli build -p android --profile preview
   - 백엔드 가맹점 판별(`aws/src/entitlement.mjs`, 리브랜딩 PR #21 에서 **동작·키워드 그대로 유지**)은 OR 조건 — 상호 키워드(`OK복싱`, `오케이복싱`, `OKBOXING`, `OK BOXING`, 열전사 오인식 `오케이복심`) · 전화번호(`02-816-1230`, 하이픈/공백 무시) · 가맹점 번호(`99884271`) · 도로명 주소(`양녕로 257`). `서울`/`동작구` 같은 지역명만으로는 통과하지 않고, 목록은 배포 파라미터로 조절합니다
   - 이미지 원본은 S3 · DynamoDB · 로그 어디에도 저장하지 않고 메모리에서 즉시 폐기(0-필). 저장하는 것은 `SHA-256(normalizedMerchant|approvedAt|amount)` 해시뿐이며 `RECEIPT_HASH#<hash>` 조건부 쓰기(`attribute_not_exists`)로 동일 영수증 중복 인증을 차단합니다
   - `"리뷰"`는 조건이 아닙니다 — **리뷰 작성 조건 없음 · 제휴 체육관 회원 자격 확인용** 문구만 표시
-  - 스토어 결제는 실연동 전까지 승인 경로 없음(`EXPO_PUBLIC_ENABLE_STORE_BILLING=false`, `src/entitlement/purchaseAdapter.ts` 는 "준비 중" 안내만)
-  - 상세: [`docs/entitlement-receipt.md`](docs/entitlement-receipt.md)
-- 설정 가이드: [`docs/aws-auth-setup.md`](docs/aws-auth-setup.md) · [`docs/entitlement-receipt.md`](docs/entitlement-receipt.md)
+  - 스토어 결제(Google Play ₩4,900 평생 소장): `EXPO_PUBLIC_ENABLE_STORE_BILLING` 기본 `false`(꺼져 있으면 "스토어 결제 준비 중" 안내만 · 승인 없음). 켜면 `react-native-iap` 로 1회 결제 → `POST /entitlement/purchase-verify` 서버 검증(Google Play Android Developer API) 성공 후에만 `finishTransaction` + `pro_lifetime` 부여, Pro 모달에 **구매 복원** 버튼·iOS 는 준비 중 안내
+  - 상세: [`docs/entitlement-receipt.md`](docs/entitlement-receipt.md) · Google Play 결제 설정: [`docs/play-billing-setup.md`](docs/play-billing-setup.md)
+- 설정 가이드: [`docs/aws-auth-setup.md`](docs/aws-auth-setup.md) · [`docs/entitlement-receipt.md`](docs/entitlement-receipt.md) · [`docs/play-billing-setup.md`](docs/play-billing-setup.md)
 - 백엔드 테스트: `cd aws && npm install && node --test test/*.test.mjs`
 

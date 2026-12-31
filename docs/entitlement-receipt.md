@@ -30,8 +30,7 @@
   `이 라운드 기록, 클라우드에 저장할까요?` 배너(Google · 카카오 · 네이버 로그인)가 뜹니다.
   잠긴 루틴/드릴/Pro 메뉴를 누르면 같은 로그인 모달(`EntitlementGateModal`)이 열립니다.
 - 로그인 후에는 대기 중이던 기능이 자동으로 이어서 시작됩니다. 암기 드릴이고 아직 free 이면 Pro 모달로 이어집니다.
-- **스토어 결제는 실연동 전까지 승인 경로가 없습니다** (`EXPO_PUBLIC_ENABLE_STORE_BILLING=false` 기본).
-  `src/entitlement/purchaseAdapter.ts` 는 "준비 중" 안내만 돌려주고 어떤 경우에도 `pro_lifetime` 을 만들지 않습니다.
+- **스토어 결제(Google Play ₩4,900 평생 소장)** — `EXPO_PUBLIC_ENABLE_STORE_BILLING=false` 기본값에서는 `src/entitlement/purchaseAdapter.ts` 가 "스토어 결제 준비 중" 안내만 돌려주고 어떤 경우에도 `pro_lifetime` 을 만들지 않습니다. 플래그를 켜고 네이티브 빌드(`react-native-iap` 17.7.6 + `react-native-nitro-modules` 0.37.2)하면 1회 결제 → `POST /entitlement/purchase-verify` 서버 검증(Google Play Android Developer API)이 성공한 뒤에만 `finishTransaction` 으로 거래를 완료하고 `pro_lifetime` 을 부여합니다. Pro 모달에는 **구매 복원** 버튼이 있고, iOS 는 App Store 서버 검증이 생길 때까지 "준비 중" 안내로 실패합니다. 설정 절차는 [`play-billing-setup.md`](play-billing-setup.md).
 - 무료 체험 1라운드 제한은 타이머 설정 모달(`TimerScreen.maxRounds`)에서도 라운드 상한으로 막힙니다.
 
 ### 앱 쪽 파일
@@ -39,12 +38,12 @@
 | 파일 | 역할 |
 |---|---|
 | `src/core/entitlement.ts` | **단일 정책 파일** — 등급·접근 등급·가격(₩4,900)·안내 문구·오류 코드 매핑·스토어 결제 판정 |
-| `src/entitlement/entitlementApi.ts` | `GET /entitlement/status` · `POST /entitlement/receipt-verify` fetch 래퍼 |
+| `src/entitlement/entitlementApi.ts` | `GET /entitlement/status` · `POST /entitlement/receipt-verify` · `POST /entitlement/purchase-verify` fetch 래퍼 |
 | `src/entitlement/entitlementStorage.ts` | 마지막으로 확인된 등급 로컬 캐시 (로그아웃 시 삭제) |
-| `src/entitlement/useEntitlement.ts` | 등급 훅 — 로그인/토큰 갱신 시 서버 동기화, 영수증 인증 호출 |
+| `src/entitlement/useEntitlement.ts` | 등급 훅 — 로그인/토큰 갱신 시 서버 동기화, 영수증 인증 · 구매 토큰 검증 호출 |
 | `src/entitlement/receiptPicker.ts` | `expo-image-picker` 사진 촬영/선택 래퍼 (base64, 메모리에서만) |
-| `src/entitlement/purchaseAdapter.ts` | Google Play Billing 추후 실연동용 플래그 어댑터 (현재 승인 없음) |
-| `src/ui/EntitlementGateModal.tsx` | 로그인 유도 / Pro / 영수증 인증 모달 |
+| `src/entitlement/purchaseAdapter.ts` | Google Play Billing 어댑터 — `react-native-iap` 지연 로드(네이티브 모듈 없어도 크래시 0), 상품 조회·구매 이벤트·구매 복원·finishTransaction |
+| `src/ui/EntitlementGateModal.tsx` | 로그인 유도 / Pro(₩4,900 결제 · 구매 복원) / 영수증 인증 모달 |
 | `src/ui/SocialSignInRow.tsx` | Google · 카카오 · 네이버 로그인 버튼 줄 (기록 탭 카드와 공용) |
 
 ---
@@ -100,6 +99,20 @@
 | 422 | `RECEIPT_UNREADABLE` | 가맹점명·결제일을 읽지 못함 |
 | 502 | `PROVIDER_ERROR` | OCR 공급자 호출 실패 |
 | 503 | `PROVIDER_NOT_CONFIGURED` | OCR 공급자 미설정 — **자동 승인하지 않음** |
+
+### `POST /entitlement/purchase-verify` (Google Play 1회 결제 · `pro_lifetime`)
+
+요청: `{ "platform": "android", "productId": "onetwotrainer_pro_lifetime", "purchaseToken": "<Google Play 구매 토큰>" }`
+
+- 보호 경로(로그인 필수). `aws/src/playBilling.mjs` — 의존성 없는 RS256 JWT(`node:crypto` + `fetch`)로 서비스 계정 토큰을 교환하고
+  `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{packageName}/purchases/products/{productId}/tokens/{token}` 를 조회합니다.
+- `purchaseState === 0`(구매 완료)만 허용 — 취소(1) `422 PURCHASE_CANCELED` · 승인 대기(2) `422 PURCHASE_PENDING`.
+- 재사용 차단: `SHA-256(purchaseToken)` 해시로 `pk = PLAY_TOKEN#<hash>`, `sk = PURCHASE` 조건부 쓰기(`attribute_not_exists`) — 같은 계정 재시도는 200 멱등, 다른 계정은 `409 PURCHASE_ALREADY_USED`.
+- 성공 `200 { ok: true, entitlement: { tier: 'pro_lifetime', source: 'purchase', ... }, verification: { platform: 'android', productId } }`.
+- 서비스 계정 미설정(`PlayBillingServiceAccountJson` 빈 값) → `503 BILLING_NOT_CONFIGURED` (**자동 승인 없음**).
+- 저장·로그에는 토큰 해시·HTTP 상태·오류 코드만 — 원본 purchaseToken · 서비스 계정 JSON · 개인키는 남기지 않습니다.
+- 배포 파라미터 `PlayBillingPackageName`(기본 `com.eunseon.boxingvr`) · `PlayBillingProductId`(기본 `onetwotrainer_pro_lifetime`) · `PlayBillingServiceAccountJson`(NoEcho).
+  콘솔 설정·테스트 절차는 [`play-billing-setup.md`](play-billing-setup.md).
 
 ---
 
@@ -208,15 +221,17 @@ sam deploy --parameter-overrides Stage=prod ReceiptOcrProvider=""
 
 | 변수 | 기본 | 설명 |
 |---|---|---|
-| `EXPO_PUBLIC_ENABLE_STORE_BILLING` | `false` | Google Play Billing 실연동 전 준비 플래그. 지금은 켜도 결제 승인이 없다(어댑터 `storeConnected=false`) |
+| `EXPO_PUBLIC_ENABLE_STORE_BILLING` | `false` | Google Play Billing 실연동 플래그. `false` 면 결제 버튼이 "스토어 결제 준비 중" 안내만 띄운다(승인 없음). 켜려면 `react-native-iap` 네이티브 빌드 필요 — 절차는 [`play-billing-setup.md`](play-billing-setup.md) |
 
 - **`expo-image-picker` (`~58.0.10`) 추가** — `app.json` plugins 에 사진/카메라 권한 문구를 등록했습니다.
   네이티브 모듈이므로 **APK/AAB 를 새로 빌드(EAS)** 해야 영수증 촬영이 동작합니다. (기존 설치본에는 위젯 없음)
+- **`react-native-iap` (`17.7.6`) + `react-native-nitro-modules` (`0.37.2`) 추가** — Google Play 결제용 네이티브 모듈.
+  **Expo Go 에서는 동작하지 않으며**(모듈이 없으면 "준비 중" 안내로 안전하게 끝남), `expo prebuild` 또는 EAS Build 로 새 AAB/APK 를 빌드해야 합니다.
 - 클라우드 `.env` 가 비어 있으면 정책상 모든 기능이 `open` — "클라우드 연결 전 · 로컬 저장 모드" 기존 동작 그대로입니다.
 
 ### 수동으로 평생 소장(pro_lifetime) 부여 (운영/테스트)
 
-스토어 결제 실연동 전에는 앱에서 `pro_lifetime` 이 생기는 경로가 없습니다. 테스트/이벤트 당첨 등으로 부여하려면 DynamoDB 에서 해당 사용자의 엔타이틀먼트 항목을 직접 씁니다.
+플래그가 꺼져 있거나 서버 서비스 계정이 미설정이면 앱에서 `pro_lifetime` 이 생기는 경로가 없습니다. 테스트/이벤트 당첨 등으로 부여하려면 DynamoDB 에서 해당 사용자의 엔타이틀먼트 항목을 직접 씁니다.
 
 - `pk = USER#<sub>`, `sk = ENTITLEMENT`, `type = entitlement`, `tier = pro_lifetime`, `source = purchase`,
   `verifiedAt = <epoch ms>`, `priceKrw = 4900`, `updatedAt = <verifiedAt 보다 큰 ms>`
@@ -228,6 +243,6 @@ sam deploy --parameter-overrides Stage=prod ReceiptOcrProvider=""
 ## 6. 테스트
 
 - 앱: `npm run type-check` · `npm test` — `tests/entitlement.test.ts`(정책·문구·구매 어댑터) ·
-  `tests/entitlementApi.test.ts`(API 래퍼·오류 매핑) · `tests/awsEntitlement.test.ts`(해시·중복 차단·미설정 503)
+  `tests/entitlementApi.test.ts`(API 래퍼·오류 매핑) · `tests/storePurchase.test.ts`(react-native-iap 드라이버·플래그 꺼짐/iOS/Android 결제·복원·purchase-verify API) · `tests/awsEntitlement.test.ts`(해시·중복 차단·미설정 503)
 - 백엔드: `cd aws && npm test` — `test/entitlement.test.mjs` (라우트·인증·성공/중복/불일치/날짜/금액/형식/용량/
-  공급자 미설정/해시 정규화/메모리 0-필/Textract `DetectDocumentText` 파서(실물 OK복싱 영수증 LINE 블록 → `오케이복심`·`2026-07-13`·`330,000원` PASS · 무관한 매장 REJECT · 빈 Blocks UNREADABLE · 예외 PROVIDER_ERROR + 안전 로그)/HTTP 어댑터/실물 영수증 `오케이복심`·전화·가맹점 번호·주소 매칭·오탐 거절)
+  공급자 미설정/해시 정규화/메모리 0-필/Textract `DetectDocumentText` 파서(실물 OK복싱 영수증 LINE 블록 → `오케이복심`·`2026-07-13`·`330,000원` PASS · 무관한 매장 REJECT · 빈 Blocks UNREADABLE · 예외 PROVIDER_ERROR + 안전 로그)/HTTP 어댑터/실물 영수증 `오케이복심`·전화·가맹점 번호·주소 매칭·오탐 거절) · `test/playBilling.test.mjs` (RS256 JWT 서명 검증 · 토큰 교환/캐시/401 재시도 · 유효 구매 200 · 잘못된 상품/취소/대기 · 미설정 503 · 계정 간 재사용 409 · 같은 계정 멱등 · Google 오류 매핑 · 토큰 원문/개인키 비저장·비로깅)

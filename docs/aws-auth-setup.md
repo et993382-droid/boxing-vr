@@ -310,4 +310,4 @@ npx expo start --android    # 개발 빌드/에뮬레이터. .env 값이 인라�
   실제 등급은 `USER#<sub> / ENTITLEMENT` 항목이 진실원입니다. (없으면 기존 PROFILE 슬롯을 폴백으로 읽음)
 - 영수증 이미지 원본은 저장하지 않고 해시(`RECEIPT_HASH#<sha256>`)만 조건부 저장으로 중복을 막습니다. OCR 미설정 시 `PROVIDER_NOT_CONFIGURED`(503).
 - 전체 정책 · API · 개인정보 설계 · 배포 체크리스트는 [`docs/entitlement-receipt.md`](entitlement-receipt.md) 를 보세요.
-- `gymCode`(매장 코드) 무료 해금과 Google Play 영수증 서버 검증은 아직 미구현(스토어 결제 승인 경로 없음 · `EXPO_PUBLIC_ENABLE_STORE_BILLING=false`).
+- `gymCode`(매장 코드) 무료 해금은 아직 미구현입니다. Google Play 1회 결제 서버 검증(`POST /entitlement/purchase-verify` · `PlayBillingServiceAccountJson`)은 코드 연동 완료 — 운영 켜기는 [`play-billing-setup.md`](play-billing-setup.md) 체크리스트를 따르세요(서비스 계정 미설정 시 503 · `EXPO_PUBLIC_ENABLE_STORE_BILLING=false` 기본).

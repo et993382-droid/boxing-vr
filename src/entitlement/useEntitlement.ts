@@ -12,10 +12,16 @@ import { getCloudConfig } from '../auth/config';
 import type { StoredAuthSession } from '../auth/oauth';
 import {
   createDefaultEntitlementStatus,
+  purchaseErrorMessage,
   receiptErrorMessage,
   type EntitlementStatus,
 } from '../core/entitlement';
-import { EntitlementApiError, createEntitlementApi, type ReceiptVerificationSummary } from './entitlementApi';
+import {
+  EntitlementApiError,
+  createEntitlementApi,
+  type PurchaseVerifyPayload,
+  type ReceiptVerificationSummary,
+} from './entitlementApi';
 import {
   clearStoredEntitlement,
   loadStoredEntitlement,
@@ -37,6 +43,10 @@ export type ReceiptVerifyOutcome =
   | { ok: true; status: EntitlementStatus; verification?: ReceiptVerificationSummary }
   | { ok: false; code: string; message: string };
 
+export type PurchaseVerifyOutcome =
+  | { ok: true; status: EntitlementStatus }
+  | { ok: false; code: string; message: string };
+
 export interface EntitlementController {
   status: EntitlementStatus;
   loaded: boolean;
@@ -44,6 +54,8 @@ export interface EntitlementController {
   error: string | null;
   refresh(): Promise<EntitlementStatus | null>;
   verifyReceipt(payload: { imageBase64: string; mimeType: string }): Promise<ReceiptVerifyOutcome>;
+  /** Google Play 구매 토큰을 서버(POST /entitlement/purchase-verify)로 검증하고 등급을 즉시 반영한다 */
+  verifyPurchase(payload: PurchaseVerifyPayload): Promise<PurchaseVerifyOutcome>;
 }
 
 export function useEntitlement({
@@ -177,5 +189,40 @@ export function useEntitlement({
     [configured, apiBase, commitStatus],
   );
 
-  return { status, loaded, refreshing, error, refresh, verifyReceipt };
+  const verifyPurchase = useCallback(
+    async (payload: PurchaseVerifyPayload): Promise<PurchaseVerifyOutcome> => {
+      if (!configured) {
+        return {
+          ok: false,
+          code: 'BILLING_NOT_CONFIGURED',
+          message: purchaseErrorMessage('BILLING_NOT_CONFIGURED'),
+        };
+      }
+      let current: StoredAuthSession | null = null;
+      try {
+        current = await authClient.getValidSession();
+      } catch {
+        current = null;
+      }
+      if (!current) {
+        return { ok: false, code: 'UNAUTHORIZED', message: purchaseErrorMessage('UNAUTHORIZED') };
+      }
+      try {
+        const api = createEntitlementApi({ apiBase: apiBase ?? getCloudConfig().apiBase });
+        const result = await api.verifyPurchase(current.tokens.accessToken, payload);
+        commitStatus(result.entitlement, current.userSub);
+        setError(null);
+        return { ok: true, status: result.entitlement };
+      } catch (err) {
+        if (err instanceof EntitlementApiError) {
+          return { ok: false, code: err.code ?? 'PLAY_API_ERROR', message: err.message };
+        }
+        console.warn('[useEntitlement] purchase verify failed', err instanceof Error ? err.name : 'Error');
+        return { ok: false, code: 'PLAY_API_ERROR', message: purchaseErrorMessage('PLAY_API_ERROR') };
+      }
+    },
+    [configured, apiBase, commitStatus],
+  );
+
+  return { status, loaded, refreshing, error, refresh, verifyReceipt, verifyPurchase };
 }

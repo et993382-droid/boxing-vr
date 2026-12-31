@@ -7,7 +7,10 @@
  * - 'receipt': 제휴 체육관 결제 영수증 AI 인증 — 리뷰 작성 조건 없음 · 회원 자격 확인용
  *              카드번호·개인정보는 가리고 찍어도 되고, 사진은 확인 즉시 폐기(저장 없음)
  *
- * 스토어 결제는 아직 실연동 전이라 어떤 경우에도 여기서 결제 승인(pro_lifetime)을 만들지 않는다.
+ * 스토어 결제(Google Play ₩4,900 평생 소장)는 EXPO_PUBLIC_ENABLE_STORE_BILLING 이 켜져 있고
+ * 네이티브 스토어 결제 모듈이 있을 때만 시작한다. 결제 콜백만으로는 어떤 경우에도 pro_lifetime 을
+ * 만들지 않는다 — 반드시 entitlement.verifyPurchase()(서버 Google Play 검증)가 성공한 뒤에만
+ * finishTransaction 으로 거래를 완료한다.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -15,6 +18,7 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -28,17 +32,25 @@ import {
   ENTITLEMENT_TIER_LABELS,
   LOGIN_PROMPT_COPY,
   PRO_GATE_COPY,
+  PRO_LIFETIME_PRODUCT_ID,
   RECEIPT_VERIFY_COPY,
   checkReceiptBase64Size,
   formatKrw,
   hasProAccess,
+  purchaseErrorMessage,
   receiptErrorMessage,
 } from '../core/entitlement';
 import type { CloudSyncController } from '../sync/useCloudSync';
 import type { EntitlementController } from '../entitlement/useEntitlement';
 import type { ReceiptVerificationSummary } from '../entitlement/entitlementApi';
 import { pickReceiptImage, type ReceiptPickResult } from '../entitlement/receiptPicker';
-import { createStorePurchaseAdapter } from '../entitlement/purchaseAdapter';
+import {
+  createStorePurchaseAdapter,
+  type StorePlatform,
+  type StoreProductDetails,
+  type StorePurchaseAdapter,
+  type StorePurchaseHandle,
+} from '../entitlement/purchaseAdapter';
 import { AppButton, type IconName } from './components';
 import { SocialSignInRow } from './SocialSignInRow';
 
@@ -64,6 +76,20 @@ type ReceiptUiState =
   | { phase: 'verifying' }
   | { phase: 'success'; verification?: ReceiptVerificationSummary }
   | { phase: 'error'; code: string; message: string };
+
+type PurchaseUiState =
+  | { phase: 'idle' }
+  | { phase: 'processing'; label: string }
+  | { phase: 'success'; message: string }
+  | { phase: 'info'; message: string }
+  | { phase: 'error'; code: string; message: string };
+
+function platformOf(): StorePlatform {
+  if (Platform.OS === 'android') return 'android';
+  if (Platform.OS === 'ios') return 'ios';
+  if (Platform.OS === 'web') return 'web';
+  return 'other';
+}
 
 function formatVerifiedDate(ts: number): string {
   if (!Number.isFinite(ts) || ts <= 0) return '';
@@ -94,22 +120,139 @@ export function EntitlementGateModal({
 }: EntitlementGateModalProps) {
   const [receiptState, setReceiptState] = useState<ReceiptUiState>({ phase: 'idle' });
   const [purchaseMessage, setPurchaseMessage] = useState<string | null>(null);
+  const [purchaseState, setPurchaseState] = useState<PurchaseUiState>({ phase: 'idle' });
+  const [productDetails, setProductDetails] = useState<StoreProductDetails | null>(null);
   const naverEnabled = isNaverEnabled();
   const status = entitlement.status;
+  const purchaseBusy = purchaseState.phase === 'processing';
 
   // 모달을 닫거나 모드를 바꾸면 영수증 화면 상태 초기화
   useEffect(() => {
     if (!visible || mode !== 'receipt') {
       setReceiptState({ phase: 'idle' });
     }
-    if (!visible) setPurchaseMessage(null);
+    if (!visible || mode !== 'pro') {
+      setPurchaseState({ phase: 'idle' });
+    }
+    if (!visible) {
+      setPurchaseMessage(null);
+      setProductDetails(null);
+    }
   }, [visible, mode]);
 
-  const handleAttemptPurchase = () => {
-    const adapter = createStorePurchaseAdapter();
+  // Pro 모달을 열면 Google Play 상품 가격/정보를 조회한다 (플래그 꺼짐 · 미연결 · iOS 면 건너뜀)
+  useEffect(() => {
+    if (!visible || mode !== 'pro' || hasProAccess(status.tier)) return;
+    let alive = true;
+    (async () => {
+      try {
+        const adapter = createStorePurchaseAdapter({ platform: platformOf() });
+        if (!adapter.attempt().canPurchase) return;
+        const details = await adapter.fetchDetails();
+        if (alive && details) setProductDetails(details);
+      } catch {
+        // 상품 조회 실패는 무시 — 기본 가격 표시 유지
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [visible, mode, status.tier]);
+
+  /** 서버(Google Play 검증)가 성공한 뒤에만 거래를 완료(finishTransaction)한다 */
+  const verifyAndFinishPurchase = async (adapter: StorePurchaseAdapter, handle: StorePurchaseHandle) => {
+    setPurchaseState({ phase: 'processing', label: PRO_GATE_COPY.purchaseVerifyingLabel });
+    const verify = await entitlement.verifyPurchase({
+      platform: 'android',
+      productId: handle.productId || PRO_LIFETIME_PRODUCT_ID,
+      purchaseToken: handle.purchaseToken,
+    });
+    if (!verify.ok) {
+      // 서버 확인 실패 → 거래를 완료하지 않는다(가짜 승인 금지). 같은 구매는 구매 복원으로 다시 확인할 수 있다
+      setPurchaseState({ phase: 'error', code: verify.code, message: verify.message });
+      return;
+    }
+    const finished = await adapter.finish(handle);
+    if (!finished) console.warn('[purchase] finishTransaction failed — restore will retry');
+    setPurchaseState({ phase: 'success', message: PRO_GATE_COPY.purchaseSuccessNote });
+  };
+
+  const handleAttemptPurchase = async () => {
+    if (purchaseBusy) return;
+    const adapter = createStorePurchaseAdapter({ platform: platformOf() });
     const attempt = adapter.attempt();
-    setPurchaseMessage(attempt.message);
-    Alert.alert('스토어 결제 준비 중', attempt.message, [{ text: '확인' }]);
+    if (!attempt.canPurchase) {
+      // 기본값(EXPO_PUBLIC_ENABLE_STORE_BILLING=false) · 스토어 미연결 → "스토어 결제 준비 중" 안내만 (승인 없음)
+      setPurchaseMessage(attempt.message);
+      Alert.alert('스토어 결제 준비 중', attempt.message, [{ text: '확인' }]);
+      return;
+    }
+    setPurchaseMessage(null);
+    setPurchaseState({ phase: 'processing', label: PRO_GATE_COPY.purchaseProcessingLabel });
+    const outcome = await adapter.purchase();
+    if (outcome.status === 'cancelled') {
+      setPurchaseState({ phase: 'idle' });
+      return;
+    }
+    if (outcome.status === 'pending') {
+      setPurchaseState({ phase: 'info', message: PRO_GATE_COPY.purchasePendingApprovalNote });
+      return;
+    }
+    if (outcome.status === 'unavailable' || outcome.status === 'error') {
+      if (outcome.code === 'PURCHASE_ALREADY_OWNED') {
+        // 이미 산 적이 있으면 바로 구매 복원(서버 재검증)으로 확인한다
+        await handleRestorePurchases();
+        return;
+      }
+      setPurchaseState({ phase: 'error', code: outcome.code, message: outcome.message });
+      return;
+    }
+    await verifyAndFinishPurchase(adapter, outcome.handle);
+  };
+
+  /** 구매 복원 — 스토어가 보고한 소유 구매를 서버에서 다시 검증하고, 성공 후에만 거래를 완료한다 */
+  const handleRestorePurchases = async () => {
+    if (purchaseBusy) return;
+    const adapter = createStorePurchaseAdapter({ platform: platformOf() });
+    const attempt = adapter.attempt();
+    if (!attempt.canPurchase) {
+      setPurchaseMessage(attempt.message);
+      Alert.alert('스토어 결제 준비 중', attempt.message, [{ text: '확인' }]);
+      return;
+    }
+    setPurchaseMessage(null);
+    setPurchaseState({ phase: 'processing', label: PRO_GATE_COPY.restoreProcessingLabel });
+    const restored = await adapter.restore();
+    if (restored.status === 'unavailable' || restored.status === 'error') {
+      setPurchaseState({ phase: 'error', code: restored.code, message: restored.message });
+      return;
+    }
+    if (restored.status === 'none') {
+      await entitlement.refresh();
+      setPurchaseState({ phase: 'info', message: PRO_GATE_COPY.restoreEmptyNote });
+      return;
+    }
+    let lastFailure: { code: string; message: string } | null = null;
+    for (const handle of restored.purchases) {
+      setPurchaseState({ phase: 'processing', label: PRO_GATE_COPY.purchaseVerifyingLabel });
+      const verify = await entitlement.verifyPurchase({
+        platform: 'android',
+        productId: handle.productId || PRO_LIFETIME_PRODUCT_ID,
+        purchaseToken: handle.purchaseToken,
+      });
+      if (verify.ok) {
+        const finished = await adapter.finish(handle);
+        if (!finished) console.warn('[purchase] finishTransaction failed — restore will retry');
+        setPurchaseState({ phase: 'success', message: PRO_GATE_COPY.restoreSuccessNote });
+        return;
+      }
+      lastFailure = { code: verify.code, message: verify.message };
+    }
+    setPurchaseState({
+      phase: 'error',
+      code: lastFailure?.code ?? 'PLAY_API_ERROR',
+      message: lastFailure?.message ?? purchaseErrorMessage('PLAY_API_ERROR'),
+    });
   };
 
   const handlePickReceipt = async (source: 'camera' | 'library') => {
@@ -147,6 +290,7 @@ export function EntitlementGateModal({
 
   const finishSuccess = () => {
     setReceiptState({ phase: 'idle' });
+    setPurchaseState({ phase: 'idle' });
     if (onVerified) onVerified();
     else onClose();
   };
@@ -182,6 +326,21 @@ export function EntitlementGateModal({
 
   const renderPro = () => {
     if (hasProAccess(status.tier)) {
+      if (purchaseState.phase === 'success') {
+        return (
+          <>
+            <View style={styles.activeIcon}>
+              <Ionicons name="checkmark-circle" size={26} color={colors.accent} />
+            </View>
+            <Text style={styles.successTitle}>{purchaseState.message}</Text>
+            <Text style={styles.desc}>
+              {ENTITLEMENT_TIER_LABELS[status.tier]} · {formatKrw(status.priceKrw)} {PRO_GATE_COPY.priceLine}
+              {status.verifiedAt > 0 ? `\n${formatVerifiedDate(status.verifiedAt)} 인증` : ''}
+            </Text>
+            <AppButton label={PRO_GATE_COPY.confirmLabel} onPress={finishSuccess} style={styles.closeAction} />
+          </>
+        );
+      }
       return (
         <>
           <View style={styles.activeIcon}>
@@ -201,7 +360,7 @@ export function EntitlementGateModal({
         <Text style={styles.kicker}>원투레이너 PRO</Text>
         <Text style={styles.title}>{PRO_GATE_COPY.title}</Text>
         <View style={styles.priceRow}>
-          <Text style={styles.price}>{formatKrw(status.priceKrw)}</Text>
+          <Text style={styles.price}>{productDetails?.displayPrice ?? formatKrw(status.priceKrw)}</Text>
           <Text style={styles.priceLine}>{PRO_GATE_COPY.priceLine}</Text>
         </View>
         <View style={styles.benefitList}>
@@ -233,10 +392,41 @@ export function EntitlementGateModal({
           label={PRO_GATE_COPY.purchaseActionLabel}
           icon="card-outline"
           variant="secondary"
-          onPress={handleAttemptPurchase}
+          disabled={purchaseBusy}
+          onPress={() => void handleAttemptPurchase()}
           style={styles.purchaseBtn}
         />
+
+        {purchaseBusy ? (
+          <View style={styles.processingRow}>
+            <ActivityIndicator color={colors.accent} size="small" />
+            <Text style={styles.statusText}>{purchaseState.label}</Text>
+          </View>
+        ) : null}
+        {purchaseState.phase === 'info' ? <Text style={styles.hintText}>{purchaseState.message}</Text> : null}
+        {purchaseState.phase === 'error' ? (
+          <View style={styles.errorBox}>
+            <View style={styles.errorHead}>
+              <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
+              <Text style={styles.errorTitle}>결제를 확인하지 못했어요</Text>
+            </View>
+            <Text style={styles.errorBody}>{purchaseState.message}</Text>
+          </View>
+        ) : null}
         {purchaseMessage ? <Text style={styles.hintText}>{purchaseMessage}</Text> : null}
+
+        <Pressable
+          onPress={() => void handleRestorePurchases()}
+          disabled={purchaseBusy}
+          accessibilityRole="button"
+          accessibilityLabel={PRO_GATE_COPY.restoreActionLabel}
+          accessibilityHint={PRO_GATE_COPY.restoreHint}
+          hitSlop={8}
+          style={({ pressed }) => [styles.restoreAction, pressed && { opacity: 0.7 }]}
+        >
+          <Ionicons name="refresh" size={13} color={colors.textDim} />
+          <Text style={styles.restoreActionText}>{PRO_GATE_COPY.restoreActionLabel}</Text>
+        </Pressable>
         <AppButton label={PRO_GATE_COPY.closeLabel} variant="ghost" onPress={onClose} style={styles.closeAction} />
       </>
     );
@@ -478,6 +668,29 @@ const styles = StyleSheet.create({
   },
   receiptEntryBtnText: { color: colors.accentText, fontSize: 12, fontWeight: '900' },
   purchaseBtn: { marginTop: spacing.md },
+  processingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: spacing.md,
+  },
+  restoreAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    gap: 5,
+    marginTop: spacing.lg,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  restoreActionText: {
+    color: colors.textDim,
+    fontSize: 12,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
   closeAction: { marginTop: spacing.lg },
   centerBox: { alignItems: 'center', paddingVertical: spacing.xl, gap: 8 },
   activeIcon: {
