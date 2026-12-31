@@ -3,12 +3,15 @@
  *
  *   GET  /entitlement/status         현재 등급 { tier, source, verifiedAt, priceKrw }
  *   POST /entitlement/receipt-verify { imageBase64 } → 제휴 체육관 결제 영수증 AI 인증
+ *   POST /entitlement/purchase-verify { platform: 'android', productId, purchaseToken } → Google Play 구매 서버 검증
  *
  * 영수증 이미지는 이 클라이언트가 메모리에서 서버로 한 번 보내고 끝낸다 — 저장하지 않는다.
+ * purchaseToken 도 서버로 한 번 보낼 뿐 기기에 저장하지 않는다.
  */
 
 import {
   normalizeEntitlementStatus,
+  purchaseErrorMessage,
   receiptErrorMessage,
   type EntitlementStatus,
 } from '../core/entitlement';
@@ -44,9 +47,27 @@ export interface ReceiptVerifyResult {
   verification?: ReceiptVerificationSummary;
 }
 
+export interface PurchaseVerifyPayload {
+  platform: 'android';
+  productId: string;
+  purchaseToken: string;
+}
+
+export interface PurchaseVerificationSummary {
+  platform: 'android' | null;
+  productId: string | null;
+}
+
+export interface PurchaseVerifyResult {
+  ok: boolean;
+  entitlement: EntitlementStatus;
+  verification?: PurchaseVerificationSummary;
+}
+
 export interface EntitlementApi {
   getStatus(token: string): Promise<EntitlementStatus>;
   verifyReceipt(token: string, payload: { imageBase64: string; mimeType: string }): Promise<ReceiptVerifyResult>;
+  verifyPurchase(token: string, payload: PurchaseVerifyPayload): Promise<PurchaseVerifyResult>;
 }
 
 function parseVerification(raw: unknown): ReceiptVerificationSummary | undefined {
@@ -59,11 +80,25 @@ function parseVerification(raw: unknown): ReceiptVerificationSummary | undefined
   };
 }
 
+function parsePurchaseVerification(raw: unknown): PurchaseVerificationSummary | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  return {
+    platform: obj.platform === 'android' ? 'android' : null,
+    productId: typeof obj.productId === 'string' ? obj.productId : null,
+  };
+}
+
 export function createEntitlementApi(options: { apiBase: string; fetchImpl?: FetchLike }): EntitlementApi {
   const base = options.apiBase.replace(/\/+$/, '');
   const fetchImpl: FetchLike = options.fetchImpl ?? ((input, init) => fetch(input, init));
 
-  async function request(path: string, token: string, init: { method: string; body?: unknown }): Promise<unknown> {
+  async function request(
+    path: string,
+    token: string,
+    init: { method: string; body?: unknown },
+    messageFor: (code: string | null) => string = receiptErrorMessage,
+  ): Promise<unknown> {
     let res: { ok: boolean; status: number; json(): Promise<unknown> };
     try {
       res = await fetchImpl(`${base}${path}`, {
@@ -78,7 +113,7 @@ export function createEntitlementApi(options: { apiBase: string; fetchImpl?: Fet
       throw new EntitlementApiError(
         0,
         'NETWORK_ERROR',
-        receiptErrorMessage('NETWORK_ERROR'),
+        messageFor('NETWORK_ERROR'),
       );
     }
 
@@ -90,12 +125,13 @@ export function createEntitlementApi(options: { apiBase: string; fetchImpl?: Fet
     }
     if (!res.ok) {
       const obj = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
-      const code = typeof obj.error === 'string' ? obj.error : null;
+      // 서버 오류 본문은 { error: CODE, code: CODE, message } — error 우선, 없으면 code
+      const code =
+        typeof obj.error === 'string' ? obj.error : typeof obj.code === 'string' ? obj.code : null;
       if (res.status === 401) {
-        throw new EntitlementApiError(401, code ?? 'UNAUTHORIZED', receiptErrorMessage('UNAUTHORIZED'));
+        throw new EntitlementApiError(401, code ?? 'UNAUTHORIZED', messageFor('UNAUTHORIZED'));
       }
-      const message = code ? receiptErrorMessage(code) : receiptErrorMessage(null);
-      throw new EntitlementApiError(res.status, code, message);
+      throw new EntitlementApiError(res.status, code, messageFor(code));
     }
     return data;
   }
@@ -115,6 +151,24 @@ export function createEntitlementApi(options: { apiBase: string; fetchImpl?: Fet
         ok: obj.ok === true,
         entitlement: normalizeEntitlementStatus(obj.entitlement),
         ...(obj.verification !== undefined ? { verification: parseVerification(obj.verification) } : {}),
+      };
+    },
+    verifyPurchase: async (token, payload) => {
+      const data = await request(
+        '/entitlement/purchase-verify',
+        token,
+        {
+          method: 'POST',
+          body: { platform: payload.platform, productId: payload.productId, purchaseToken: payload.purchaseToken },
+        },
+        purchaseErrorMessage,
+      );
+      const obj = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
+      const verification = parsePurchaseVerification(obj.verification);
+      return {
+        ok: obj.ok === true,
+        entitlement: normalizeEntitlementStatus(obj.entitlement),
+        ...(verification ? { verification } : {}),
       };
     },
   };

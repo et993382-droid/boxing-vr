@@ -12,6 +12,8 @@
  *   GET  /entitlement/status         현재 등급 { tier, source, verifiedAt, priceKrw }
  *   POST /entitlement/receipt-verify OK복싱 결제 영수증 AI 인증 → member_receipt 무료 해금
  *                                    (이미지 원본은 저장하지 않고 메모리에서 즉시 폐기 · 해시만 조건부 저장으로 중복 차단)
+ *   POST /entitlement/purchase-verify Google Play 1회 결제(₩4,900 평생 소장) 구매 토큰 검증 → pro_lifetime
+ *                                    (서비스 계정 미설정이면 503 BILLING_NOT_CONFIGURED · 토큰 해시로 계정 간 재사용 차단)
  *
  *   네이버 로그인 OAuth 어댑터 (공개 · Lambda 가 Client Secret 을 들고 네이버와 통신)
  *   POST /auth/naver/start    state 생성 + 네이버 authorize URL 반환
@@ -31,6 +33,7 @@ import { getMe, getSync, postSync, putMe } from './sync.mjs';
 import { createNaverAuth, naverConfigFromEnv } from './naver.mjs';
 import { entitlementConfigFromEnv, getEntitlement, verifyReceipt } from './entitlement.mjs';
 import { createReceiptOcrProvider } from './receiptOcr.mjs';
+import { createGooglePlayVerifier, playBillingConfigFromEnv, verifyPlayPurchase } from './playBilling.mjs';
 
 function normalizePath(raw) {
   const path = typeof raw === 'string' && raw.length > 0 ? raw : '/';
@@ -60,6 +63,8 @@ function badRequest(result) {
  *   fetchImpl?: typeof fetch,
  *   entitlementConfig?: ReturnType<typeof entitlementConfigFromEnv>,
  *   receiptProvider?: ReturnType<typeof createReceiptOcrProvider>,
+ *   playBillingConfig?: ReturnType<typeof playBillingConfigFromEnv>,
+ *   playBillingVerifier?: ReturnType<typeof createGooglePlayVerifier>,
  * }} deps
  */
 export function createHandler({
@@ -70,6 +75,8 @@ export function createHandler({
   fetchImpl,
   entitlementConfig = entitlementConfigFromEnv(),
   receiptProvider = createReceiptOcrProvider(process.env, fetchImpl ? { fetchImpl } : {}),
+  playBillingConfig = playBillingConfigFromEnv(),
+  playBillingVerifier = createGooglePlayVerifier({ config: playBillingConfig, fetchImpl, now }),
 } = {}) {
   if (!repo) throw new Error('createHandler: repo is required');
   const naverAuth = createNaverAuth({ repo, config: naver, now, ...(fetchImpl ? { fetchImpl } : {}) });
@@ -181,6 +188,22 @@ export function createHandler({
         const result = await verifyReceipt(repo, user.sub, body, {
           provider: receiptProvider,
           config: entitlementConfig,
+          now: now(),
+        });
+        return json(result.status, result.body, { 'Cache-Control': 'no-store' });
+      }
+
+      // ── 엔타이틀먼트: Google Play 1회 결제 구매 토큰 서버 검증 → pro_lifetime ──
+      if (path === '/entitlement/purchase-verify') {
+        if (method !== 'POST') return json(405, { error: 'METHOD_NOT_ALLOWED' });
+        const body = bodyOf(event);
+        if (body === null) {
+          return json(400, { error: 'INVALID_BODY', code: 'INVALID_BODY', message: 'JSON 본문이 필요합니다.' });
+        }
+        const result = await verifyPlayPurchase(repo, user.sub, body, {
+          config: playBillingConfig,
+          entitlementConfig,
+          verifier: playBillingVerifier,
           now: now(),
         });
         return json(result.status, result.body, { 'Cache-Control': 'no-store' });

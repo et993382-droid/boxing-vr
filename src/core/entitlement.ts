@@ -52,6 +52,9 @@ export const ENTITLEMENT_SOURCES: EntitlementSource[] = ['none', 'receipt', 'pur
 export const PRO_LIFETIME_PRICE_KRW = 4900;
 export const PRO_LIFETIME_PRICE_LABEL = '₩4,900';
 export const PRO_LIFETIME_PRICE_LINE = '1회 결제 · 평생 소장';
+/** Google Play Console 에 등록하는 평생 소장 일회성 상품 ID (백엔드 PlayBillingProductId 기본값과 같아야 한다) */
+export const PRO_LIFETIME_PRODUCT_ID = 'onetwotrainer_pro_lifetime';
+export const PRO_LIFETIME_PRODUCT_TYPE = 'in-app' as const;
 
 export const ENTITLEMENT_TIER_LABELS: Record<EntitlementTier, string> = {
   free: '무료 이용',
@@ -197,6 +200,16 @@ export const PRO_GATE_COPY = {
   receiptActionLabel: '영수증으로 무료 해금',
   purchaseActionLabel: '₩4,900 · 1회 결제 평생 소장',
   purchasePendingNote: '스토어 결제는 다음 업데이트에서 열려요. 그동안 제휴 체육관 회원은 영수증 인증으로 무료로 해금할 수 있어요.',
+  purchaseProcessingLabel: 'Google Play 결제 창 여는 중…',
+  purchaseVerifyingLabel: '결제 확인 중…',
+  restoreProcessingLabel: '구매 내역 확인 중…',
+  purchaseSuccessNote: '결제가 확인됐어요! 이제 모든 기능을 평생 이용할 수 있어요.',
+  purchasePendingApprovalNote: '결제가 아직 승인 대기 중이에요. 승인이 완료되면 ‘구매 복원’으로 확인할 수 있어요.',
+  restoreActionLabel: '구매 복원',
+  restoreHint: '이미 결제한 적이 있다면 Google Play 구매 내역을 다시 확인해요.',
+  restoreEmptyNote: '이 기기 계정에서 복원할 구매 내역을 찾지 못했어요.',
+  restoreSuccessNote: '구매를 복원했어요. 이제 모든 기능을 평생 이용할 수 있어요.',
+  confirmLabel: '확인',
   activeTitle: '이미 모든 기능을 이용 중이에요',
   closeLabel: '닫기',
 } as const;
@@ -312,4 +325,68 @@ export function describePurchaseAttempt(flags: { billingEnabled: boolean; storeC
     status: 'ready',
     message: 'Google Play 결제 후 서버 확인을 거쳐 평생 소장이 활성화돼요.',
   };
+}
+
+// ---------------------------------------------------------------------------
+// Google Play 결제 · 구매 복원 오류 코드 → 안내 문구
+// ---------------------------------------------------------------------------
+export type PurchaseErrorCode =
+  | 'BILLING_NOT_CONFIGURED'
+  | 'BILLING_DISABLED'
+  | 'IOS_NOT_CONFIGURED'
+  | 'STORE_UNAVAILABLE'
+  | 'STORE_TIMEOUT'
+  | 'PURCHASE_CANCELED'
+  | 'PURCHASE_PENDING'
+  | 'PURCHASE_ALREADY_USED'
+  | 'PURCHASE_ALREADY_OWNED'
+  | 'PURCHASE_NOT_FOUND'
+  | 'PURCHASE_INVALID'
+  | 'PRODUCT_MISMATCH'
+  | 'PRODUCT_NOT_AVAILABLE'
+  | 'PLAY_API_ERROR'
+  | 'INVALID_BODY'
+  | 'UNAUTHORIZED'
+  | 'NETWORK_ERROR';
+
+/** 결제·복원 실패 코드별 사용자 안내 (스토어/서버 어느 쪽에서 왔든 같은 문구를 쓴다) */
+export function purchaseErrorMessage(code: string | null | undefined): string {
+  switch (code) {
+    case 'BILLING_NOT_CONFIGURED':
+      return '스토어 결제 확인이 아직 준비되지 않았어요. 제휴 체육관 회원은 영수증 인증으로 무료로 열 수 있어요.';
+    case 'BILLING_DISABLED':
+      return PRO_GATE_COPY.purchasePendingNote;
+    case 'IOS_NOT_CONFIGURED':
+      return 'iPhone(iOS) 앱스토어 결제는 아직 준비 중이에요. 제휴 체육관 회원은 영수증 인증으로 무료로 열 수 있어요.';
+    case 'STORE_UNAVAILABLE':
+      return '스토어 결제를 시작할 수 없어요. 앱을 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.';
+    case 'STORE_TIMEOUT':
+      return '스토어 응답이 오지 않았어요. 잠시 후 다시 시도해 주세요.';
+    case 'PURCHASE_CANCELED':
+      return '결제가 취소됐어요. 다시 시도해 주세요.';
+    case 'PURCHASE_PENDING':
+      return '결제가 아직 승인 대기 중이에요. 승인이 끝나면 ‘구매 복원’으로 확인해 주세요.';
+    case 'PURCHASE_ALREADY_USED':
+      return '이미 다른 계정에 등록된 결제예요. 구매했던 계정으로 로그인해 주세요.';
+    case 'PURCHASE_ALREADY_OWNED':
+      return '이미 구매한 상품이에요. ‘구매 복원’으로 확인해 주세요.';
+    case 'PURCHASE_NOT_FOUND':
+      return 'Google Play에서 결제 내역을 찾지 못했어요.';
+    case 'PURCHASE_INVALID':
+      return '결제 정보를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
+    case 'PRODUCT_MISMATCH':
+      return '평생 소장 상품 정보가 달라요. 앱을 최신 버전으로 업데이트한 뒤 다시 시도해 주세요.';
+    case 'PRODUCT_NOT_AVAILABLE':
+      return 'Google Play에 평생 소장 상품이 아직 등록되지 않았어요. 잠시 후 다시 시도해 주세요.';
+    case 'PLAY_API_ERROR':
+      return 'Google Play 결제 확인 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
+    case 'INVALID_BODY':
+      return '결제 정보가 올바르지 않아요. 다시 시도해 주세요.';
+    case 'UNAUTHORIZED':
+      return '로그인이 필요해요. 다시 로그인한 뒤 시도해 주세요.';
+    case 'NETWORK_ERROR':
+      return '서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.';
+    default:
+      return '결제를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  }
 }

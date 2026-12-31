@@ -105,6 +105,19 @@ Parameters:
     Default: 4900
     MinValue: 0
     Description: 외부 유저 평생 소장 1회 결제 가격(원) — GET /entitlement/status 의 priceKrw
+  PlayBillingPackageName:
+    Type: String
+    Default: com.eunseon.boxingvr
+    Description: Google Play 앱 패키지명 (app.json android.package) — /entitlement/purchase-verify 의 Android Developer API 경로에 사용
+  PlayBillingProductId:
+    Type: String
+    Default: onetwotrainer_pro_lifetime
+    Description: Google Play Console 에 등록한 평생 소장 일회성 상품 ID(id) — 요청의 productId 와 정확히 일치해야 한다
+  PlayBillingServiceAccountJson:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Google Cloud 서비스 계정 JSON 키 전문(한 줄) — Play Developer API 로 구매 토큰을 검증한다. 비어 있으면 /entitlement/purchase-verify 가 503 BILLING_NOT_CONFIGURED(자동 승인 없음). Lambda 서버에만 보관하고 앱 번들(EXPO_PUBLIC_)·로그·저장소에 절대 넣지 않는다
 
 Conditions:
   UseGoogle: !Equals [!Ref EnableGoogle, 'true']
@@ -359,6 +372,11 @@ Resources:
           RECEIPT_MAX_AGE_DAYS: !Ref ReceiptMaxAgeDays
           RECEIPT_MIN_AMOUNT_KRW: !Ref ReceiptMinAmountKrw
           PRO_LIFETIME_PRICE_KRW: !Ref ProLifetimePriceKrw
+          # Google Play Billing — 1회 결제(₩4,900 평생 소장) 구매 토큰 서버 검증
+          # 서비스 계정 JSON 은 Lambda 서버 환경변수에만 있다 (앱 번들 금지 · 로그 금지)
+          PLAY_BILLING_PACKAGE_NAME: !Ref PlayBillingPackageName
+          PLAY_BILLING_PRODUCT_ID: !Ref PlayBillingProductId
+          PLAY_BILLING_SERVICE_ACCOUNT_JSON: !Ref PlayBillingServiceAccountJson
       Events:
         Health:
           Type: HttpApi
@@ -403,6 +421,12 @@ Resources:
           Properties:
             ApiId: !Ref BoxingApi
             Path: /entitlement/receipt-verify
+            Method: POST
+        PurchaseVerifyPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BoxingApi
+            Path: /entitlement/purchase-verify
             Method: POST
         NaverStart:
           Type: HttpApi
