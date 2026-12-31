@@ -27,13 +27,15 @@ import {
 } from '../sync/syncEngine';
 import type { CloudSyncController } from '../sync/useCloudSync';
 import {
-  ENTITLEMENT_TIER_LABELS,
   PRO_GATE_COPY,
-  PRO_LIFETIME_PRICE_LINE,
   formatKrw,
+  getEntitlementTierLabel,
+  getProLifetimePriceLine,
   hasProAccess,
   type EntitlementStatus,
 } from '../core/entitlement';
+import { t } from '../i18n';
+import { useLocale } from '../i18n/useI18n';
 import { AppButton, Card, Chip } from './components';
 import { SocialSignInRow } from './SocialSignInRow';
 
@@ -53,7 +55,7 @@ function pad2(n: number): string {
 }
 
 export function formatSyncedAt(ts: number): string {
-  if (!Number.isFinite(ts) || ts <= 0) return '아직 없음';
+  if (!Number.isFinite(ts) || ts <= 0) return t('account.never');
   const d = new Date(ts);
   return `${d.getFullYear()}.${pad2(d.getMonth() + 1)}.${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
@@ -77,6 +79,7 @@ export function AccountSyncCard({
     updateNickname,
   } = controller;
 
+  const locale = useLocale();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
   // 네이버 로그인 버튼은 EXPO_PUBLIC_ENABLE_NAVER=true 일 때만 표시 (비어 있거나 false 면 기존 화면 그대로)
@@ -91,10 +94,8 @@ export function AccountSyncCard({
             <Ionicons name="cloud-offline-outline" size={18} color={colors.textDim} />
           </View>
           <View style={styles.headText}>
-            <Text style={styles.title}>클라우드 연결 전 · 로컬 저장 모드</Text>
-            <Text style={styles.desc}>
-              기록은 이 기기에만 저장돼요. 로그인 없이도 모든 기능을 그대로 쓸 수 있어요.
-            </Text>
+            <Text style={styles.title}>{t('account.localTitle')}</Text>
+            <Text style={styles.desc}>{t('account.localDesc')}</Text>
           </View>
         </View>
       </Card>
@@ -118,21 +119,19 @@ export function AccountSyncCard({
             <Ionicons name="cloud-upload-outline" size={18} color={colors.accent} />
           </View>
           <View style={styles.headText}>
-            <Text style={styles.title}>클라우드 동기화</Text>
-            <Text style={styles.desc}>
-              {naverEnabled ? 'Google · 카카오 · 네이버로 시작하면' : 'Google 또는 카카오로 시작하면'} 운동 기록·스트릭·내 콤보가 기기 간에 이어져요.
-            </Text>
+            <Text style={styles.title}>{t('account.syncTitle')}</Text>
+            <Text style={styles.desc}>{naverEnabled ? t('account.syncDescNaver') : t('account.syncDescBasic')}</Text>
           </View>
         </View>
         <SocialSignInRow syncing={syncing} onSignIn={(provider) => void signIn(provider)} naverEnabled={naverEnabled} />
-        {syncing ? <Text style={styles.statusText}>로그인 화면 여는 중…</Text> : null}
+        {syncing ? <Text style={styles.statusText}>{t('account.openingLogin')}</Text> : null}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
       </Card>
     );
   }
 
   // ── 로그인 후 ────────────────────────────────────────────────
-  const displayName = profile.nickname || session.nickname || '복서';
+  const displayName = profile.nickname || session.nickname || t('account.defaultNickname');
   const startEdit = () => {
     setDraft(profile.nickname || session.nickname || '');
     setEditing(true);
@@ -143,9 +142,9 @@ export function AccountSyncCard({
     if (next !== profile.nickname) void updateNickname(next);
   };
   const confirmSignOut = () => {
-    Alert.alert('로그아웃', '로그아웃해도 이 기기에 저장된 기록은 그대로 남아요.', [
-      { text: '취소', style: 'cancel' },
-      { text: '로그아웃', style: 'destructive', onPress: () => void signOut() },
+    Alert.alert(t('account.signOutTitle'), t('account.signOutMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('account.logout'), style: 'destructive', onPress: () => void signOut() },
     ]);
   };
 
@@ -157,7 +156,7 @@ export function AccountSyncCard({
         </View>
         <View style={styles.headText}>
           <View style={styles.titleRow}>
-            <Text style={styles.title}>클라우드 동기화 켜짐</Text>
+            <Text style={styles.title}>{t('account.signedInTitle')}</Text>
             <Chip
               label={ENTITLEMENT_LABELS[profile.entitlement]}
               tone={profile.entitlement === 'free' ? 'outline' : 'accentSoft'}
@@ -170,26 +169,26 @@ export function AccountSyncCard({
                 value={draft}
                 onChangeText={setDraft}
                 maxLength={MAX_NICKNAME_LENGTH}
-                placeholder="닉네임"
+                placeholder={t('account.nicknamePlaceholder')}
                 placeholderTextColor={colors.textFaint}
                 style={styles.input}
                 autoFocus
                 returnKeyType="done"
                 onSubmitEditing={saveNickname}
-                accessibilityLabel="닉네임"
+                accessibilityLabel={t('account.nicknameA11y')}
               />
-              <Pressable onPress={saveNickname} accessibilityRole="button" accessibilityLabel="닉네임 저장" style={styles.miniBtn}>
-                <Text style={styles.miniBtnText}>저장</Text>
+              <Pressable onPress={saveNickname} accessibilityRole="button" accessibilityLabel={t('account.nicknameSaveA11y')} style={styles.miniBtn}>
+                <Text style={styles.miniBtnText}>{t('common.save')}</Text>
               </Pressable>
-              <Pressable onPress={() => setEditing(false)} accessibilityRole="button" accessibilityLabel="닉네임 편집 취소" style={styles.miniBtn}>
-                <Text style={styles.miniBtnText}>취소</Text>
+              <Pressable onPress={() => setEditing(false)} accessibilityRole="button" accessibilityLabel={t('account.nicknameCancelA11y')} style={styles.miniBtn}>
+                <Text style={styles.miniBtnText}>{t('common.cancel')}</Text>
               </Pressable>
             </View>
           ) : (
             <Pressable
               onPress={startEdit}
               accessibilityRole="button"
-              accessibilityLabel="닉네임 변경"
+              accessibilityLabel={t('account.nicknameChangeA11y')}
               style={styles.nameRow}
             >
               <Text style={styles.nameText} numberOfLines={1}>
@@ -200,7 +199,7 @@ export function AccountSyncCard({
           )}
 
           <Text style={styles.statusText}>
-            {syncing ? '동기화 중…' : `마지막 동기화 · ${formatSyncedAt(lastSyncedAt)}`}
+            {syncing ? t('account.syncing') : t('account.lastSynced', { at: formatSyncedAt(lastSyncedAt) })}
           </Text>
         </View>
       </View>
@@ -209,14 +208,14 @@ export function AccountSyncCard({
 
       <View style={styles.actionRow}>
         <AppButton
-          label={syncing ? '동기화 중…' : '지금 동기화'}
+          label={syncing ? t('account.syncing') : t('account.syncNow')}
           icon="sync-outline"
           small
           disabled={syncing}
           onPress={() => void syncNow()}
           style={styles.syncBtn}
         />
-        <AppButton label="로그아웃" variant="surface" small onPress={confirmSignOut} style={styles.logoutBtn} />
+        <AppButton label={t('account.logout')} variant="surface" small onPress={confirmSignOut} style={styles.logoutBtn} />
       </View>
 
       {entitlementStatus && onOpenEntitlement ? (
@@ -229,31 +228,38 @@ export function AccountSyncCard({
             />
             <Text style={styles.entitlementTitle}>
               {hasProAccess(entitlementStatus.tier)
-                ? `${ENTITLEMENT_TIER_LABELS[entitlementStatus.tier]} 이용 중`
-                : '제휴 체육관 회원 인증 · 평생 소장'}
+                ? t('account.usingTier', { tier: getEntitlementTierLabel(entitlementStatus.tier) })
+                : t('account.partnerOrLifetime')}
             </Text>
           </View>
           {hasProAccess(entitlementStatus.tier) ? (
             <Text style={styles.entitlementDesc}>
               {entitlementStatus.tier === 'member_receipt'
-                ? '제휴 체육관 결제 영수증으로 확인된 회원이에요. 모든 기능이 무료로 열려 있어요.'
-                : `${formatKrw(entitlementStatus.priceKrw)} ${PRO_LIFETIME_PRICE_LINE} — 모든 기능을 평생 이용할 수 있어요.`}
+                ? t('account.memberReceiptDesc')
+                : t('account.lifetimeDesc', {
+                    price: formatKrw(entitlementStatus.priceKrw),
+                    priceLine: getProLifetimePriceLine(),
+                  })}
             </Text>
           ) : (
             <>
               <Text style={styles.entitlementDesc}>
-                제휴 체육관 회원은 결제 영수증으로 무료 해금, 외부 유저는 {formatKrw(entitlementStatus.priceKrw)}{' '}
-                {PRO_LIFETIME_PRICE_LINE}.
+                {t('account.lockedDesc', {
+                  price: formatKrw(entitlementStatus.priceKrw),
+                  priceLine: getProLifetimePriceLine(),
+                })}
               </Text>
               <View style={styles.actionRow}>
-                <AppButton
-                  label="영수증 인증"
-                  icon="receipt-outline"
-                  small
-                  variant="secondary"
-                  onPress={() => onOpenEntitlement('receipt')}
-                  style={styles.syncBtn}
-                />
+                {locale === 'ko' ? (
+                  <AppButton
+                    label={t('account.receiptBtn')}
+                    icon="receipt-outline"
+                    small
+                    variant="secondary"
+                    onPress={() => onOpenEntitlement('receipt')}
+                    style={styles.syncBtn}
+                  />
+                ) : null}
                 <AppButton
                   label={PRO_GATE_COPY.purchaseActionLabel}
                   icon="lock-open-outline"

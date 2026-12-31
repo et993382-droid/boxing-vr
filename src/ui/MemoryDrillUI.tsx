@@ -17,12 +17,12 @@ import { AppButton } from './components';
 import {
   MEMORY_DEFAULT_SIGNAL_SEC,
   MEMORY_DEFAULT_SPEED_SIGNAL_SEC,
-  MEMORY_ROUND_KIND_LABELS,
-  MEMORY_SIGNAL_ACTION_TEXT,
   MEMORY_SIGNAL_MAX_SEC,
   MEMORY_SIGNAL_MIN_SEC,
   buildMemoryPreviewSchedule,
   getMemoryPreviewTotalMs,
+  getMemoryRoundKindLabel,
+  getMemorySignalActionText,
   getMemoryStepVoiceDurationMs,
   normalizeMemoryRoundKinds,
   type MemoryDrillDefinition,
@@ -30,6 +30,7 @@ import {
   type MemoryDrillStep,
   type MemoryStepKind,
 } from '../core/memoryDrills';
+import { t, tKey } from '../i18n';
 import type { CoachId, MemoryRoundKind, TimerConfig } from '../core/types';
 import { announceMemoryStep, stopVoiceCallout } from '../audio/voicePlayer';
 
@@ -40,7 +41,10 @@ const KIND_COLOR: Record<MemoryStepKind, string> = {
   guard: '#B5BCCB',
 };
 
-const ROUND_BASE_LABELS = ['1R 익히기', '2R 암기 테스트', '3R 실전 속도'];
+/** 1R·2R·3R 기본 라벨 — 현재 로케일 (없으면 '4R' 등으로 폴백) */
+function roundBaseLabel(slot: number): string {
+  return slot < 3 ? tKey(`memoryUi.roundBase.${slot}`) : `${slot + 1}R`;
+}
 
 // ---------------------------------------------------------------------------
 // 시퀀스 칩 (흐름도)
@@ -98,7 +102,7 @@ export function SequenceChips({ steps, activeIndex = null, size = 'large', onPre
               <Pressable
                 onPress={() => onPressStep(index)}
                 accessibilityRole="button"
-                accessibilityLabel={`${index + 1}번 ${step.label} 듣기`}
+                accessibilityLabel={t('memoryUi.chipListenA11y', { index: index + 1, label: step.label })}
                 style={({ pressed }) => [chipStyle, pressed && { opacity: 0.75 }]}
               >
                 {chipContent}
@@ -134,14 +138,13 @@ export interface MemoryBriefingModalProps {
 }
 
 function roundPlanText(slot: number, kind: MemoryRoundKind, config: TimerConfig): string {
-  const base = ROUND_BASE_LABELS[slot] ?? `${slot + 1}R`;
-  const kindLabel = MEMORY_ROUND_KIND_LABELS[kind];
-  if (kind === 'guide') return `${base} · 가이드`;
+  const base = roundBaseLabel(slot);
+  if (kind === 'guide') return t('memoryUi.roundPlanGuide', { base });
   const sec =
     slot === 2
       ? config.memorySpeedSignalSec ?? MEMORY_DEFAULT_SPEED_SIGNAL_SEC
       : config.memorySignalSec ?? MEMORY_DEFAULT_SIGNAL_SEC;
-  return `${base} · 신호만 (${sec}초)`;
+  return t('memoryUi.roundPlanSignal', { base, sec });
 }
 
 export function MemoryBriefingModal({
@@ -244,20 +247,20 @@ export function MemoryBriefingModal({
   return (
     <Modal visible={visible && !!drill} transparent animationType="slide" onRequestClose={handleClose}>
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} accessibilityLabel="브리핑 닫기" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} accessibilityLabel={t('memoryUi.closeBriefing')} />
         {drill ? (
           <View style={styles.sheet}>
             <View style={styles.sheetHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.sheetKicker}>
-                  암기 드릴 · {drill.difficultyLabel} · {drill.sequence.length}수
+                  {t('memoryUi.briefingKicker', { difficulty: drill.difficultyLabel, count: drill.sequence.length })}
                 </Text>
                 <Text style={styles.sheetTitle}>{drill.name}</Text>
               </View>
               <Pressable
                 onPress={handleClose}
                 accessibilityRole="button"
-                accessibilityLabel="브리핑 닫기"
+                accessibilityLabel={t('memoryUi.closeBriefing')}
                 style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.7 }]}
               >
                 <Ionicons name="close" size={20} color={colors.text} />
@@ -265,18 +268,16 @@ export function MemoryBriefingModal({
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} bounces={false}>
-              <Text style={styles.sectionLabel}>오늘 외울 시퀀스</Text>
+              <Text style={styles.sectionLabel}>{t('memoryUi.briefingSectionSequence')}</Text>
               <SequenceChips
                 steps={drill.sequence}
                 activeIndex={previewIndex}
                 size="large"
                 onPressStep={handleStepPress}
               />
-              <Text style={styles.chipHint}>
-                칩을 누르면 그 동작만 들려요 · [미리 듣기]로 순서대로 한 번 들어 보세요.
-              </Text>
+              <Text style={styles.chipHint}>{t('memoryUi.briefingChipHint')}</Text>
 
-              <Text style={[styles.sectionLabel, { marginTop: spacing.lg }]}>라운드 진행</Text>
+              <Text style={[styles.sectionLabel, { marginTop: spacing.lg }]}>{t('memoryUi.briefingSectionRounds')}</Text>
               <View style={styles.planRow}>
                 {Array.from({ length: slotCount }).map((_, slot) => {
                   const kind = kinds[slot];
@@ -305,22 +306,20 @@ export function MemoryBriefingModal({
                 })}
               </View>
               <Text style={styles.planHint}>
-                {kinds[0] === 'guide'
-                  ? '1R은 코치가 하나씩 불러 주며 익히고, 신호만 라운드는 동작 소리 없이 신호(비프/벨)만 울려요.'
-                  : '이 드릴은 모든 라운드를 신호만으로 진행해요 — 신호가 울리면 외운 시퀀스를 처음부터!'}
+                {kinds[0] === 'guide' ? t('memoryUi.briefingPlanHintGuide') : t('memoryUi.briefingPlanHintSignal')}
               </Text>
             </ScrollView>
 
             <View style={styles.sheetActions}>
               <AppButton
-                label={previewing ? '듣는 중…' : '미리 듣기'}
+                label={previewing ? t('memoryUi.previewing') : t('memoryUi.preview')}
                 variant="secondary"
                 icon={previewing ? 'stop' : 'volume-high'}
                 onPress={handlePreview}
                 style={{ flex: 1 }}
               />
               <AppButton
-                label="외웠어요, 시작!"
+                label={t('memoryUi.memorizedStart')}
                 variant="primary"
                 icon="play"
                 onPress={handleStart}
@@ -377,7 +376,7 @@ export function MemoryRoundBanner({
                   { color: isGuide ? '#5CC8FF' : colors.accent },
                 ]}
               >
-                {isGuide ? '가이드 ON' : '신호만'}
+                {isGuide ? t('memoryUi.guideOn') : t('memoryUi.signalOnly')}
               </Text>
             </View>
           </View>
@@ -390,7 +389,7 @@ export function MemoryRoundBanner({
                 </Text>
                 {snap.guideCycle ? (
                   <Text style={styles.cycleText}>
-                    {snap.guideCycle}회차 · {(snap.stepIndex ?? 0) + 1}/{snap.stepTotal}
+                    {t('memoryUi.guideCycle', { cycle: snap.guideCycle, step: (snap.stepIndex ?? 0) + 1, total: snap.stepTotal })}
                   </Text>
                 ) : null}
               </View>
@@ -404,17 +403,17 @@ export function MemoryRoundBanner({
                 <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
                   <Ionicons name="notifications" size={19} color={colors.accent} style={{ marginRight: 6 }} />
                   <Text style={styles.actionText} numberOfLines={1} adjustsFontSizeToFit>
-                    {MEMORY_SIGNAL_ACTION_TEXT}
+                    {getMemorySignalActionText()}
                   </Text>
                 </View>
                 <View style={styles.signalCountBadge}>
                   <Text style={styles.signalCountText}>
-                    신호 {snap.signalCount}/{snap.signalTotal}
+                    {t('memoryUi.signalCount', { count: snap.signalCount, total: snap.signalTotal })}
                   </Text>
                 </View>
               </View>
               <Text style={styles.detailText} numberOfLines={1}>
-                {nextSignalSec !== null ? `다음 신호까지 ${nextSignalSec}초 · ` : ''}
+                {nextSignalSec !== null ? t('memoryUi.nextSignalIn', { sec: nextSignalSec }) : ''}
                 {snap.detail}
               </Text>
               {snap.signalProgress !== null ? (
@@ -442,7 +441,7 @@ export function MemoryRoundBanner({
             <Pressable
               onPress={onToggleHint}
               accessibilityRole="button"
-              accessibilityLabel="힌트 보기"
+              accessibilityLabel={t('memoryUi.hintShow')}
               style={({ pressed }) => [styles.hintBtn, pressed && { opacity: 0.75 }]}
             >
               <Ionicons
@@ -451,11 +450,11 @@ export function MemoryRoundBanner({
                 color={colors.accent}
               />
               <Text style={styles.hintBtnText}>
-                {hintVisible ? '힌트 숨기기' : '힌트 보기'}
+                {hintVisible ? t('memoryUi.hintHide') : t('memoryUi.hintShow')}
               </Text>
             </Pressable>
             {hintVisible ? (
-              <Text style={styles.hintAutoText}>잠깐 보여 주고 3초 뒤 다시 숨겨요</Text>
+              <Text style={styles.hintAutoText}>{t('memoryUi.hintAuto')}</Text>
             ) : null}
           </View>
           {hintVisible ? (
@@ -496,7 +495,7 @@ function SignalStepper({
         <Pressable
           onPress={value <= MEMORY_SIGNAL_MIN_SEC ? undefined : () => onAdjust(-1)}
           accessibilityRole="button"
-          accessibilityLabel={`${label} 줄이기`}
+          accessibilityLabel={t('memoryUi.decreaseA11y', { label })}
           style={({ pressed }) => [
             styles.stepperBtn,
             value <= MEMORY_SIGNAL_MIN_SEC && { opacity: 0.3 },
@@ -505,11 +504,11 @@ function SignalStepper({
         >
           <Ionicons name="remove" size={16} color={colors.text} />
         </Pressable>
-        <Text style={styles.stepperValue}>{value}초</Text>
+        <Text style={styles.stepperValue}>{t('common.seconds', { sec: value })}</Text>
         <Pressable
           onPress={value >= MEMORY_SIGNAL_MAX_SEC ? undefined : () => onAdjust(1)}
           accessibilityRole="button"
-          accessibilityLabel={`${label} 늘리기`}
+          accessibilityLabel={t('memoryUi.increaseA11y', { label })}
           style={({ pressed }) => [
             styles.stepperBtn,
             value >= MEMORY_SIGNAL_MAX_SEC && { opacity: 0.3 },
@@ -539,34 +538,34 @@ export function MemoryDrillSettingsPanel({
     <View style={styles.settingsCard}>
       <View style={styles.settingsHead}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.settingsTitle}>암기 드릴 세팅</Text>
+          <Text style={styles.settingsTitle}>{t('memoryUi.settingsTitle')}</Text>
           <Text style={styles.settingsSub} numberOfLines={1}>
-            {drill.name} · {drill.sequence.length}수 시퀀스
+            {t('memoryUi.settingsSub', { name: drill.name, count: drill.sequence.length })}
           </Text>
         </View>
         <Pressable
           onPress={onOpenBriefing}
           accessibilityRole="button"
-          accessibilityLabel="암기 브리핑 다시 보기"
+          accessibilityLabel={t('memoryUi.briefingAgainA11y')}
           style={({ pressed }) => [styles.briefingLink, pressed && { opacity: 0.75 }]}
         >
           <Ionicons name="book-outline" size={13} color={colors.accent} />
-          <Text style={styles.briefingLinkText}>브리핑 다시 보기</Text>
+          <Text style={styles.briefingLinkText}>{t('memoryUi.briefingAgain')}</Text>
         </Pressable>
       </View>
 
-      <Text style={styles.settingsLabel}>라운드 진행 — 탭해서 가이드 ↔ 신호만</Text>
+      <Text style={styles.settingsLabel}>{t('memoryUi.settingsRoundKindLabel')}</Text>
       <View style={styles.kindRow}>
         {Array.from({ length: slotCount }).map((_, slot) => {
           const kind = kinds[slot];
           const isGuide = kind === 'guide';
-          const base = ROUND_BASE_LABELS[slot] ?? `${slot + 1}R`;
+          const base = roundBaseLabel(slot);
           return (
             <Pressable
               key={slot}
               onPress={() => onToggleKind(slot)}
               accessibilityRole="button"
-              accessibilityLabel={`${base} 진행 방식 바꾸기`}
+              accessibilityLabel={t('memoryUi.settingsKindA11y', { base })}
               accessibilityState={{ selected: isGuide }}
               style={({ pressed }) => [
                 styles.kindChip,
@@ -589,7 +588,7 @@ export function MemoryDrillSettingsPanel({
                     { color: isGuide ? '#5CC8FF' : colors.accent },
                   ]}
                 >
-                  {MEMORY_ROUND_KIND_LABELS[kind]}
+                  {getMemoryRoundKindLabel(kind)}
                 </Text>
               </View>
             </Pressable>
@@ -597,21 +596,21 @@ export function MemoryDrillSettingsPanel({
         })}
       </View>
       {config.rounds > 3 ? (
-        <Text style={styles.settingsNote}>4R부터는 1R~3R 진행 방식을 그대로 반복해요.</Text>
+        <Text style={styles.settingsNote}>{t('memoryUi.settingsNoteRepeat')}</Text>
       ) : null}
 
       <SignalStepper
-        label={`2R 신호 간격${kinds[1] === 'guide' && slotCount > 1 ? ' (가이드 중)' : ''}`}
+        label={t('memoryUi.signalGap2', { guideNote: kinds[1] === 'guide' && slotCount > 1 ? t('memoryUi.guideNote') : '' })}
         value={signalSec}
         onAdjust={(delta) => onAdjustSignal('memorySignalSec', delta)}
       />
       <SignalStepper
-        label={`3R 실전 신호 간격${kinds[2] === 'guide' && slotCount > 2 ? ' (가이드 중)' : ''}`}
+        label={t('memoryUi.signalGap3', { guideNote: kinds[2] === 'guide' && slotCount > 2 ? t('memoryUi.guideNote') : '' })}
         value={speedSec}
         onAdjust={(delta) => onAdjustSignal('memorySpeedSignalSec', delta)}
       />
       <Text style={styles.settingsNote}>
-        신호만 라운드에서는 동작 자막·코치 음성이 꺼지고 {MEMORY_SIGNAL_MIN_SEC}~{MEMORY_SIGNAL_MAX_SEC}초 간격 신호만 울려요.
+        {t('memoryUi.settingsNoteSignal', { min: MEMORY_SIGNAL_MIN_SEC, max: MEMORY_SIGNAL_MAX_SEC })}
       </Text>
     </View>
   );

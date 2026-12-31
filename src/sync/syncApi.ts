@@ -8,6 +8,7 @@
  */
 
 import type { SyncProfile, SyncProfileData, SyncPushPayload, SyncResponse } from './syncEngine';
+import { t } from '../i18n';
 
 export type FetchLike = (
   input: string,
@@ -62,7 +63,7 @@ export function createSyncApi(options: { apiBase: string; fetchImpl?: FetchLike 
       throw new SyncApiError(
         0,
         'NETWORK_ERROR',
-        '서버에 연결할 수 없어요. 오프라인에서도 기기에 저장된 기록으로 그대로 운동할 수 있어요.',
+        t('sync.error.network'),
       );
     }
 
@@ -77,10 +78,10 @@ export function createSyncApi(options: { apiBase: string; fetchImpl?: FetchLike 
       const code = typeof obj.error === 'string' ? obj.error : null;
       const message =
         res.status === 401
-          ? '로그인이 만료됐어요. 다시 로그인해 주세요.'
+          ? t('sync.error.expired')
           : typeof obj.message === 'string'
             ? obj.message
-            : `동기화 요청에 실패했어요 (${res.status}).`;
+            : t('sync.error.requestFailed', { status: res.status });
       throw new SyncApiError(res.status, code, message);
     }
     return data as T;

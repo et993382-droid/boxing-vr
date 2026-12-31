@@ -28,6 +28,7 @@ import {
   getDrillCueDurationMs,
   getMemoryCueDurationMs,
 } from '../audio/voiceDurations';
+import { t, tKey } from '../i18n';
 import type {
   CoachId,
   DrillCueKey,
@@ -84,6 +85,26 @@ export const MEMORY_CUE_TEXT: Record<MemoryCueKey, string> = {
 
 export function isMemoryCueKey(value: unknown): value is MemoryCueKey {
   return typeof value === 'string' && (MEMORY_CUE_KEYS as string[]).includes(value);
+}
+
+/** 현재 로케일의 암기 드릴 전용 단어 큐 문구 ('투!' / 'Cross!' …) */
+export function getMemoryCueText(cueKey: MemoryCueKey | string): string {
+  return tKey(`memory.cue.${cueKey}`);
+}
+
+/** 현재 로케일의 라운드 진행 방식 라벨 ('가이드' / 'Guide' …) */
+export function getMemoryRoundKindLabel(kind: MemoryRoundKind): string {
+  return tKey(`memory.roundKind.${kind}`);
+}
+
+/** 현재 로케일의 신호만 라운드 문구 */
+export function getMemorySignalActionText(): string {
+  return t('memory.signalActionText');
+}
+
+/** 현재 로케일의 익히기 라운드 첫 동작 전 문구 */
+export function getMemoryGuideReadyText(): string {
+  return t('memory.guideReadyText');
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +235,32 @@ const STEP_LIBRARY: {
   },
 };
 
+/** 한국어 원본 STEP_LIBRARY 라벨 → 번역 키 (로직은 한국어 라벨을 기준으로 동작한다) */
+const STEP_KEY_BY_LABEL: Record<string, string> = {
+  잽: 'jab',
+  투: 'straight',
+  훅: 'hook',
+  '바디 훅': 'body_hook',
+  원투: 'one_two',
+  슬립: 'slip',
+  덕킹: 'duck',
+  롤링: 'roll',
+  위빙: 'weave',
+  스텝백: 'step_back',
+  가드: 'guard',
+};
+
+/** 표시용으로 동작 라벨·팁을 현재 로케일로 바꾼다 (이미 번역된 스텝은 그대로 둔다). */
+export function localizeMemoryStep(step: MemoryDrillStep): MemoryDrillStep {
+  const key = STEP_KEY_BY_LABEL[step.label];
+  if (!key) return step;
+  return {
+    ...step,
+    label: tKey(`memory.step.${key}.label`),
+    tip: tKey(`memory.step.${key}.tip`),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 암기 드릴 정의 4종
 // ---------------------------------------------------------------------------
@@ -343,13 +390,26 @@ export const MEMORY_DRILLS: MemoryDrillDefinition[] = [
   },
 ];
 
+function localizeMemoryDrill(base: MemoryDrillDefinition): MemoryDrillDefinition {
+  return {
+    ...base,
+    name: tKey(`memory.drill.${base.id}.name`),
+    subtitle: tKey(`memory.drill.${base.id}.subtitle`),
+    difficultyLabel: t(`level.${base.difficulty}`),
+    compositionBadge: t('memory.compositionBadge'),
+    sequence: base.sequence.map(localizeMemoryStep),
+    roundTitles: base.roundTitles.map((_, i) => tKey(`memory.roundTitle.${i}`)),
+  };
+}
+
 export function getMemoryDrill(id: MemoryDrillId | string | null | undefined): MemoryDrillDefinition | undefined {
   if (!isMemoryDrillId(id)) return undefined;
-  return MEMORY_DRILLS.find((d) => d.id === id);
+  const found = MEMORY_DRILLS.find((d) => d.id === id);
+  return found ? localizeMemoryDrill(found) : undefined;
 }
 
 export function getMemoryDrillOrDefault(id?: MemoryDrillId | string | null): MemoryDrillDefinition {
-  return getMemoryDrill(id) ?? MEMORY_DRILLS[0];
+  return getMemoryDrill(id) ?? localizeMemoryDrill(MEMORY_DRILLS[0]);
 }
 
 /** 시퀀스를 한 줄 텍스트로 — '잽 → 투 → 슬립 …' */
@@ -422,6 +482,16 @@ export const DAILY_MEMORY_DIFFICULTY_SPECS: Record<DailyMemoryDifficulty, DailyM
 };
 
 export const DAILY_MEMORY_DIFFICULTIES: DailyMemoryDifficulty[] = ['easy', 'normal', 'hard'];
+
+/** 현재 로케일로 라벨을 바꾼 오늘의 암기 드릴 난이도 스펙 */
+export function getDailyMemoryDifficultySpec(key: DailyMemoryDifficulty): DailyMemoryDifficultySpec {
+  const spec = DAILY_MEMORY_DIFFICULTY_SPECS[key];
+  return {
+    ...spec,
+    label: tKey(`memory.difficulty.${key}.label`),
+    chipLabel: tKey(`memory.difficulty.${key}.chipLabel`),
+  };
+}
 /** 카드 제목 앞에 붙는 이모지 포함 표시명 */
 export const DAILY_MEMORY_DRILL_TITLE = '📅 오늘의 암기 드릴';
 export const DAILY_MEMORY_DRILL_NAME = '오늘의 암기 드릴';
@@ -548,21 +618,21 @@ function shuffleInPlace<T>(rng: () => number, items: T[]): T[] {
 export function checkDailyMemorySequence(sequence: MemoryDrillStep[]): { ok: boolean; errors: string[] } {
   const errors: string[] = [];
   const n = Array.isArray(sequence) ? sequence.length : 0;
-  if (n < 4) return { ok: false, errors: ['시퀀스가 너무 짧아요'] };
+  if (n < 4) return { ok: false, errors: [t('memory.check.tooShort')] };
 
   const labels = sequence.map((s) => s.label);
   if (labels.some((l) => l.includes('스트레이트'))) {
-    errors.push('스트레이트 표기는 쓰지 않아요 (투 표기만)');
+    errors.push(t('memory.check.noStraightWord'));
   }
 
   const nonPunchCount = sequence.filter((s) => s.kind !== 'punch').length;
   if (nonPunchCount < DAILY_MEMORY_DEFENSE_MIN || nonPunchCount > DAILY_MEMORY_DEFENSE_MAX) {
-    errors.push(`방어/스텝은 ${DAILY_MEMORY_DEFENSE_MIN}~${DAILY_MEMORY_DEFENSE_MAX}회여야 해요 (현재 ${nonPunchCount}회)`);
+    errors.push(t('memory.check.defenseRange', { min: DAILY_MEMORY_DEFENSE_MIN, max: DAILY_MEMORY_DEFENSE_MAX, count: nonPunchCount }));
   }
 
   const last = sequence[n - 1];
   if (!last || !DAILY_FINISHER_LABELS.has(last.label)) {
-    errors.push('마지막 동작은 마무리 공격 또는 가드·스텝백이어야 해요');
+    errors.push(t('memory.check.lastMove'));
   }
 
   const counts: Record<string, number> = {};
@@ -573,18 +643,18 @@ export function checkDailyMemorySequence(sequence: MemoryDrillStep[]): { ok: boo
     const label = labels[i];
     const isPunch = sequence[i].kind === 'punch';
     counts[label] = (counts[label] ?? 0) + 1;
-    if (counts[label] > 2) errors.push(`${label} 이(가) 3번 이상 나와요 (동작당 최대 2회)`);
+    if (counts[label] > 2) errors.push(t('memory.check.maxRepeat', { label }));
 
     if (isPunch) {
       attackRun += 1;
       nonPunchRun = 0;
       if (attackRun > DAILY_MEMORY_MAX_ATTACK_RUN) {
-        errors.push(`공격이 ${DAILY_MEMORY_MAX_ATTACK_RUN + 1}번 연속 이어져요 (최대 ${DAILY_MEMORY_MAX_ATTACK_RUN}연속)`);
+        errors.push(t('memory.check.attackRun', { n: DAILY_MEMORY_MAX_ATTACK_RUN + 1, max: DAILY_MEMORY_MAX_ATTACK_RUN }));
       }
       if (label === '잽') {
         jabRun += 1;
         if (jabRun > DAILY_MEMORY_JAB_MAX_RUN) {
-          errors.push(`잽이 ${DAILY_MEMORY_JAB_MAX_RUN + 1}번 연속 나와요 (최대 ${DAILY_MEMORY_JAB_MAX_RUN}회)`);
+          errors.push(t('memory.check.jabRun', { n: DAILY_MEMORY_JAB_MAX_RUN + 1, max: DAILY_MEMORY_JAB_MAX_RUN }));
         }
       } else {
         jabRun = 0;
@@ -594,18 +664,18 @@ export function checkDailyMemorySequence(sequence: MemoryDrillStep[]): { ok: boo
       attackRun = 0;
       jabRun = 0;
       if (nonPunchRun > 1) {
-        errors.push('방어/스텝이 연달아 이어져요 (방어 뒤에는 공격이 와야 해요)');
+        errors.push(t('memory.check.defenseConsecutive'));
       }
     }
 
     if (i > 0 && label === labels[i - 1] && label !== '잽') {
-      errors.push(`같은 동작(${label})이 연달아 나와요 — 잽만 2회 연속 허용`);
+      errors.push(t('memory.check.sameTwice', { label }));
     }
     if (i > 0 && labels[i - 1] === '원투' && (label === '잽' || label === '투')) {
-      errors.push('원투 뒤에 잽·투를 바로 붙이지 않아요');
+      errors.push(t('memory.check.afterOneTwo'));
     }
     if (i < n - 1 && DAILY_END_ONLY_LABELS.has(label)) {
-      errors.push(`${label} 는 마지막 동작으로만 써요`);
+      errors.push(t('memory.check.endOnly', { label }));
     }
   }
 
@@ -712,18 +782,24 @@ function buildDailyMemoryDrillDefinition(
   sequence: MemoryDrillStep[],
 ): MemoryDrillDefinition {
   const spec = DAILY_MEMORY_DIFFICULTY_SPECS[difficulty];
+  const difficultyLabel = tKey(`memory.difficulty.${difficulty}.label`);
   return {
     id: DAILY_MEMORY_BASE_DRILL_ID,
-    name: DAILY_MEMORY_DRILL_NAME,
-    subtitle: `${dateKey} · ${spec.label} ${spec.length}수 — ${memorySequenceText(sequence)}`,
+    name: t('memory.daily.name'),
+    subtitle: t('memory.daily.subtitle', {
+      dateKey,
+      label: difficultyLabel,
+      length: spec.length,
+      sequence: memorySequenceText(sequence),
+    }),
     difficulty: spec.level,
-    difficultyLabel: spec.label,
+    difficultyLabel,
     recommendedCoachId: DEFAULT_COACH_ID,
-    compositionBadge: '3R × 2분 · 익히기→암기→실전',
+    compositionBadge: t('memory.compositionBadge'),
     icon: DAILY_MEMORY_DRILL_ICON,
     defaultConfig: buildMemoryDefaultConfig(DAILY_MEMORY_BASE_DRILL_ID, spec.level, spec.restSec),
     sequence,
-    roundTitles: MEMORY_ROUND_TITLES,
+    roundTitles: MEMORY_ROUND_TITLES.map((_, i) => tKey(`memory.roundTitle.${i}`)),
   };
 }
 
@@ -739,7 +815,7 @@ export function generateDailyMemoryDrill(
   rerollIndex: number = 0,
 ): DailyMemoryDrill {
   if (!isValidDailyDateKey(dateKey)) {
-    throw new Error(`날짜 키는 YYYY-MM-DD 형식의 실제 날짜여야 해요: ${String(dateKey)}`);
+    throw new Error(t('memory.daily.invalidDateKey', { value: String(dateKey) }));
   }
   const key = dateKey.trim();
   const diff: DailyMemoryDifficulty = (DAILY_MEMORY_DIFFICULTIES as string[]).includes(difficulty)
@@ -764,16 +840,18 @@ export function generateDailyMemoryDrill(
   }
   if (!sequence) sequence = buildDailyFallbackSequence(spec);
 
-  const drill = buildDailyMemoryDrillDefinition(key, diff, sequence);
+  // 검증·생성 로직은 한국어 원본 시퀀스로 돌리고, 화면에 넘기는 값만 현재 로케일로 바꾼다.
+  const localizedSequence = sequence.map(localizeMemoryStep);
+  const drill = buildDailyMemoryDrillDefinition(key, diff, localizedSequence);
   return {
     dateKey: key,
     difficulty: diff,
-    difficultyLabel: spec.label,
-    chipLabel: spec.chipLabel,
+    difficultyLabel: tKey(`memory.difficulty.${diff}.label`),
+    chipLabel: tKey(`memory.difficulty.${diff}.chipLabel`),
     length: spec.length,
     rerollIndex: reroll,
     seed,
-    sequence,
+    sequence: localizedSequence,
     drill,
   };
 }
@@ -944,9 +1022,12 @@ function roundTitleOf(
   roundNumber: number,
   kind: MemoryRoundKind,
 ): string {
-  const titles = drill.roundTitles.length > 0 ? drill.roundTitles : ['익히기', '암기 테스트', '실전 속도'];
+  const titles =
+    drill.roundTitles.length > 0
+      ? drill.roundTitles
+      : [0, 1, 2].map((i) => tKey(`memory.roundTitle.${i}`));
   const base = titles[(Math.max(1, roundNumber) - 1) % titles.length];
-  return `${roundNumber}R · ${base} · ${MEMORY_ROUND_KIND_LABELS[kind]}`;
+  return t('memory.roundTitleFormat', { round: roundNumber, title: base, kind: getMemoryRoundKindLabel(kind) });
 }
 
 function guideEvent(
@@ -1024,8 +1105,8 @@ function buildSignalEvents(
   return times.map((at, i) => ({
     atMs: at,
     kind: 'signal' as const,
-    text: '신호!',
-    detail: i === 0 ? '첫 신호! 외운 시퀀스를 시작!' : `외운 시퀀스 ${i + 1}회차 — 처음부터!`,
+    text: t('memory.timeline.signalText'),
+    detail: i === 0 ? t('memory.timeline.signalDetailFirst') : t('memory.timeline.signalDetailNext', { n: i + 1 }),
     stepIndex: null,
     stepTotal,
     cycleIndex: null,
@@ -1080,8 +1161,8 @@ export function buildMemoryRoundTimeline(options: BuildMemoryRoundOptions): Memo
     events.push({
       atMs: roundMs - MEMORY_FINAL_LEAD_MS,
       kind: 'final',
-      text: '마지막 10초!',
-      detail: roundKind === 'signal' ? '마지막 신호까지 — 버텨!' : '곧 라운드 종료!',
+      text: t('memory.timeline.finalText'),
+      detail: roundKind === 'signal' ? t('memory.timeline.finalDetailSignal') : t('memory.timeline.finalDetailGuide'),
       stepIndex: null,
       stepTotal: steps.length,
       cycleIndex: null,
@@ -1122,50 +1203,50 @@ export function getMemoryDrillSnapshot(
   timeline: MemoryDrillRoundTimeline,
   elapsedMs: number,
 ): MemoryDrillSnapshot {
-  const t = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
+  const ms = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
   let lastAny: MemoryDrillEvent | null = null;
   let lastGuide: MemoryDrillEvent | null = null;
   const signalTimes: number[] = [];
   for (const ev of timeline.events) {
-    if (ev.atMs > t) break;
+    if (ev.atMs > ms) break;
     lastAny = ev;
     if (ev.kind === 'guide') lastGuide = ev;
     if (ev.kind === 'signal') signalTimes.push(ev.atMs);
   }
 
-  const kindLabel = MEMORY_ROUND_KIND_LABELS[timeline.roundKind];
+  const kindLabel = getMemoryRoundKindLabel(timeline.roundKind);
   const beforeFirst = lastAny === null;
 
   if (timeline.roundKind === 'signal') {
     const signalCount = signalTimes.length;
     const signalTotal = timeline.signalTotal;
     // 다음 신호 (아직 안 울린 첫 신호 포함)
-    const next = timeline.events.find((e) => e.kind === 'signal' && e.atMs > t);
+    const next = timeline.events.find((e) => e.kind === 'signal' && e.atMs > ms);
     let msToNextSignal: number | null = null;
     let signalProgress: number | null = null;
     if (next) {
-      msToNextSignal = Math.max(0, next.atMs - t);
+      msToNextSignal = Math.max(0, next.atMs - ms);
       const prevAt = signalCount > 0 ? signalTimes[signalCount - 1] : 0;
       const span = Math.max(1, next.atMs - prevAt);
-      signalProgress = Math.max(0, Math.min(1, (t - prevAt) / span));
+      signalProgress = Math.max(0, Math.min(1, (ms - prevAt) / span));
     } else if (signalTotal > 0) {
       signalProgress = 1;
     }
 
     let detail: string;
     if (signalCount === 0) {
-      detail = '잠깐! 외운 시퀀스를 머릿속으로 확인 — 곧 첫 신호!';
+      detail = t('memory.snapshot.signalDetail.0');
     } else if (next) {
-      detail = '외운 순서를 스스로 그려 — 신호마다 처음부터!';
+      detail = t('memory.snapshot.signalDetail.1');
     } else {
-      detail = '마지막 신호까지 완주! 끝까지 버텨!';
+      detail = t('memory.snapshot.signalDetail.2');
     }
 
     return {
       roundTitle: timeline.roundTitle,
       roundKind: 'signal',
       roundKindLabel: kindLabel,
-      actionText: MEMORY_SIGNAL_ACTION_TEXT,
+      actionText: getMemorySignalActionText(),
       detail,
       stepIndex: null,
       stepTotal: timeline.steps.length,
@@ -1203,8 +1284,8 @@ export function getMemoryDrillSnapshot(
     roundTitle: timeline.roundTitle,
     roundKind: 'guide',
     roundKindLabel: kindLabel,
-    actionText: MEMORY_GUIDE_READY_TEXT,
-    detail: '코치가 하나씩 불러 줘 — 순서를 귀로도 익혀!',
+    actionText: getMemoryGuideReadyText(),
+    detail: t('memory.snapshot.guideDetailBefore'),
     stepIndex: null,
     stepTotal: timeline.steps.length,
     guideCycle: null,

@@ -18,6 +18,7 @@
 
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
+import { t } from '../i18n';
 import { getCloudConfig, isCloudConfigured, isNaverEnabled, LOGOUT_URI, REDIRECT_URI, type CloudConfig } from './config';
 import {
   buildAuthorizeUrl,
@@ -106,7 +107,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
         body,
       });
     } catch {
-      throw new AuthError('NETWORK_ERROR', '서버에 연결할 수 없어요. 네트워크를 확인해 주세요.');
+      throw new AuthError('NETWORK_ERROR', t('auth.error.network'));
     }
     let data: unknown = null;
     try {
@@ -125,7 +126,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
       throw new AuthError('TOKEN_EXCHANGE_FAILED', desc);
     }
     const tokens = toTokenSet(data, now());
-    if (!tokens) throw new AuthError('TOKEN_EXCHANGE_FAILED', '토큰 응답 형식이 올바르지 않아요.');
+    if (!tokens) throw new AuthError('TOKEN_EXCHANGE_FAILED', t('auth.error.tokenExchangeFormat'));
     return tokens;
   }
 
@@ -152,15 +153,15 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     try {
       result = await openAuthSession(url, REDIRECT_URI);
     } catch {
-      throw new AuthError('NETWORK_ERROR', '로그인 화면을 열 수 없어요.');
+      throw new AuthError('NETWORK_ERROR', t('auth.error.openLogin'));
     }
-    if (result.type !== 'success' || !result.url) throw new AuthError('CANCELLED', '로그인을 취소했어요.');
+    if (result.type !== 'success' || !result.url) throw new AuthError('CANCELLED', t('auth.error.cancelled'));
 
     const parsed = parseAuthCallback(result.url, state);
     if (!parsed.ok) {
       throw new AuthError(
         parsed.error === 'INVALID_STATE' ? 'STATE_MISMATCH' : 'INVALID_CALLBACK',
-        parsed.error === 'INVALID_STATE' ? '로그인 요청을 확인할 수 없어요. 다시 시도해 주세요.' : '로그인 응답이 올바르지 않아요.',
+        parsed.error === 'INVALID_STATE' ? t('auth.error.invalidState') : t('auth.error.invalidResponse'),
       );
     }
 
@@ -194,7 +195,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     path: string,
     body: unknown,
   ): Promise<{ ok: boolean; status: number; data: unknown }> {
-    if (!config.apiBase) throw new AuthError('NOT_CONFIGURED', '클라우드 설정이 아직 없어요.');
+    if (!config.apiBase) throw new AuthError('NOT_CONFIGURED', t('auth.error.notConfigured'));
     let res: { ok: boolean; status: number; json(): Promise<unknown> };
     try {
       res = await fetchImpl(`${config.apiBase}${path}`, {
@@ -203,7 +204,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
         body: JSON.stringify(body),
       });
     } catch {
-      throw new AuthError('NETWORK_ERROR', '서버에 연결할 수 없어요. 네트워크를 확인해 주세요.');
+      throw new AuthError('NETWORK_ERROR', t('auth.error.network'));
     }
     let data: unknown = null;
     try {
@@ -215,34 +216,34 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
   }
 
   async function signInNaver(): Promise<StoredAuthSession> {
-    if (!naverEnabled()) throw new AuthError('NOT_CONFIGURED', '네이버 로그인이 아직 준비되지 않았어요.');
+    if (!naverEnabled()) throw new AuthError('NOT_CONFIGURED', t('auth.error.naverNotReady'));
     const config = getConfig();
 
     // 1) 서버가 state 생성 + 네이버 authorize URL 조립 (Client Secret 은 서버에만)
     const startRes = await postNaverApi(config, '/auth/naver/start', {});
     if (!startRes.ok) {
-      const fallback = startRes.status === 503 ? '네이버 로그인이 아직 준비되지 않았어요.' : '네이버 로그인을 시작하지 못했어요. 다시 시도해 주세요.';
+      const fallback = startRes.status === 503 ? t('auth.error.naverNotReady') : t('auth.error.naverStartFailed');
       throw new AuthError(startRes.status === 503 ? 'NOT_CONFIGURED' : 'NAVER_START_FAILED', messageFromBody(startRes.data, fallback));
     }
     const start = parseNaverStartResponse(startRes.data);
-    if (!start.ok) throw new AuthError('NAVER_START_FAILED', '로그인 응답이 올바르지 않아요.');
+    if (!start.ok) throw new AuthError('NAVER_START_FAILED', t('auth.error.invalidResponse'));
 
     // 2) 네이버 로그인 화면 → 서버 콜백 → okboxing://auth/callback?code=<일회용 code>&state=<state>
     let result: { type: string; url?: string };
     try {
       result = await openAuthSession(start.authorizeUrl, REDIRECT_URI);
     } catch {
-      throw new AuthError('NETWORK_ERROR', '로그인 화면을 열 수 없어요.');
+      throw new AuthError('NETWORK_ERROR', t('auth.error.openLogin'));
     }
-    if (result.type !== 'success' || !result.url) throw new AuthError('CANCELLED', '로그인을 취소했어요.');
+    if (result.type !== 'success' || !result.url) throw new AuthError('CANCELLED', t('auth.error.cancelled'));
 
     const parsed = parseAuthCallback(result.url, start.state);
     if (!parsed.ok) {
       if (parsed.error === 'INVALID_STATE') {
-        throw new AuthError('STATE_MISMATCH', '로그인 요청을 확인할 수 없어요. 다시 시도해 주세요.');
+        throw new AuthError('STATE_MISMATCH', t('auth.error.invalidState'));
       }
       if (parsed.error === 'MISSING_CODE' || parsed.error === 'UNEXPECTED_REDIRECT') {
-        throw new AuthError('INVALID_CALLBACK', '로그인 응답이 올바르지 않아요.');
+        throw new AuthError('INVALID_CALLBACK', t('auth.error.invalidResponse'));
       }
       // 서버가 딥링크에 실어 보낸 error_description (네이버 거부·토큰 교환 실패 등)
       throw new AuthError('INVALID_CALLBACK', parsed.error);
@@ -251,10 +252,10 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
     // 3) 일회용 code 를 서명 토큰(access/id) + refresh 토큰으로 교환
     const exRes = await postNaverApi(config, '/auth/naver/exchange', { code: parsed.code });
     if (!exRes.ok) {
-      throw new AuthError('TOKEN_EXCHANGE_FAILED', messageFromBody(exRes.data, '로그인에 실패했어요. 다시 시도해 주세요.'));
+      throw new AuthError('TOKEN_EXCHANGE_FAILED', messageFromBody(exRes.data, t('auth.error.tokenExchangeFailed')));
     }
     const tokens = toTokenSet(exRes.data, now());
-    if (!tokens) throw new AuthError('TOKEN_EXCHANGE_FAILED', '토큰 응답 형식이 올바르지 않아요.');
+    if (!tokens) throw new AuthError('TOKEN_EXCHANGE_FAILED', t('auth.error.tokenExchangeFormat'));
 
     const claims = decodeJwtPayload(tokens.idToken);
     const session: StoredAuthSession = {
@@ -268,7 +269,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
   }
 
   async function signIn(provider: SocialProvider): Promise<StoredAuthSession> {
-    if (!configured()) throw new AuthError('NOT_CONFIGURED', '클라우드 설정이 아직 없어요.');
+    if (!configured()) throw new AuthError('NOT_CONFIGURED', t('auth.error.notConfigured'));
     if (provider === 'Naver') return signInNaver();
     return signInCognito(provider);
   }
@@ -276,7 +277,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
   async function refresh(session: StoredAuthSession): Promise<StoredAuthSession> {
     if (!session.tokens.refreshToken) {
       await storage.clear();
-      throw new AuthError('REFRESH_FAILED', '로그인이 만료됐어요. 다시 로그인해 주세요.');
+      throw new AuthError('REFRESH_FAILED', t('auth.error.refreshFailed'));
     }
     const config = getConfig();
     let tokens: TokenSet;
@@ -288,12 +289,12 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
       } catch (err) {
         if (err instanceof AuthError && err.code === 'NETWORK_ERROR') throw err;
         await storage.clear();
-        throw new AuthError('REFRESH_FAILED', '로그인이 만료됐어요. 다시 로그인해 주세요.');
+        throw new AuthError('REFRESH_FAILED', t('auth.error.refreshFailed'));
       }
       const parsedTokens = refreshed.ok ? toTokenSet(refreshed.data, now()) : null;
       if (!parsedTokens) {
         await storage.clear();
-        throw new AuthError('REFRESH_FAILED', '로그인이 만료됐어요. 다시 로그인해 주세요.');
+        throw new AuthError('REFRESH_FAILED', t('auth.error.refreshFailed'));
       }
       tokens = parsedTokens;
     } else {
@@ -305,7 +306,7 @@ export function createAuthClient(deps: AuthClientDeps = {}) {
       } catch (err) {
         if (err instanceof AuthError && err.code === 'NETWORK_ERROR') throw err;
         await storage.clear();
-        throw new AuthError('REFRESH_FAILED', '로그인이 만료됐어요. 다시 로그인해 주세요.');
+        throw new AuthError('REFRESH_FAILED', t('auth.error.refreshFailed'));
       }
     }
     const nextTokens: TokenSet = {

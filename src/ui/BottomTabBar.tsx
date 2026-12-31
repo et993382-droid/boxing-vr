@@ -5,20 +5,21 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, spacing } from '../theme';
 import type { TabKey } from '../core/types';
+import { t } from '../i18n';
 import type { IconName } from './components';
 
 interface TabDef {
   key: TabKey;
-  label: string;
+  labelKey: 'tab.home' | 'tab.timer' | 'tab.coach' | 'tab.history';
   icon: IconName;
   iconActive: IconName;
 }
 
 const TABS: TabDef[] = [
-  { key: 'home', label: '홈', icon: 'home-outline', iconActive: 'home' },
-  { key: 'timer', label: '타이머', icon: 'timer-outline', iconActive: 'timer' },
-  { key: 'coach', label: '코치', icon: 'people-outline', iconActive: 'people' },
-  { key: 'history', label: '기록', icon: 'stats-chart-outline', iconActive: 'stats-chart' },
+  { key: 'home', labelKey: 'tab.home', icon: 'home-outline', iconActive: 'home' },
+  { key: 'timer', labelKey: 'tab.timer', icon: 'timer-outline', iconActive: 'timer' },
+  { key: 'coach', labelKey: 'tab.coach', icon: 'people-outline', iconActive: 'people' },
+  { key: 'history', labelKey: 'tab.history', icon: 'stats-chart-outline', iconActive: 'stats-chart' },
 ];
 
 export interface BottomTabBarProps {
@@ -34,12 +35,13 @@ export function BottomTabBar({ active, onChange, timerRunning }: BottomTabBarPro
       {TABS.map((tab) => {
         const isActive = tab.key === active;
         const color = isActive ? colors.accent : colors.textDim;
+        const label = t(tab.labelKey);
         return (
           <Pressable
             key={tab.key}
             onPress={() => onChange(tab.key)}
             accessibilityRole="tab"
-            accessibilityLabel={tab.label}
+            accessibilityLabel={label}
             accessibilityState={{ selected: isActive }}
             style={({ pressed }) => [styles.tab, pressed && { opacity: 0.7 }]}
           >
@@ -47,7 +49,7 @@ export function BottomTabBar({ active, onChange, timerRunning }: BottomTabBarPro
               <Ionicons name={isActive ? tab.iconActive : tab.icon} size={23} color={color} />
               {tab.key === 'timer' && timerRunning && !isActive ? <View style={styles.runningDot} /> : null}
             </View>
-            <Text style={[styles.label, { color }, isActive && styles.labelActive]}>{tab.label}</Text>
+            <Text style={[styles.label, { color }, isActive && styles.labelActive]}>{label}</Text>
           </Pressable>
         );
       })}

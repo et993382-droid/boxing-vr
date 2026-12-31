@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { authClient } from '../auth/authClient';
 import { getCloudConfig } from '../auth/config';
+import { t } from '../i18n';
 import type { StoredAuthSession } from '../auth/oauth';
 import {
   createDefaultEntitlementStatus,
@@ -118,7 +119,7 @@ export function useEntitlement({
         setError(err.message);
       } else {
         console.warn('[useEntitlement] refresh failed', err instanceof Error ? err.name : 'Error');
-        setError('이용 등급을 불러오지 못했어요. 기기에 저장된 정보로 계속 이용할 수 있어요.');
+        setError(t('entitlement.error.loadFailed'));
       }
       return null;
     } finally {

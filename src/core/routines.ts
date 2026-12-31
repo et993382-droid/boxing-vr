@@ -3,6 +3,7 @@
  */
 
 import { LEVEL_TEMPO_PROFILE } from './comboCallout';
+import { t, tKey } from '../i18n';
 import type { Level, TimerConfig } from './types';
 
 export interface Routine {
@@ -93,10 +94,26 @@ export function getRoutine(id: string): Routine | undefined {
   return QUICK_ROUTINES.find((r) => r.id === id);
 }
 
+/** 현재 로케일로 번역된 빠른 시작 루틴 4종 */
+export function getQuickRoutines(): Routine[] {
+  return QUICK_ROUTINES.map((base) => ({
+    ...base,
+    name: tKey(`routine.${base.id}.name`),
+    subtitle: tKey(`routine.${base.id}.subtitle`),
+    tag: tKey(`routine.${base.id}.tag`),
+  }));
+}
+
+/** 포함된 시간 길이를 짧게 표기 — '2분', '30초', '1분 30초' */
+export function formatRoutineLength(roundSec: number): string {
+  const min = Math.floor(roundSec / 60);
+  const sec = roundSec % 60;
+  if (min > 0) return sec > 0 ? t('routine.duration.minutesSeconds', { min, sec }) : t('routine.duration.minutes', { min });
+  return t('routine.duration.seconds', { sec });
+}
+
 /** '1분 × 3R' 처럼 라운드 길이와 수를 짧게 표기 */
 export function routineDurationLabel(config: TimerConfig): string {
-  const min = Math.floor(config.roundSec / 60);
-  const sec = config.roundSec % 60;
-  const len = min > 0 ? (sec > 0 ? `${min}분 ${sec}초` : `${min}분`) : `${sec}초`;
+  const len = formatRoutineLength(config.roundSec);
   return `${len} × ${config.rounds}R`;
 }

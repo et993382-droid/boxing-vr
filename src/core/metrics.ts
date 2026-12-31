@@ -5,6 +5,7 @@
 import { isDrillId } from './drills';
 import { createId } from './ids';
 import { computeLongestStreak, toDateKey } from './streak';
+import { t, tKey } from '../i18n';
 import type { CoachId, DrillId, Level, Session } from './types';
 
 /** 운동 강도별 MET (복싱 트레이닝 기준 추정치) */
@@ -31,27 +32,32 @@ export function estimateCalories(
   return Math.round(kcal);
 }
 
-/** 초 → '45초' / '12분' / '1시간 24분' / '2시간' */
+/** 초 → '45초' / '12분' / '1시간 24분' / '2시간' (en: '45s' / '12m' / '1h 24m') */
 export function formatDuration(totalSec: number): string {
   const sec = Number.isFinite(totalSec) ? Math.max(0, Math.round(totalSec)) : 0;
-  if (sec < 60) return `${sec}초`;
+  if (sec < 60) return t('common.seconds', { sec });
   const totalMin = Math.floor(sec / 60);
-  if (totalMin < 60) return `${totalMin}분`;
+  if (totalMin < 60) return t('common.minutes', { min: totalMin });
   const h = Math.floor(totalMin / 60);
   const m = totalMin % 60;
-  return m > 0 ? `${h}시간 ${m}분` : `${h}시간`;
+  return m > 0 ? t('common.hoursMinutes', { h, m }) : t('common.hours', { h });
 }
 
 /** ISO 시각 → '12월 22일 (화) 07:10' (로컬 시간대) */
 export function formatSessionDate(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
   const mm = d.getMonth() + 1;
   const dd = d.getDate();
   const hh = String(d.getHours()).padStart(2, '0');
   const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${mm}월 ${dd}일 (${weekdays[d.getDay()]}) ${hh}:${mi}`;
+  return t('date.sessionDate', {
+    month: tKey(`month.${mm}`),
+    day: dd,
+    weekday: tKey(`weekday.${d.getDay()}`),
+    hh,
+    mi,
+  });
 }
 
 /** '3:05' 형태의 짧은 시간 표기 (세션 리스트용) */
@@ -146,7 +152,7 @@ export function shouldRecordSession(completedRounds: number, elapsedMs: number):
 
 /** 오늘의 인사 문구 */
 export function greetingForHour(hour: number): string {
-  if (hour >= 5 && hour < 12) return '좋은 아침이에요';
-  if (hour >= 12 && hour < 18) return '좋은 오후예요';
-  return '좋은 저녁이에요';
+  if (hour >= 5 && hour < 12) return t('greeting.morning');
+  if (hour >= 12 && hour < 18) return t('greeting.afternoon');
+  return t('greeting.evening');
 }

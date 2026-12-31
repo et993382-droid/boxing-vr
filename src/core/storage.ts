@@ -7,6 +7,7 @@ import { DEFAULT_COACH_ID, isCoachId } from './coaches';
 import { MAX_CUSTOM_COMBOS, isLevel, sanitizeCustomCombo } from './combos';
 import { isDrillId } from './drills';
 import { isDateKey, toDateKey } from './streak';
+import { t } from '../i18n';
 import type { CoachId, Combo, Session } from './types';
 
 export const APP_DATA_KEY = '@okboxing-trainer/app-data:v2';
@@ -71,7 +72,7 @@ export function sanitizeSession(raw: unknown): Session | null {
     routineName:
       typeof obj.routineName === 'string' && obj.routineName.trim()
         ? obj.routineName.trim().slice(0, 40)
-        : '복싱 트레이닝',
+        : t('storage.defaultRoutineName'),
     level: isLevel(obj.level) ? obj.level : 'intermediate',
     coachId: isCoachId(obj.coachId) ? obj.coachId : DEFAULT_COACH_ID,
     rounds,

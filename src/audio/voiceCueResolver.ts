@@ -50,6 +50,33 @@ export interface ResolvedCoachCueAudio<T = number> {
   fallback: boolean;
 }
 
+/** 로케일까지 반영한 해석 결과 — 영어 팩에 해당 클립이 없으면 한국어 팩으로 폴백한다 */
+export interface LocalizedCoachCueAudio<T = number> extends ResolvedCoachCueAudio<T> {
+  /** 실제로 재생되는 팩의 언어 */
+  locale: 'ko' | 'en';
+  /** 영어 팩이 아니라 한국어 팩으로 폴백했는지 */
+  fallbackToKo: boolean;
+}
+
+export function resolveLocalizedCoachCueFromPacks<T>(
+  koPacks: Record<CoachId, VoicePackBase<T>>,
+  enPacks: Record<CoachId, VoicePackBase<T>> | null | undefined,
+  locale: 'ko' | 'en',
+  coachId: CoachId | string | null | undefined,
+  cueKey: string | null | undefined,
+): LocalizedCoachCueAudio<T> | null {
+  if (locale === 'en' && enPacks) {
+    const en = resolveCoachCueFromPacks(enPacks, coachId, cueKey);
+    if (en) return { ...en, locale: 'en', fallbackToKo: false };
+    const ko = resolveCoachCueFromPacks(koPacks, coachId, cueKey);
+    if (!ko) return null;
+    return { ...ko, locale: 'ko', fallbackToKo: true };
+  }
+  const ko = resolveCoachCueFromPacks(koPacks, coachId, cueKey);
+  if (!ko) return null;
+  return { ...ko, locale: 'ko', fallbackToKo: false };
+}
+
 function hasOwn(obj: Record<string, unknown>, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }

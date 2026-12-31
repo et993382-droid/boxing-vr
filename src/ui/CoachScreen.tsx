@@ -18,22 +18,24 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, spacing } from '../theme';
-import { COACHES, getCoach } from '../core/coaches';
+import { getCoaches, getCoach } from '../core/coaches';
 import {
-  LEVEL_LABELS,
   LEVEL_ORDER,
   MAX_COMBO_HINT_LENGTH,
   MAX_COMBO_NAME_LENGTH,
   MAX_COMBO_TOKENS,
   MIN_COMBO_TOKENS,
   PUNCH_TOKEN_ORDER,
-  PUNCH_TOKENS,
   buildCustomCombo,
   getCombosForLevel,
+  getLevelLabel,
+  getPunchTokenInfo,
   isCoachRecommended,
   tokensToCallout,
   validateCustomComboDraft,
 } from '../core/combos';
+import { t } from '../i18n';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { createId } from '../core/ids';
 import { trackCoachSelect, trackComboCustomAdd } from '../analytics/ga4';
 import type { CoachId, Combo, Level, PunchTokenId } from '../core/types';
@@ -50,7 +52,7 @@ export interface CoachScreenProps {
 type TabValue = Level | 'custom';
 
 function PunchBadge({ token }: { token: PunchTokenId }) {
-  const info = PUNCH_TOKENS[token];
+  const info = getPunchTokenInfo(token);
   const defense = info.kind === 'defense';
   return (
     <View style={[styles.punchBadge, defense && styles.punchBadgeDefense]}>
@@ -100,7 +102,7 @@ export function CoachScreen({
 
   const addToken = (token: PunchTokenId) => {
     if (draftTokens.length >= MAX_COMBO_TOKENS) {
-      setDraftError(`펀치는 최대 ${MAX_COMBO_TOKENS}개까지 넣을 수 있어요.`);
+      setDraftError(t('combo.error.maxTokens', { max: MAX_COMBO_TOKENS }));
       return;
     }
     setDraftError('');
@@ -137,10 +139,10 @@ export function CoachScreen({
   };
 
   const confirmDelete = (combo: Combo) => {
-    Alert.alert('콤보 삭제', `'${combo.name}' 콤보를 삭제할까요?`, [
-      { text: '취소', style: 'cancel' },
+    Alert.alert(t('coachTab.deleteTitle'), t('coachTab.deleteMessage', { name: combo.name }), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: '삭제',
+        text: t('common.delete'),
         style: 'destructive',
         onPress: () => onDeleteCustomCombo(combo.id),
       },
@@ -157,19 +159,19 @@ export function CoachScreen({
               {combo.name}
             </Text>
             {combo.custom ? (
-              <Chip label="내 콤보" tone="accentSoft" style={styles.comboChip} />
+              <Chip label={t('combo.custom.badge')} tone="accentSoft" style={styles.comboChip} />
             ) : recommended ? (
-              <Chip label={`${coach.name} 추천`} tone="accentSoft" icon="star" style={styles.comboChip} />
+              <Chip label={t('combo.recommendedBy', { coach: coach.name })} tone="accentSoft" icon="star" style={styles.comboChip} />
             ) : null}
             {tab === 'custom' ? (
-              <Chip label={LEVEL_LABELS[combo.level]} tone="neutral" style={styles.comboChip} />
+              <Chip label={getLevelLabel(combo.level)} tone="neutral" style={styles.comboChip} />
             ) : null}
           </View>
           {combo.custom ? (
             <Pressable
               onPress={() => confirmDelete(combo)}
               accessibilityRole="button"
-              accessibilityLabel={`${combo.name} 삭제`}
+              accessibilityLabel={t('coachTab.deleteA11y', { name: combo.name })}
               style={({ pressed }) => [styles.deleteBtn, pressed && { opacity: 0.6 }]}
             >
               <Ionicons name="trash-outline" size={16} color={colors.textDim} />
@@ -191,13 +193,13 @@ export function CoachScreen({
   return (
     <View style={styles.root}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.kicker}>코치 &amp; 콤보</Text>
-        <Text style={styles.title}>나와 호흡 맞는 코치를 골라요</Text>
-        <Text style={styles.subtitle}>선택한 코치는 콤보 호출과 한마디에 바로 반영돼요.</Text>
+        <Text style={styles.kicker}>{t('coachTab.kicker')}</Text>
+        <Text style={styles.title}>{t('coachTab.title')}</Text>
+        <Text style={styles.subtitle}>{t('coachTab.subtitle')}</Text>
 
         {/* 코치 4인 */}
         <View style={styles.coachGrid}>
-          {COACHES.map((c) => {
+          {getCoaches().map((c) => {
             const selected = c.id === selectedCoachId;
             return (
               <Pressable
@@ -207,7 +209,7 @@ export function CoachScreen({
                   void trackCoachSelect(c.id);
                 }}
                 accessibilityRole="button"
-                accessibilityLabel={`${c.name} 선택`}
+                accessibilityLabel={t('coachTab.selectA11y', { name: c.name })}
                 accessibilityState={{ selected }}
                 style={({ pressed }) => [
                   styles.coachCard,
@@ -257,7 +259,7 @@ export function CoachScreen({
                 accessibilityState={{ selected: active }}
                 style={[styles.tabBtn, active && styles.tabBtnActive]}
               >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>{LEVEL_LABELS[lv]}</Text>
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>{getLevelLabel(lv)}</Text>
               </Pressable>
             );
           })}
@@ -272,7 +274,7 @@ export function CoachScreen({
               numberOfLines={1}
               adjustsFontSizeToFit
             >
-              내 콤보{customCombos.length > 0 ? ` ${customCombos.length}` : ''}
+              {t('coachTab.myCombos')}{customCombos.length > 0 ? ` ${customCombos.length}` : ''}
             </Text>
           </Pressable>
         </View>
@@ -280,7 +282,7 @@ export function CoachScreen({
         {/* 내 콤보 추가 버튼 */}
         {tab === 'custom' ? (
           <AppButton
-            label="+ 내 콤보 추가"
+            label={t('coachTab.addMyCombo')}
             variant="primary"
             icon="add"
             onPress={openAddModal}
@@ -294,12 +296,10 @@ export function CoachScreen({
             <View style={styles.emptyIcon}>
               <Ionicons name="list-outline" size={26} color={colors.accent} />
             </View>
-            <Text style={styles.emptyTitle}>아직 만든 콤보가 없어요</Text>
-            <Text style={styles.emptyDesc}>
-              자주 쓰는 펀치 조합을 나만의 콤보로 저장해 보세요.{'\n'}타이머 콤보 콜아웃에도 바로 나와요.
-            </Text>
+            <Text style={styles.emptyTitle}>{t('coachTab.emptyTitle')}</Text>
+            <Text style={styles.emptyDesc}>{t('coachTab.emptyDesc')}</Text>
             <AppButton
-              label="첫 콤보 만들기"
+              label={t('coachTab.firstCombo')}
               variant="secondary"
               icon="add"
               onPress={openAddModal}
@@ -308,13 +308,16 @@ export function CoachScreen({
           </Card>
         ) : tab !== 'custom' ? (
           <Text style={styles.listCaption}>
-            {LEVEL_LABELS[tab]} 콤보 {listCombos.length}개 · 콤보 호출 순서는 매 라운드 자동으로 섞여요
+            {t('coachTab.listCaptionLevel', { level: getLevelLabel(tab), count: listCombos.length })}
           </Text>
         ) : (
-          <Text style={styles.listCaption}>내 콤보 {customCombos.length}개 · 타이머에 바로 반영돼요</Text>
+          <Text style={styles.listCaption}>{t('coachTab.listCaptionCustom', { count: customCombos.length })}</Text>
         )}
 
         {listCombos.map((combo) => renderCombo(combo))}
+
+        {/* 언어 설정 — 자동(기기 언어) / 한국어 / English */}
+        <LanguageSwitcher />
       </ScrollView>
 
       {/* 내 콤보 추가 모달 */}
@@ -332,13 +335,13 @@ export function CoachScreen({
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.modalKicker}>나만의 콤보</Text>
-                <Text style={styles.modalTitle}>내 콤보 만들기</Text>
+                <Text style={styles.modalKicker}>{t('coachTab.modalKicker')}</Text>
+                <Text style={styles.modalTitle}>{t('coachTab.modalTitle')}</Text>
               </View>
               <Pressable
                 onPress={() => setModalVisible(false)}
                 accessibilityRole="button"
-                accessibilityLabel="닫기"
+                accessibilityLabel={t('common.close')}
                 style={styles.closeBtn}
               >
                 <Ionicons name="close" size={20} color={colors.text} />
@@ -351,7 +354,7 @@ export function CoachScreen({
               bounces={false}
             >
               {/* 난이도 */}
-              <Text style={styles.fieldLabel}>난이도</Text>
+              <Text style={styles.fieldLabel}>{t('coachTab.fieldLevel')}</Text>
               <View style={styles.levelRow}>
                 {LEVEL_ORDER.map((lv) => {
                   const active = draftLevel === lv;
@@ -364,7 +367,7 @@ export function CoachScreen({
                       style={[styles.levelBtn, active && styles.levelBtnActive]}
                     >
                       <Text style={[styles.levelBtnText, active && { color: colors.accentText }]}>
-                        {LEVEL_LABELS[lv]}
+                        {getLevelLabel(lv)}
                       </Text>
                     </Pressable>
                   );
@@ -373,7 +376,7 @@ export function CoachScreen({
 
               {/* 펀치 순서 */}
               <View style={styles.sequenceHead}>
-                <Text style={styles.fieldLabel}>펀치 순서</Text>
+                <Text style={styles.fieldLabel}>{t('coachTab.fieldSequence')}</Text>
                 <Text style={styles.tokenCount}>
                   {draftTokens.length}/{MAX_COMBO_TOKENS}
                 </Text>
@@ -381,7 +384,7 @@ export function CoachScreen({
               <View style={styles.previewBox}>
                 {draftTokens.length === 0 ? (
                   <Text style={styles.previewPlaceholder}>
-                    아래 버튼을 눌러 순서를 만들어 보세요 (최소 {MIN_COMBO_TOKENS}개)
+                    {t('coachTab.previewPlaceholder', { min: MIN_COMBO_TOKENS })}
                   </Text>
                 ) : (
                   <>
@@ -397,7 +400,7 @@ export function CoachScreen({
 
               <View style={styles.palette}>
                 {PUNCH_TOKEN_ORDER.map((token) => {
-                  const info = PUNCH_TOKENS[token];
+                  const info = getPunchTokenInfo(token);
                   const defense = info.kind === 'defense';
                   const full = draftTokens.length >= MAX_COMBO_TOKENS;
                   return (
@@ -406,7 +409,7 @@ export function CoachScreen({
                       onPress={() => addToken(token)}
                       disabled={full}
                       accessibilityRole="button"
-                      accessibilityLabel={`${info.badge} ${info.label} 추가`}
+                      accessibilityLabel={t('coachTab.paletteAddA11y', { badge: info.badge, label: info.label })}
                       style={({ pressed }) => [
                         styles.paletteBtn,
                         defense && styles.paletteBtnDefense,
@@ -427,7 +430,7 @@ export function CoachScreen({
 
               <View style={styles.editRow}>
                 <AppButton
-                  label="하나 지우기"
+                  label={t('coachTab.removeOne')}
                   variant="ghost"
                   icon="remove"
                   small
@@ -436,7 +439,7 @@ export function CoachScreen({
                   style={{ flex: 1 }}
                 />
                 <AppButton
-                  label="전체 지우기"
+                  label={t('coachTab.clearAll')}
                   variant="ghost"
                   icon="trash-outline"
                   small
@@ -447,14 +450,14 @@ export function CoachScreen({
               </View>
 
               {/* 이름 / 팁 */}
-              <Text style={styles.fieldLabel}>콤보 이름 (선택)</Text>
+              <Text style={styles.fieldLabel}>{t('coachTab.fieldName')}</Text>
               <TextInput
                 value={draftName}
                 onChangeText={setDraftName}
                 placeholder={
                   draftTokens.length > 0
-                    ? `비우면 자동 이름: ${tokensToCallout(draftTokens)}`
-                    : '비우면 펀치 순서로 자동 이름'
+                    ? t('coachTab.namePlaceholderAuto', { callout: tokensToCallout(draftTokens) })
+                    : t('coachTab.namePlaceholderEmpty')
                 }
                 placeholderTextColor={colors.textFaint}
                 selectionColor={colors.accent}
@@ -462,11 +465,11 @@ export function CoachScreen({
                 style={styles.input}
               />
 
-              <Text style={styles.fieldLabel}>한 줄 팁 (선택)</Text>
+              <Text style={styles.fieldLabel}>{t('coachTab.fieldHint')}</Text>
               <TextInput
                 value={draftHint}
                 onChangeText={setDraftHint}
-                placeholder="예: 치고 바로 가드!"
+                placeholder={t('coachTab.hintPlaceholder')}
                 placeholderTextColor={colors.textFaint}
                 selectionColor={colors.accent}
                 maxLength={MAX_COMBO_HINT_LENGTH}
@@ -477,7 +480,7 @@ export function CoachScreen({
             </ScrollView>
 
             <AppButton
-              label="콤보 저장"
+              label={t('coachTab.saveCombo')}
               variant="primary"
               icon="checkmark"
               onPress={saveCombo}

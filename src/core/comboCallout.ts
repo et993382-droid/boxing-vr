@@ -12,6 +12,7 @@
 import { DEFAULT_COACH_ID, isCoachId } from './coaches';
 import { PUNCH_TOKENS } from './combos';
 import { getComboVoiceDurationMs } from '../audio/voiceDurations';
+import { t } from '../i18n';
 import type { ComboPicker } from './comboPicker';
 import type { CoachId, Combo, Level } from './types';
 
@@ -46,6 +47,11 @@ export const LEVEL_FIRST_CALLOUT_MS: Record<Level, number> = {
   intermediate: 1500,
   advanced: 1200,
 };
+
+/** 현재 로케일의 템포 라벨 ('여유 템포' / 'Easy tempo' …) */
+export function getTempoLabel(level?: Level | null): string {
+  return t(`tempo.${resolveTempoLevel(level)}`);
+}
 
 /** 레벨 미지정 호출 호환용 기본 첫 콜아웃 시각(중급 1.5초) */
 export const FIRST_CALLOUT_MS = LEVEL_FIRST_CALLOUT_MS.intermediate;

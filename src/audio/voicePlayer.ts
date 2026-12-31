@@ -12,17 +12,24 @@
  */
 
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
-import { DRILL_CUE_TEXT, isDrillCueKey } from '../core/drills';
-import { MEMORY_CUE_TEXT, isMemoryCueKey, type MemoryDrillStep } from '../core/memoryDrills';
+import { getDrillCueText, isDrillCueKey } from '../core/drills';
+import { getMemoryCueText, isMemoryCueKey, type MemoryDrillStep } from '../core/memoryDrills';
 import { comboSpeechText } from '../core/combos';
+import { getActiveLocale, t } from '../i18n';
 import type { CoachId, Combo, DrillCueKey, MemoryCueKey } from '../core/types';
-import { speakKo, stopSpeaking } from './tts';
+import { speakCallout, speakKo, stopSpeaking } from './tts';
 import { resolveCoachCueAudio } from './voiceAssets';
 
 const MAX_CACHED_PLAYERS = 6;
 const CLAPPER_KEY = 'clapper_10s';
 
 export const CLAPPER_CALLOUT_TEXT = '10초 남았어요! 마무리!';
+
+/** 로케일에 맞는 TTS 폴백 — 'en' 이면 speakCallout(en-US), 한국어면 기존 speakKo */
+function speakLocalized(text: string): void {
+  if (getActiveLocale() === 'en') speakCallout(text);
+  else speakKo(text);
+}
 
 class CoachVoicePlayer {
   private players = new Map<string, AudioPlayer>();
@@ -158,13 +165,13 @@ export function announceComboCallout(
   coachId?: CoachId | string | null,
 ): void {
   if (coachVoicePlayer.playCombo(combo.id, coachId)) return;
-  speakKo(comboSpeechText(combo));
+  speakLocalized(comboSpeechText(combo));
 }
 
 /** 10초 전 콜아웃: 코치 팩 녹음 음성이 있으면 재생, 실패 시 TTS 폴백 */
 export function announceClapperCallout(coachId?: CoachId | string | null): void {
   if (coachVoicePlayer.playClapper(coachId)) return;
-  speakKo(CLAPPER_CALLOUT_TEXT);
+  speakLocalized(t('timer.clapperCue'));
 }
 
 /** 드릴 큐 콜아웃: 코치 팩 녹음 음성이 있으면 재생, 없으면 TTS 폴백 */
@@ -173,8 +180,8 @@ export function announceDrillCue(
   coachId?: CoachId | string | null,
 ): void {
   if (coachVoicePlayer.playDrillCue(cueKey, coachId)) return;
-  if (isDrillCueKey(cueKey)) speakKo(DRILL_CUE_TEXT[cueKey]);
-  else speakKo(cueKey);
+  if (isDrillCueKey(cueKey)) speakLocalized(getDrillCueText(cueKey));
+  else speakLocalized(cueKey);
 }
 
 /** 암기 드릴 단어 큐 콜아웃: 코치 팩 녹음 음성이 있으면 재생, 없으면 TTS 폴백 */
@@ -183,8 +190,8 @@ export function announceMemoryCue(
   coachId?: CoachId | string | null,
 ): void {
   if (coachVoicePlayer.playMemoryCue(cueKey, coachId)) return;
-  if (isMemoryCueKey(cueKey)) speakKo(MEMORY_CUE_TEXT[cueKey]);
-  else speakKo(cueKey);
+  if (isMemoryCueKey(cueKey)) speakLocalized(getMemoryCueText(cueKey));
+  else speakLocalized(cueKey);
 }
 
 /**

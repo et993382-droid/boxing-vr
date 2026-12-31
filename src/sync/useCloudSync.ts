@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthError, authClient } from '../auth/authClient';
 import { getCloudConfig, isCloudConfigured } from '../auth/config';
+import { t } from '../i18n';
 import type { SocialProvider, StoredAuthSession } from '../auth/oauth';
 import type { SyncedDataPatch } from '../core/storage';
 import { SyncApiError, createSyncApi } from './syncApi';
@@ -106,7 +107,7 @@ export function useCloudSync({ data, onApplySyncedData, ready = true }: UseCloud
       const current = await authClient.getValidSession();
       if (!current) {
         setSession(null);
-        setError('로그인이 만료됐어요. 다시 로그인해 주세요.');
+        setError(t('cloud.error.expired'));
         return;
       }
       setSession(current);
@@ -132,7 +133,7 @@ export function useCloudSync({ data, onApplySyncedData, ready = true }: UseCloud
         setError(err.message);
       } else {
         console.warn('[useCloudSync] sync failed', err);
-        setError('동기화 중 문제가 생겼어요. 기기에 저장된 기록은 그대로예요.');
+        setError(t('cloud.error.syncFailed'));
       }
     } finally {
       syncingRef.current = false;
@@ -168,7 +169,7 @@ export function useCloudSync({ data, onApplySyncedData, ready = true }: UseCloud
           if (err.code !== 'CANCELLED') setError(err.message);
         } else {
           console.warn('[useCloudSync] sign in failed', err);
-          setError('로그인 중 문제가 생겼어요. 다시 시도해 주세요.');
+          setError(t('cloud.error.signInFailed'));
         }
       }
     },

@@ -18,6 +18,7 @@ import {
   normalizeMemoryRoundKinds,
 } from './memoryDrills';
 import type { Phase, TimerConfig } from './types';
+import { t } from '../i18n';
 
 export const TIMER_RANGES = {
   rounds: { min: 1, max: 12, step: 1 },
@@ -447,17 +448,17 @@ export function getRoundInfo(state: TimerState): RoundInfo {
 }
 
 export function phaseLabel(phase: Phase, paused = false): string {
-  if (paused && isActiveStatus(phase)) return '일시정지';
+  if (paused && isActiveStatus(phase)) return t('phase.paused');
   switch (phase) {
     case 'idle':
-      return '준비';
+      return t('phase.idle');
     case 'ready':
-      return '준비';
+      return t('phase.ready');
     case 'round':
-      return '라운드';
+      return t('phase.round');
     case 'rest':
-      return '휴식';
+      return t('phase.rest');
     case 'finished':
-      return '완료';
+      return t('phase.finished');
   }
 }

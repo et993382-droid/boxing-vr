@@ -14,10 +14,13 @@
 
 import { COACH_IDS, DEFAULT_COACH_ID, isCoachId } from '../core/coaches';
 import type { CoachId } from '../core/types';
+import { getActiveLocale } from '../i18n';
 import { COACH_VOICE_LABELS, COACH_VOICE_NAMES } from './voiceDurations';
+import { VOICE_PACKS_EN } from './voiceAssetsEn';
 import {
   parseVoiceCueKey,
   resolveCoachCueFromPacks,
+  resolveLocalizedCoachCueFromPacks,
   type ParsedVoiceCueKey,
   type ResolvedCoachCueAudio,
   type VoiceCueKind,
@@ -368,6 +371,9 @@ export function getCoachDrillCueAsset(
 
 /**
  * coachId 코치의 보이스 팩에서 cueKey 에 해당하는 에셋을 찾는다.
+ * - 현재 로케일이 'en' 이면 assets/voices_en/ 영어 팩에서 먼저 찾는다.
+ *   · 영어 팩에 해당 클립이 없으면 (clean fallback) 한국어 팩으로 폴백한다.
+ * - 'ko' 는 기존과 100% 동일하게 한국어 팩만 쓴다.
  * - 해당 코치 팩에 없거나 coachId 가 잘못됐으면 기본(권도건 관장님 · Charon) 팩으로 폴백한다.
  * - 큐 자체가 없으면 null.
  */
@@ -375,5 +381,8 @@ export function resolveCoachCueAudio(
   coachId: CoachId | string | null | undefined,
   cueKey: string | null | undefined,
 ): ResolvedCoachCueAudio<number> | null {
+  if (getActiveLocale() === 'en') {
+    return resolveLocalizedCoachCueFromPacks(VOICE_PACKS, VOICE_PACKS_EN, 'en', coachId, cueKey);
+  }
   return resolveCoachCueFromPacks(VOICE_PACKS, coachId, cueKey);
 }
