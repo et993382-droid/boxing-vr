@@ -127,7 +127,7 @@ const purchaseRequest = (overrides = {}, sub = SUB_A) =>
 test('playBillingConfigFromEnv — 안전한 기본값과 서비스 계정 JSON 파싱', () => {
   const defaults = playBillingConfigFromEnv({});
   assert.equal(defaults.packageName, 'com.eunseon.boxingvr');
-  assert.equal(defaults.productId, 'onetwotrainer_pro_lifetime');
+  assert.equal(defaults.productId, 'pro_lifetime');
   assert.equal(defaults.serviceAccount, null);
   assert.equal(defaults.configured, false);
 
@@ -148,7 +148,7 @@ test('playBillingConfigFromEnv — 안전한 기본값과 서비스 계정 JSON 
   // 패키지명·상품 ID 형식이 이상하면 기본값으로 안전하게 되돌린다
   const fallback = playBillingConfigFromEnv({ PLAY_BILLING_PACKAGE_NAME: 'bad name!', PLAY_BILLING_PRODUCT_ID: 'has space' });
   assert.equal(fallback.packageName, 'com.eunseon.boxingvr');
-  assert.equal(fallback.productId, 'onetwotrainer_pro_lifetime');
+  assert.equal(fallback.productId, 'pro_lifetime');
 });
 
 test('buildServiceAccountJwt — RS256 헤더·클레임(iss/scope/aud/iat/exp)과 서명이 유효하다', () => {

@@ -54,7 +54,7 @@ export interface EntitlementController {
   error: string | null;
   refresh(): Promise<EntitlementStatus | null>;
   verifyReceipt(payload: { imageBase64: string; mimeType: string }): Promise<ReceiptVerifyOutcome>;
-  /** Google Play 구매 토큰을 서버(POST /entitlement/purchase-verify)로 검증하고 등급을 즉시 반영한다 */
+  /** 스토어(Google Play · App Store) 구매 토큰/거래를 서버(POST /entitlement/purchase-verify)로 검증하고 등급을 즉시 반영한다 */
   verifyPurchase(payload: PurchaseVerifyPayload): Promise<PurchaseVerifyOutcome>;
 }
 
@@ -214,11 +214,12 @@ export function useEntitlement({
         setError(null);
         return { ok: true, status: result.entitlement };
       } catch (err) {
+        const fallbackCode = payload.platform === 'ios' ? 'APPLE_API_ERROR' : 'PLAY_API_ERROR';
         if (err instanceof EntitlementApiError) {
-          return { ok: false, code: err.code ?? 'PLAY_API_ERROR', message: err.message };
+          return { ok: false, code: err.code ?? fallbackCode, message: err.message };
         }
         console.warn('[useEntitlement] purchase verify failed', err instanceof Error ? err.name : 'Error');
-        return { ok: false, code: 'PLAY_API_ERROR', message: purchaseErrorMessage('PLAY_API_ERROR') };
+        return { ok: false, code: fallbackCode, message: purchaseErrorMessage(fallbackCode) };
       }
     },
     [configured, apiBase, commitStatus],

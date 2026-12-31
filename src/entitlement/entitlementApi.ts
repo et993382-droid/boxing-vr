@@ -3,7 +3,9 @@
  *
  *   GET  /entitlement/status         현재 등급 { tier, source, verifiedAt, priceKrw }
  *   POST /entitlement/receipt-verify { imageBase64 } → 제휴 체육관 결제 영수증 AI 인증
- *   POST /entitlement/purchase-verify { platform: 'android', productId, purchaseToken } → Google Play 구매 서버 검증
+ *   POST /entitlement/purchase-verify { platform: 'android', productId, purchaseToken }
+ *                                    { platform: 'ios', productId, transactionId, signedTransactionInfo? }
+ *                                    → 스토어(Google Play · App Store) 구매 서버 검증
  *
  * 영수증 이미지는 이 클라이언트가 메모리에서 서버로 한 번 보내고 끝낸다 — 저장하지 않는다.
  * purchaseToken 도 서버로 한 번 보낼 뿐 기기에 저장하지 않는다.
@@ -14,7 +16,10 @@ import {
   purchaseErrorMessage,
   receiptErrorMessage,
   type EntitlementStatus,
+  type PurchaseVerifyPayload,
 } from '../core/entitlement';
+
+export type { PurchaseVerifyPayload };
 
 export type FetchLike = (
   input: string,
@@ -47,14 +52,8 @@ export interface ReceiptVerifyResult {
   verification?: ReceiptVerificationSummary;
 }
 
-export interface PurchaseVerifyPayload {
-  platform: 'android';
-  productId: string;
-  purchaseToken: string;
-}
-
 export interface PurchaseVerificationSummary {
-  platform: 'android' | null;
+  platform: 'android' | 'ios' | null;
   productId: string | null;
 }
 
@@ -84,7 +83,7 @@ function parsePurchaseVerification(raw: unknown): PurchaseVerificationSummary | 
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
   return {
-    platform: obj.platform === 'android' ? 'android' : null,
+    platform: obj.platform === 'android' || obj.platform === 'ios' ? obj.platform : null,
     productId: typeof obj.productId === 'string' ? obj.productId : null,
   };
 }
@@ -154,13 +153,19 @@ export function createEntitlementApi(options: { apiBase: string; fetchImpl?: Fet
       };
     },
     verifyPurchase: async (token, payload) => {
+      const body =
+        payload.platform === 'ios'
+          ? {
+              platform: 'ios',
+              productId: payload.productId,
+              transactionId: payload.transactionId,
+              ...(payload.signedTransactionInfo ? { signedTransactionInfo: payload.signedTransactionInfo } : {}),
+            }
+          : { platform: 'android', productId: payload.productId, purchaseToken: payload.purchaseToken };
       const data = await request(
         '/entitlement/purchase-verify',
         token,
-        {
-          method: 'POST',
-          body: { platform: payload.platform, productId: payload.productId, purchaseToken: payload.purchaseToken },
-        },
+        { method: 'POST', body },
         purchaseErrorMessage,
       );
       const obj = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};

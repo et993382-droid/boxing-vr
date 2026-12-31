@@ -111,13 +111,48 @@ Parameters:
     Description: Google Play 앱 패키지명 (app.json android.package) — /entitlement/purchase-verify 의 Android Developer API 경로에 사용
   PlayBillingProductId:
     Type: String
-    Default: onetwotrainer_pro_lifetime
+    Default: pro_lifetime
     Description: Google Play Console 에 등록한 평생 소장 일회성 상품 ID(id) — 요청의 productId 와 정확히 일치해야 한다
   PlayBillingServiceAccountJson:
     Type: String
     Default: ''
     NoEcho: true
     Description: Google Cloud 서비스 계정 JSON 키 전문(한 줄) — Play Developer API 로 구매 토큰을 검증한다. 비어 있으면 /entitlement/purchase-verify 가 503 BILLING_NOT_CONFIGURED(자동 승인 없음). Lambda 서버에만 보관하고 앱 번들(EXPO_PUBLIC_)·로그·저장소에 절대 넣지 않는다
+  AppleBillingEnabled:
+    Type: String
+    Default: 'false'
+    AllowedValues: ['true', 'false']
+    Description: Apple App Store 결제(iOS) 서버 검증 활성화 여부 — true 이고 AppleIssuerId·AppleKeyId·ApplePrivateKeyPem 이 모두 있어야 동작한다. 아니면 iOS 구매 검증은 503 BILLING_NOT_CONFIGURED(자동 승인 없음)
+  AppleBillingEnv:
+    Type: String
+    Default: production
+    AllowedValues: [production, sandbox]
+    Description: App Store Server API 환경. production 이면 거래 조회가 404 일 때 sandbox 를 한 번 더 확인한다
+  AppleBundleId:
+    Type: String
+    Default: com.eunseon.boxingvr
+    Description: iOS 앱 번들 ID(app.json expo.ios.bundleIdentifier) — App Store 거래 JWS 의 bundleId 와 정확히 일치해야 한다
+  AppleProductId:
+    Type: String
+    Default: pro_lifetime
+    Description: App Store Connect 에 등록한 비소모성 평생 소장 상품 ID — 요청·거래의 productId 가 모두 이 값과 일치해야 한다
+  AppleAppId:
+    Type: String
+    Default: ''
+    Description: (선택) App Store Connect 앱 Apple ID(숫자). 비워 두면 거래의 appAppleId 를 검사하지 않는다
+  AppleIssuerId:
+    Type: String
+    Default: ''
+    Description: App Store Connect API Issuer ID (App Store Server API JWT iss)
+  AppleKeyId:
+    Type: String
+    Default: ''
+    Description: App Store Connect API Key ID (App Store Server API JWT kid)
+  ApplePrivateKeyPem:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: App Store Connect API 개인키(.p8 PEM) — Lambda 서버에만 보관하고 앱 번들(EXPO_PUBLIC_)·로그·저장소에 절대 넣지 않는다. 비어 있으면 503 BILLING_NOT_CONFIGURED
 
 Conditions:
   UseGoogle: !Equals [!Ref EnableGoogle, 'true']
@@ -372,11 +407,21 @@ Resources:
           RECEIPT_MAX_AGE_DAYS: !Ref ReceiptMaxAgeDays
           RECEIPT_MIN_AMOUNT_KRW: !Ref ReceiptMinAmountKrw
           PRO_LIFETIME_PRICE_KRW: !Ref ProLifetimePriceKrw
-          # Google Play Billing — 1회 결제(₩4,900 평생 소장) 구매 토큰 서버 검증
+          # Google Play Billing — 1회 결제(₩4,900 평생 소장 · pro_lifetime) 구매 토큰 서버 검증
           # 서비스 계정 JSON 은 Lambda 서버 환경변수에만 있다 (앱 번들 금지 · 로그 금지)
           PLAY_BILLING_PACKAGE_NAME: !Ref PlayBillingPackageName
           PLAY_BILLING_PRODUCT_ID: !Ref PlayBillingProductId
           PLAY_BILLING_SERVICE_ACCOUNT_JSON: !Ref PlayBillingServiceAccountJson
+          # Apple App Store Billing — iOS 1회 결제(₩4,900 평생 소장 · pro_lifetime) 거래 서버 검증
+          # Issuer ID·Key ID·개인키(.p8)는 Lambda 서버 환경변수에만 있다 (앱 번들 금지 · 로그 금지)
+          APPLE_BILLING_ENABLED: !Ref AppleBillingEnabled
+          APPLE_BILLING_ENV: !Ref AppleBillingEnv
+          APPLE_BUNDLE_ID: !Ref AppleBundleId
+          APPLE_PRODUCT_ID: !Ref AppleProductId
+          APPLE_APP_ID: !Ref AppleAppId
+          APPLE_ISSUER_ID: !Ref AppleIssuerId
+          APPLE_KEY_ID: !Ref AppleKeyId
+          APPLE_PRIVATE_KEY_PEM: !Ref ApplePrivateKeyPem
       Events:
         Health:
           Type: HttpApi

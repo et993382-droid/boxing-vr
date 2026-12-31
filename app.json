@@ -30,7 +30,8 @@
         "backgroundColor": "#0E0F12"
       },
       "permissions": [
-        "android.permission.VIBRATE"
+        "android.permission.VIBRATE",
+        "com.android.vending.BILLING"
       ]
     },
     "web": {

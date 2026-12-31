@@ -8,6 +8,8 @@
     "start": "expo start",
     "android": "expo start --android",
     "bundle": "expo export --platform android --output-dir dist",
+    "build:android:aab": "eas build --platform android --profile production",
+    "build:ios": "eas build --platform ios --profile production",
     "type-check": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

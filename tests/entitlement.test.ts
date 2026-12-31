@@ -276,7 +276,7 @@ describe('스토어 결제 어댑터 — 실연동 전 가짜 승인 금지', ()
     const a = describePurchaseAttempt({ billingEnabled: true, storeConnected: false });
     expect(a.canPurchase).toBe(false);
     expect(a.status).toBe('not_connected');
-    expect(a.message).toContain('Google Play 결제 연동을 준비 중');
+    expect(a.message).toContain('스토어 결제 연동을 준비 중');
   });
 
   it('기본 어댑터(환경변수 미설정)는 available=false 이며 attempt() 가 승인을 만들지 않는다', () => {

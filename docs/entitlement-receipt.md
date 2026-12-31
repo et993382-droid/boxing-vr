@@ -100,19 +100,32 @@
 | 502 | `PROVIDER_ERROR` | OCR 공급자 호출 실패 |
 | 503 | `PROVIDER_NOT_CONFIGURED` | OCR 공급자 미설정 — **자동 승인하지 않음** |
 
-### `POST /entitlement/purchase-verify` (Google Play 1회 결제 · `pro_lifetime`)
+### `POST /entitlement/purchase-verify` (스토어 1회 결제 · `pro_lifetime` — Google Play + App Store)
 
-요청: `{ "platform": "android", "productId": "onetwotrainer_pro_lifetime", "purchaseToken": "<Google Play 구매 토큰>" }`
+요청:
+- Android: `{ "platform": "android", "productId": "pro_lifetime", "purchaseToken": "<Google Play 구매 토큰>" }`
+- iOS: `{ "platform": "ios", "productId": "pro_lifetime", "transactionId": "<StoreKit 2 거래 ID>", "signedTransactionInfo": "<JWS · 선택>" }`
 
-- 보호 경로(로그인 필수). `aws/src/playBilling.mjs` — 의존성 없는 RS256 JWT(`node:crypto` + `fetch`)로 서비스 계정 토큰을 교환하고
+- 보호 경로(로그인 필수). `platform` 에 따라 서버 모듈이 갈립니다 — `aws/src/playBilling.mjs`(Android) · `aws/src/appleBilling.mjs`(iOS).
+- **Android** (`playBilling.mjs`): 의존성 없는 RS256 JWT(`node:crypto` + `fetch`)로 서비스 계정 토큰을 교환하고
   `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/{packageName}/purchases/products/{productId}/tokens/{token}` 를 조회합니다.
-- `purchaseState === 0`(구매 완료)만 허용 — 취소(1) `422 PURCHASE_CANCELED` · 승인 대기(2) `422 PURCHASE_PENDING`.
-- 재사용 차단: `SHA-256(purchaseToken)` 해시로 `pk = PLAY_TOKEN#<hash>`, `sk = PURCHASE` 조건부 쓰기(`attribute_not_exists`) — 같은 계정 재시도는 200 멱등, 다른 계정은 `409 PURCHASE_ALREADY_USED`.
-- 성공 `200 { ok: true, entitlement: { tier: 'pro_lifetime', source: 'purchase', ... }, verification: { platform: 'android', productId } }`.
-- 서비스 계정 미설정(`PlayBillingServiceAccountJson` 빈 값) → `503 BILLING_NOT_CONFIGURED` (**자동 승인 없음**).
-- 저장·로그에는 토큰 해시·HTTP 상태·오류 코드만 — 원본 purchaseToken · 서비스 계정 JSON · 개인키는 남기지 않습니다.
-- 배포 파라미터 `PlayBillingPackageName`(기본 `com.eunseon.boxingvr`) · `PlayBillingProductId`(기본 `onetwotrainer_pro_lifetime`) · `PlayBillingServiceAccountJson`(NoEcho).
-  콘솔 설정·테스트 절차는 [`play-billing-setup.md`](play-billing-setup.md).
+  - `purchaseState === 0`(구매 완료)만 허용 — 취소(1) `422 PURCHASE_CANCELED` · 승인 대기(2) `422 PURCHASE_PENDING`.
+  - 재사용 차단: `SHA-256(purchaseToken)` 해시로 `pk = PLAY_TOKEN#<hash>`, `sk = PURCHASE` 조건부 쓰기(`attribute_not_exists`) — 같은 계정 재시도는 200 멱등, 다른 계정은 `409 PURCHASE_ALREADY_USED`.
+  - 성공 `200 { ok: true, entitlement: { tier: 'pro_lifetime', source: 'purchase', ... }, verification: { platform: 'android', productId } }`.
+  - 서비스 계정 미설정(`PlayBillingServiceAccountJson` 빈 값) → `503 BILLING_NOT_CONFIGURED` (**자동 승인 없음**).
+- **iOS** (`appleBilling.mjs`): 의존성 없는 ES256(P-256) JWT(`node:crypto` + `fetch`)로 App Store Server API
+  `GET /inApps/v1/transactions/{transactionId}` 를 조회하고(production → 404 면 sandbox 한 번 더), 응답 `signedTransactionInfo` JWS 를 검증합니다.
+  - JWS 검증: 헤더 `alg=ES256` · x5c 인증서 체인을 **Apple Root CA - G3**(루트 DER 핀 고정)까지 검증 · x5c leaf 공개키로 JWS 서명 검증.
+  - payload 검증: `bundleId === AppleBundleId` · `productId === 'pro_lifetime'` · `revocationDate` 없음 · `transactionId` 일치 · environment Production/Sandbox.
+    실패 코드 — `422 TRANSACTION_INVALID` · `422 PRODUCT_MISMATCH` · `422 TRANSACTION_REVOKED` · `422 TRANSACTION_NOT_FOUND` · `502 APPLE_API_ERROR`.
+  - 재사용 차단: `SHA-256(originalTransactionId)` → `pk = APPLE_TXN#<hash>`, `sk = PURCHASE` 조건부 쓰기 — 같은 계정 200 멱등 · 다른 계정 `409 PURCHASE_ALREADY_USED`.
+  - 클라이언트가 보낸 `signedTransactionInfo` 는 신뢰하지 않습니다(transactionId 힌트 용도만). 진위는 항상 App Store Server API 응답 JWS 로 판정합니다.
+  - 설정 미비(`AppleBillingEnabled=false` 또는 `AppleIssuerId`·`AppleKeyId`·`ApplePrivateKeyPem` 빈 값) → `503 BILLING_NOT_CONFIGURED` (**자동 승인 없음**).
+- 저장·로그에는 토큰/거래 해시 · HTTP 상태 · 오류 코드만 — 원본 purchaseToken · transactionId · JWS · 서비스 계정 JSON · Apple 개인키(.p8)는 남기지 않습니다.
+- 배포 파라미터:
+  - Android — `PlayBillingPackageName`(기본 `com.eunseon.boxingvr`) · `PlayBillingProductId`(기본 `pro_lifetime`) · `PlayBillingServiceAccountJson`(NoEcho)
+  - iOS — `AppleBillingEnabled`(기본 `false`) · `AppleBillingEnv`(기본 `production`) · `AppleBundleId`(기본 `com.eunseon.boxingvr`) · `AppleProductId`(기본 `pro_lifetime`) · `AppleAppId`(선택) · `AppleIssuerId` · `AppleKeyId` · `ApplePrivateKeyPem`(NoEcho)
+  - 콘솔 설정·테스트 절차는 [`play-billing-setup.md`](play-billing-setup.md).
 
 ---
 
