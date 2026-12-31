@@ -62,17 +62,17 @@ Parameters:
   ReceiptOcrProvider:
     Type: String
     Default: textract
-    AllowedValues: ['', textract, http]
-    Description: OK복싱 결제 영수증 OCR 어댑터 — 기본값 textract(Amazon Textract DetectDocumentText, 한국어 공식 지원 Category 3 · 1,000장 $1.50 · AnalyzeExpense 는 영어 전용이라 전환)라 추가 파라미터 없이도 영수증 인증이 동작한다. 템플릿이 UseTextractOcr 조건으로 textract:DetectDocumentText IAM 만 조건부 부여한다. '' 로 두면 /entitlement/receipt-verify 가 PROVIDER_NOT_CONFIGURED(503·자동 승인 없음). http=외부 비전 OCR API
+    AllowedValues: ['', textract, ocrspace, http]
+    Description: OK복싱 결제 영수증 OCR 어댑터 — 기본값 textract(Amazon Textract DetectDocumentText, 한국어 공식 지원 Category 3 · 1,000장 $1.50 · AnalyzeExpense 는 영어 전용이라 전환)라 추가 파라미터 없이도 영수증 인증이 동작한다. 템플릿이 UseTextractOcr 조건으로 textract:DetectDocumentText IAM 만 조건부 부여한다. '' 로 두면 /entitlement/receipt-verify 가 PROVIDER_NOT_CONFIGURED(503·자동 승인 없음). ocrspace=OCR.space Parse API(ReceiptOcrApiKey 필수 · 무료 키 이미지 1MB · Textract 를 못 쓰는 무료 요금제 계정용). http=외부 비전 OCR API
   ReceiptOcrApiUrl:
     Type: String
     Default: ''
-    Description: RECEIPT_OCR_PROVIDER=http 일 때 호출할 OCR API 주소 (POST { imageBase64, mimeType } → { merchant, approvedAt, amount })
+    Description: RECEIPT_OCR_PROVIDER=http 일 때 호출할 OCR API 주소 (POST { imageBase64, mimeType } → { merchant, approvedAt, amount }). ocrspace 는 비워 두면 https://api.ocr.space/parse/image (PRO 키면 PRO 엔드포인트 지정)
   ReceiptOcrApiKey:
     Type: String
     Default: ''
     NoEcho: true
-    Description: RECEIPT_OCR_PROVIDER=http 일 때 Authorization Bearer 로 보낼 API 키 — Lambda 서버에만 보관(앱 번들 금지)
+    Description: http 는 Authorization Bearer, ocrspace 는 apikey 헤더로 보낼 API 키 — Lambda 서버에만 보관(앱 번들 금지)
   ReceiptMerchantKeywords:
     Type: String
     Default: 'OK복싱,오케이복싱,OKBOXING,OK BOXING,오케이복심'

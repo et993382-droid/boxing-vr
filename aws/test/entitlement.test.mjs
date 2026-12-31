@@ -17,8 +17,12 @@ import {
 import {
   createHttpProvider,
   createNotConfiguredProvider,
+  createOcrSpaceProvider,
   createReceiptOcrProvider,
   createTextractProvider,
+  OCR_SPACE_DEFAULT_URL,
+  OCR_SPACE_FREE_MAX_BYTES,
+  parseReceiptText,
   parseTextractDocumentText,
 } from '../src/receiptOcr.mjs';
 import { createMemoryRepo, makeEvent } from './helpers.mjs';
@@ -1073,4 +1077,132 @@ test('http OCR adapter forwards optional phone/address/merchantNumber/rawText ev
   const checked = validateReceiptExtraction(out.extraction, { config: entitlementConfigFromEnv({}), nowMs: NOW });
   assert.equal(checked.ok, true);
   assert.equal(checked.value.matchedKeyword, '오케이복심');
+});
+
+// ---------------------------------------------------------------------------
+// OCR.space 어댑터 (RECEIPT_OCR_PROVIDER=ocrspace)
+// ---------------------------------------------------------------------------
+function ocrSpaceResponse(parsedText, extra = {}) {
+  return {
+    ParsedResults: [{ FileParseExitCode: 1, ParsedText: parsedText, ErrorMessage: '', ErrorDetails: '' }],
+    OCRExitCode: 1,
+    IsErroredOnProcessing: false,
+    ...extra,
+  };
+}
+
+test('parseReceiptText normalizes CRLF/tab table output and matches the Textract LINE parser', () => {
+  const tableText = REAL_RECEIPT_LINES.map((l) => l.replace(':', '\t:')).join('\t\r\n') + '\r\n';
+  const fromText = parseReceiptText(REAL_RECEIPT_LINES.join('\r\n'));
+  const fromTextract = parseTextractDocumentText(textractDoc(REAL_RECEIPT_LINES));
+  assert.deepEqual(fromText, fromTextract);
+  const fromTable = parseReceiptText(tableText);
+  assert.equal(fromTable.approvedAt, '2026-07-13');
+  assert.equal(fromTable.amount, '330,000원');
+  assert.equal(fromTable.phone, '02-816-1230');
+  assert.equal(fromTable.rawText.includes('\t'), false);
+  assert.deepEqual(parseReceiptText(''), { merchant: null, approvedAt: null, amount: null });
+  assert.deepEqual(parseReceiptText(null), { merchant: null, approvedAt: null, amount: null });
+});
+
+test('ocrspace adapter posts base64 image with apikey header and validates the real receipt', async () => {
+  const calls = [];
+  const provider = createOcrSpaceProvider({
+    apiKey: ' K-test-key ',
+    fetchImpl: async (url, init) => {
+      calls.push({ url, init });
+      return { ok: true, status: 200, json: async () => ocrSpaceResponse(REAL_RECEIPT_LINES.join('\t\r\n')) };
+    },
+  });
+  assert.equal(provider.name, 'ocrspace');
+  assert.equal(provider.isConfigured, true);
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+  const out = await provider.verify({ imageBytes: bytes, mimeType: 'image/jpeg' });
+  assert.equal(out.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, OCR_SPACE_DEFAULT_URL);
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.apikey, 'K-test-key');
+  assert.equal(calls[0].init.headers.Authorization, undefined);
+  const form = new URLSearchParams(calls[0].init.body);
+  assert.equal(form.get('base64Image'), `data:image/jpeg;base64,${Buffer.from(bytes).toString('base64')}`);
+  assert.equal(form.get('OCREngine'), '2');
+  assert.equal(form.get('isTable'), 'true');
+  assert.equal(form.get('apikey'), null);
+  assert.equal(out.extraction.merchant, '오케이복심');
+  assert.equal(out.extraction.merchantNumber, '99884271');
+  const checked = validateReceiptExtraction(out.extraction, { config: entitlementConfigFromEnv({}), nowMs: NOW });
+  assert.equal(checked.ok, true);
+  assert.equal(checked.value.amount, 330000);
+
+  // env 선택: RECEIPT_OCR_PROVIDER=ocrspace + 키 → ocrspace 어댑터, 키 없으면 미설정(503)
+  const fromEnv = createReceiptOcrProvider({ RECEIPT_OCR_PROVIDER: 'ocrspace', RECEIPT_OCR_API_KEY: 'K1' }, { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ocrSpaceResponse('합계 1원') }) });
+  assert.equal(fromEnv.name, 'ocrspace');
+  assert.equal(fromEnv.isConfigured, true);
+  const noKey = createReceiptOcrProvider({ RECEIPT_OCR_PROVIDER: 'ocrspace', RECEIPT_OCR_API_KEY: '' });
+  assert.equal(noKey.isConfigured, false);
+  assert.deepEqual(await noKey.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'PROVIDER_NOT_CONFIGURED' });
+  const { handler } = setup({ provider: noKey });
+  const res = await handler(makeEvent({ method: 'POST', path: '/entitlement/receipt-verify', sub: SUB_A, body: { imageBase64: JPEG_B64 } }));
+  assert.equal(res.statusCode, 503);
+  assert.equal(parse(res).error, 'PROVIDER_NOT_CONFIGURED');
+});
+
+test('ocrspace adapter uses a custom https endpoint only when given', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => { urls.push(url); return { ok: true, status: 200, json: async () => ocrSpaceResponse('합계 1,000원') }; };
+  await createOcrSpaceProvider({ apiKey: 'K', url: 'https://apipro1.ocr.space/parse/image', fetchImpl }).verify({ imageBytes: new Uint8Array([1]), mimeType: 'image/png' });
+  await createOcrSpaceProvider({ apiKey: 'K', url: 'http://insecure.example.com', fetchImpl }).verify({ imageBytes: new Uint8Array([1]), mimeType: 'image/png' });
+  assert.deepEqual(urls, ['https://apipro1.ocr.space/parse/image', OCR_SPACE_DEFAULT_URL]);
+});
+
+test('ocrspace adapter maps oversize images to IMAGE_TOO_LARGE (413) without calling the API', async () => {
+  let called = 0;
+  const provider = createOcrSpaceProvider({ apiKey: 'K', fetchImpl: async () => { called++; return { ok: true, status: 200, json: async () => ocrSpaceResponse('x') }; } });
+  const big = new Uint8Array(OCR_SPACE_FREE_MAX_BYTES + 1);
+  big.set([0xff, 0xd8, 0xff, 0xe0]);
+  assert.deepEqual(await provider.verify({ imageBytes: big, mimeType: 'image/jpeg' }), { ok: false, code: 'IMAGE_TOO_LARGE' });
+  assert.equal(called, 0);
+
+  // 서버가 크기 오류를 돌려줘도 IMAGE_TOO_LARGE
+  const sizeError = createOcrSpaceProvider({
+    apiKey: 'K',
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ IsErroredOnProcessing: true, OCRExitCode: 99, ErrorMessage: ['File failed validation. File size exceeds the maximum permissible file size limit of 1024 KB'] }) }),
+  });
+  assert.deepEqual(await sizeError.verify({ imageBytes: new Uint8Array([1]), mimeType: 'image/jpeg' }), { ok: false, code: 'IMAGE_TOO_LARGE' });
+
+  // 핸들러는 413 IMAGE_TOO_LARGE 로 응답한다
+  const { handler } = setup({ provider: makeProvider(VALID_EXTRACTION, { fail: 'IMAGE_TOO_LARGE' }) });
+  const res = await handler(makeEvent({ method: 'POST', path: '/entitlement/receipt-verify', sub: SUB_A, body: { imageBase64: JPEG_B64 } }));
+  assert.equal(res.statusCode, 413);
+  assert.equal(parse(res).error, 'IMAGE_TOO_LARGE');
+});
+
+test('ocrspace adapter maps HTTP/processing/network failures to PROVIDER_ERROR and empty text to UNREADABLE without logging content', async () => {
+  const logged = [];
+  const original = console.error;
+  console.error = (...args) => logged.push(JSON.stringify(args));
+  try {
+    const bytes = new Uint8Array([0xff, 0xd8, 0xff]);
+    const cases = [
+      async () => ({ ok: false, status: 403, json: async () => 'You may only perform this action upto maximum 180 number of times within 3600 seconds' }),
+      async () => ({ ok: true, status: 200, json: async () => ({ IsErroredOnProcessing: true, OCRExitCode: 4, ErrorMessage: ['Timed out waiting for results'] }) }),
+      async () => { throw Object.assign(new Error('aborted'), { name: 'TimeoutError' }); },
+      async () => ({ ok: true, status: 200, json: async () => 'not-json-object' }),
+    ];
+    for (const fetchImpl of cases) {
+      const provider = createOcrSpaceProvider({ apiKey: 'K-secret', fetchImpl });
+      assert.deepEqual(await provider.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'PROVIDER_ERROR' });
+    }
+    const empty = createOcrSpaceProvider({ apiKey: 'K', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ocrSpaceResponse('  \r\n ') }) });
+    assert.deepEqual(await empty.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'UNREADABLE' });
+    const failedPage = createOcrSpaceProvider({ apiKey: 'K', fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ParsedResults: [{ FileParseExitCode: -10, ParsedText: '상호:오케이복심' }], IsErroredOnProcessing: false }) }) });
+    assert.deepEqual(await failedPage.verify({ imageBytes: bytes, mimeType: 'image/jpeg' }), { ok: false, code: 'UNREADABLE' });
+  } finally {
+    console.error = original;
+  }
+  const all = logged.join('\n');
+  assert.equal(all.includes('K-secret'), false);
+  assert.equal(all.includes(Buffer.from([0xff, 0xd8, 0xff]).toString('base64')), false);
+  assert.equal(all.includes('Timed out waiting'), false);
 });

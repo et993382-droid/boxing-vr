@@ -539,6 +539,7 @@ export async function verifyReceipt(repo, sub, body, deps = {}) {
       const code = result?.code;
       if (code === 'PROVIDER_NOT_CONFIGURED') return fail(503, 'PROVIDER_NOT_CONFIGURED');
       if (code === 'UNREADABLE') return fail(422, 'RECEIPT_UNREADABLE');
+      if (code === 'IMAGE_TOO_LARGE') return fail(413, 'IMAGE_TOO_LARGE');
       return fail(502, 'PROVIDER_ERROR');
     }
 

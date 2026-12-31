@@ -129,6 +129,7 @@
 |---|---|---|
 | `textract` (템플릿 기본) | Amazon Textract `DetectDocumentText` — **한국어 공식 지원** (Category 3, 1,000장 $1.50). `Blocks` LINE 원문에서 `상호`/`가맹점명` · 거래일시 · 승인금액(`승인금액` > `합계` > `결제금액` > `총액` > `금액`, 없으면 가장 큰 원화 금액) + (읽힌 경우) 전화(`TEL`) · 주소 · 가맹점 번호(`가맹`) 추출 | IAM `textract:DetectDocumentText` (템플릿이 `UseTextractOcr` 조건으로 부여) · `@aws-sdk/client-textract` dependency · 영수증 1장당 과금 (`AnalyzeExpense` 는 영어 전용 · 1,000장 $10 이라 전환) |
 | `''` (명시적으로 끔) | PROVIDER_NOT_CONFIGURED (503) | — |
+| `ocrspace` | [OCR.space](https://ocr.space/ocrapi) Parse API (Engine 2 · 한국어 자동 인식 · `isTable=true` 줄 단위). 돌려받은 `ParsedText` 원문을 Textract 와 같은 줄 단위 추출기(`parseReceiptText`)로 분석한다. **Textract 를 쓸 수 없는 AWS 무료 요금제 계정용** | `RECEIPT_OCR_API_KEY` 필수(`apikey` 헤더) · (선택) `RECEIPT_OCR_API_URL` 로 PRO 엔드포인트. 무료 키는 이미지 **1MB** 제한 — 넘으면 호출하지 않고 413 `IMAGE_TOO_LARGE`. 호출 제한 초과(429)·시간 초과(20초)는 502 `PROVIDER_ERROR` |
 | `http` | 외부 AI/비전 OCR HTTP API `POST { imageBase64, mimeType }` → `{ merchant, approvedAt, amount, (선택) phone, address, merchantNumber, rawText }` | `RECEIPT_OCR_API_URL` · (선택) `RECEIPT_OCR_API_KEY` (Bearer) |
 
 ### 매장 매칭 규칙 — 상호가 흐려도 등록 매장 영수증임을 확인 (백엔드 동작은 리브랜딩 후에도 그대로)
@@ -159,9 +160,9 @@
 
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|
-| `ReceiptOcrProvider` | `textract` | `textract` \| `''` \| `http`. 기본값 `textract`(Textract `DetectDocumentText`)라 별도 지정 없이 영수증 인증이 동작한다(영수증 1장당 소액 과금 · IAM 은 조건부). `''` 이면 503 (앱은 친절한 "준비 중" 안내) |
+| `ReceiptOcrProvider` | `textract` | `textract` \| `ocrspace` \| `''` \| `http`. 기본값 `textract`(Textract `DetectDocumentText`)라 별도 지정 없이 영수증 인증이 동작한다(영수증 1장당 소액 과금 · IAM 은 조건부). `''` 이면 503 (앱은 친절한 "준비 중" 안내) |
 | `ReceiptOcrApiUrl` | `''` | `http` 공급자 URL |
-| `ReceiptOcrApiKey` | `''` | NoEcho. `http` 공급자 Bearer 키 (Lambda 서버에만) |
+| `ReceiptOcrApiKey` | `''` | NoEcho. `http` 공급자 Bearer 키 · `ocrspace` 공급자 `apikey` (Lambda 서버에만) |
 | `ReceiptMerchantKeywords` | `OK복싱,오케이복싱,OKBOXING,OK BOXING,오케이복심` | 상호 키워드(쉼표 구분, 백엔드 유지) — `오케이복심` 은 흐려진 오인식 상호 |
 | `ReceiptMerchantPhones` | `02-816-1230` | 매장 대표 전화번호(쉼표 구분, 구분자 무시) |
 | `ReceiptMerchantIds` | `99884271` | 매장 가맹점 번호(쉼표 구분) |

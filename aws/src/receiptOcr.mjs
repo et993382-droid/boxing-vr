@@ -13,12 +13,15 @@
  *   - 'textract' → Amazon Textract DetectDocumentText (Lambda IAM 의 textract:DetectDocumentText)
  *       · AWS 문서 기준 DetectDocumentText 는 한국어를 공식 지원(Category 3, 1,000장 $1.50)
  *       · AnalyzeExpense 는 영어 전용(Category 1, 1,000장 $10)이라 한국어 영수증을 못 읽어 전환했다
+ *   - 'ocrspace' → OCR.space Parse API (RECEIPT_OCR_API_KEY 필수 · 선택 RECEIPT_OCR_API_URL 로 PRO 엔드포인트)
+ *       · 글자 원문(ParsedText)만 받아 Textract 와 같은 줄 단위 추출기(parseReceiptText)로 힌트를 뽑는다
+ *       · 무료 키는 이미지 1MB 제한 — 넘으면 호출하지 않고 IMAGE_TOO_LARGE
  *   - 'http'     → 외부 AI/비전 OCR HTTP API (RECEIPT_OCR_API_URL + 선택 RECEIPT_OCR_API_KEY)
  *
  * 공급자 미연결 환경에서 "무조건 승인"으로 흘러가는 경로는 없다. 단위 테스트에서만 가짜 추출기를 주입한다.
  */
 
-export const RECEIPT_OCR_PROVIDER_NAMES = ['textract', 'http'];
+export const RECEIPT_OCR_PROVIDER_NAMES = ['textract', 'ocrspace', 'http'];
 export const PROVIDER_NOT_CONFIGURED = 'PROVIDER_NOT_CONFIGURED';
 
 /** OCR 원문(rawText) 최대 보관 길이 — 영수증 한 장 분량이면 충분하고, 과도한 페이로드를 막는다 */
@@ -71,6 +74,13 @@ export function collectTextractLines(blocks) {
 export function createReceiptOcrProvider(env = process.env, deps = {}) {
   const name = typeof env?.RECEIPT_OCR_PROVIDER === 'string' ? env.RECEIPT_OCR_PROVIDER.trim().toLowerCase() : '';
   if (name === 'textract') return createTextractProvider(deps);
+  if (name === 'ocrspace') {
+    return createOcrSpaceProvider({
+      apiKey: env.RECEIPT_OCR_API_KEY,
+      url: env.RECEIPT_OCR_API_URL,
+      fetchImpl: deps.fetchImpl,
+    });
+  }
   if (name === 'http') {
     return createHttpProvider({
       url: env.RECEIPT_OCR_API_URL,
@@ -277,7 +287,22 @@ function extractMerchantNumber(lines) {
  */
 export function parseTextractDocumentText(response) {
   const blocks = isObj(response) && Array.isArray(response.Blocks) ? response.Blocks : [];
-  const rawText = collectTextractLines(blocks);
+  return parseReceiptText(collectTextractLines(blocks));
+}
+
+/**
+ * 줄바꿈으로 구분된 영수증 OCR 원문에서 힌트를 뽑는다 (Textract · OCR.space 공통).
+ * 탭(표 형식 출력의 칸 구분)은 공백으로 바꾸고, 원문은 MAX_EVIDENCE_TEXT_CHARS 까지만 쓴다.
+ * @param {unknown} text
+ */
+export function parseReceiptText(text) {
+  const normalized = typeof text === 'string' ? text.replace(/\r\n?/g, '\n').replace(/\t+/g, ' ') : '';
+  const rawText = normalized
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, MAX_EVIDENCE_TEXT_CHARS);
   const lines = rawText
     ? rawText.split('\n').map((l) => l.trim()).filter(Boolean)
     : [];
@@ -344,6 +369,89 @@ export function createTextractProvider({ detectDocumentText } = {}) {
       if (!extraction.rawText) {
         return { ok: false, code: 'UNREADABLE' };
       }
+      return { ok: true, extraction };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// OCR.space Parse API — 글자 원문만 받아 parseReceiptText 로 힌트 추출
+// ---------------------------------------------------------------------------
+export const OCR_SPACE_DEFAULT_URL = 'https://api.ocr.space/parse/image';
+/** OCR.space 무료 키의 이미지 크기 한도(1MB). 넘으면 호출하지 않는다. */
+export const OCR_SPACE_FREE_MAX_BYTES = 1024 * 1024;
+/** Lambda Timeout(29s) 안에서 끝나도록 OCR.space 응답을 기다리는 최대 시간 */
+export const OCR_SPACE_TIMEOUT_MS = 20_000;
+
+function isOcrSpaceSizeError(data) {
+  const messages = [data?.ErrorMessage, data?.ErrorDetails]
+    .flat()
+    .filter((m) => typeof m === 'string')
+    .join(' ')
+    .toLowerCase();
+  return messages.includes('file size') || messages.includes('maximum permissible');
+}
+
+/**
+ * OCR.space 어댑터.
+ * 요청: POST <url> (application/x-www-form-urlencoded) · 헤더 apikey
+ *       base64Image=data:<mime>;base64,... · OCREngine=2(한국어 자동 인식) · isTable=true(줄 단위) · scale · detectOrientation
+ * 응답: { ParsedResults: [{ FileParseExitCode, ParsedText }], IsErroredOnProcessing, OCRExitCode, ErrorMessage }
+ * 로그에는 종료 코드·HTTP 상태만 남긴다(원문·이미지·키 금지).
+ */
+export function createOcrSpaceProvider({ apiKey, url, maxBytes, timeoutMs, fetchImpl } = {}) {
+  const key = typeof apiKey === 'string' ? apiKey.trim() : '';
+  const customUrl = typeof url === 'string' ? url.trim() : '';
+  const endpoint = /^https:\/\/[^\s]+$/i.test(customUrl) ? customUrl : OCR_SPACE_DEFAULT_URL;
+  const limit = typeof maxBytes === 'number' && maxBytes > 0 ? maxBytes : OCR_SPACE_FREE_MAX_BYTES;
+  const waitMs = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : OCR_SPACE_TIMEOUT_MS;
+  const fetchFn = typeof fetchImpl === 'function' ? fetchImpl : (input, init) => fetch(input, init);
+  return {
+    name: 'ocrspace',
+    isConfigured: key.length > 0,
+    async verify({ imageBytes, mimeType }) {
+      if (!key) return { ok: false, code: PROVIDER_NOT_CONFIGURED };
+      const size = imageBytes?.byteLength ?? imageBytes?.length ?? 0;
+      if (size > limit) return { ok: false, code: 'IMAGE_TOO_LARGE' };
+      const mime = typeof mimeType === 'string' && /^image\/[a-z0-9.+-]+$/i.test(mimeType) ? mimeType : 'image/jpeg';
+      const form = new URLSearchParams({
+        base64Image: `data:${mime};base64,${Buffer.from(imageBytes).toString('base64')}`,
+        OCREngine: '2',
+        isTable: 'true',
+        scale: 'true',
+        detectOrientation: 'true',
+      });
+      let data;
+      try {
+        const res = await fetchFn(endpoint, {
+          method: 'POST',
+          headers: { apikey: key, 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: form.toString(),
+          signal: AbortSignal.timeout(waitMs),
+        });
+        const status = typeof res?.status === 'number' ? res.status : 0;
+        if (!(res?.ok === true || (status >= 200 && status < 300))) {
+          console.error('[receiptOcr] ocrspace http error', { httpStatusCode: status });
+          return { ok: false, code: 'PROVIDER_ERROR' };
+        }
+        data = await res.json();
+      } catch (err) {
+        console.error('[receiptOcr] ocrspace request failed', { name: err?.name ?? 'Error' });
+        return { ok: false, code: 'PROVIDER_ERROR' };
+      }
+      if (!isObj(data)) return { ok: false, code: 'PROVIDER_ERROR' };
+      if (data.IsErroredOnProcessing === true) {
+        if (isOcrSpaceSizeError(data)) return { ok: false, code: 'IMAGE_TOO_LARGE' };
+        console.error('[receiptOcr] ocrspace processing error', { ocrExitCode: data.OCRExitCode ?? null });
+        return { ok: false, code: 'PROVIDER_ERROR' };
+      }
+      const results = Array.isArray(data.ParsedResults) ? data.ParsedResults : [];
+      const text = results
+        .filter((r) => isObj(r) && Number(r.FileParseExitCode) === 1 && typeof r.ParsedText === 'string')
+        .map((r) => r.ParsedText)
+        .join('\n');
+      const extraction = parseReceiptText(text);
+      if (!extraction.rawText) return { ok: false, code: 'UNREADABLE' };
       return { ok: true, extraction };
     },
   };
