@@ -27,7 +27,25 @@ export const ENTITLEMENT_SOURCES = ['none', 'receipt', 'purchase'];
 export const DEFAULT_PRO_PRICE_KRW = 4900;
 export const DEFAULT_MAX_AGE_DAYS = 365;
 export const DEFAULT_MIN_AMOUNT_KRW = 0;
-export const DEFAULT_MERCHANT_KEYWORDS = ['OK복싱', '오케이복싱', 'OKBOXING', 'OK BOXING'];
+/**
+ * 상호 키워드 — OK복싱 상도점 실물(열전사) 영수증은 흐려짐으로 `오케이복싱` 이 `오케이복심` 처럼 찍힌다.
+ * 이런 오인식 상호도 키워드로 인정한다.
+ */
+export const DEFAULT_MERCHANT_KEYWORDS = ['OK복싱', '오케이복싱', 'OKBOXING', 'OK BOXING', '오케이복심'];
+/**
+ * 상호가 잘못 읽혀도 OK복싱 상도점 영수증임을 확인하는 매장 고유 식별자(모두 OR 조건).
+ *   - 전화번호 : 02-816-1230 (하이픈·공백·점 무시 → 028161230)
+ *   - 가맹점 번호 : 99884271 (영수증 `가맹:99884271`)
+ *   - 도로명 주소 : 양녕로 257 (상도1동, 공백 무시 → 양녕로257)
+ * `서울` · `동작구` 같은 도시/지역명만으로는 통과하지 않는다(오탐 방지).
+ */
+export const DEFAULT_MERCHANT_PHONES = ['02-816-1230'];
+export const DEFAULT_MERCHANT_IDS = ['99884271'];
+export const DEFAULT_MERCHANT_ADDRESSES = ['양녕로 257'];
+/** OCR 원문에서 매장 식별자를 찾을 때 읽는 최대 길이 */
+export const MAX_RECEIPT_SEARCH_TEXT_CHARS = 8192;
+/** 상호·주소·전화·가맹점 번호·OCR 원문을 합쳐 매칭에 쓰는 필드 목록 */
+const RECEIPT_EVIDENCE_FIELDS = ['merchant', 'address', 'phone', 'merchantNumber', 'rawText'];
 
 /** DynamoDB 아이템 키 — ENTiTLEMENT 는 USER#<sub> 아래, 영수증 해시는 전역(RECEIPT_HASH#<hash>) */
 export const ENTITLEMENT_SK = 'ENTITLEMENT';
@@ -66,21 +84,33 @@ function parseNonNegInt(value, fallback) {
   return Math.trunc(n);
 }
 
-/** 환경변수에서 엔타이틀먼트 설정을 읽는다 (가격·키워드·유효기간 모두 배포 파라미터로 조절 가능) */
+/** 콤마 구분 환경변수 → 문자열 배열 (빈 값은 버린다) */
+function parseCsvList(value) {
+  if (typeof value !== 'string') return [];
+  return value
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** 콤마로 받은 식별자 목록 — 비어 있으면 코드 기본값을 쓴다 */
+function identifiersOrDefaults(list, defaults) {
+  return list.length > 0 ? list : [...defaults];
+}
+
+/** 환경변수에서 엔타이틀먼트 설정을 읽는다 (가격·키워드·식별자·유효기간 모두 배포 파라미터로 조절 가능) */
 export function entitlementConfigFromEnv(env = process.env) {
   const priceKrw = parseNonNegInt(env?.PRO_LIFETIME_PRICE_KRW, DEFAULT_PRO_PRICE_KRW);
   const maxAgeDaysRaw = parseNonNegInt(env?.RECEIPT_MAX_AGE_DAYS, DEFAULT_MAX_AGE_DAYS);
   const minAmountKrw = parseNonNegInt(env?.RECEIPT_MIN_AMOUNT_KRW, DEFAULT_MIN_AMOUNT_KRW);
-  const rawKeywords = typeof env?.RECEIPT_MERCHANT_KEYWORDS === 'string' ? env.RECEIPT_MERCHANT_KEYWORDS : '';
-  const merchantKeywords = rawKeywords
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
   return {
     priceKrw: priceKrw > 0 ? priceKrw : DEFAULT_PRO_PRICE_KRW,
     maxAgeDays: maxAgeDaysRaw > 0 ? maxAgeDaysRaw : DEFAULT_MAX_AGE_DAYS,
     minAmountKrw,
-    merchantKeywords: merchantKeywords.length > 0 ? merchantKeywords : [...DEFAULT_MERCHANT_KEYWORDS],
+    merchantKeywords: identifiersOrDefaults(parseCsvList(env?.RECEIPT_MERCHANT_KEYWORDS), DEFAULT_MERCHANT_KEYWORDS),
+    merchantPhones: identifiersOrDefaults(parseCsvList(env?.RECEIPT_MERCHANT_PHONES), DEFAULT_MERCHANT_PHONES),
+    merchantIds: identifiersOrDefaults(parseCsvList(env?.RECEIPT_MERCHANT_IDS), DEFAULT_MERCHANT_IDS),
+    merchantAddresses: identifiersOrDefaults(parseCsvList(env?.RECEIPT_MERCHANT_ADDRESSES), DEFAULT_MERCHANT_ADDRESSES),
   };
 }
 
@@ -104,6 +134,115 @@ export function matchMerchantKeyword(merchant, keywords = DEFAULT_MERCHANT_KEYWO
   for (const keyword of keywords) {
     const k = normalizeMerchant(keyword);
     if (k && norm.includes(k)) return keyword;
+  }
+  return null;
+}
+
+/** 텍스트에서 공백·문장부호만 제거(소문자) — 주소·식별자 부분 문자열 비교용 */
+function stripTextNoise(value) {
+  if (typeof value !== 'string') return '';
+  return value.normalize('NFKC').toLowerCase().replace(/[\s\-_.,:;·'"`~!@#$%^&*()[\]{}<>/\\|+]/g, '');
+}
+
+/**
+ * 숫자 사이의 구분자(가로 공백·하이픈·괄호·점)만 제거 — '02-816-1230' · '02 816 1230' → '028161230'.
+ * 줄바꿈은 남긴다 — OCR 줄마다 다른 숫자(전화번호와 가맹점 번호)가 한 덩어리로 붙지 않게 하기 위함이다.
+ */
+export function compactDigitSeparators(value) {
+  if (typeof value !== 'string') return '';
+  return value.normalize('NFKC').replace(/(?<=\d)(?:[^\S\r\n]|[-().])+(?=\d)/g, '');
+}
+
+/** 전화번호·가맹점 번호처럼 숫자열인 식별자가 텍스트 안에 독립된 숫자 토큰으로 있는지 */
+function containsDigitToken(compactedText, value) {
+  const digits = typeof value === 'string' || typeof value === 'number' ? String(value).replace(/\D/g, '') : '';
+  if (digits.length < 7) return false;
+  return new RegExp(`(?:^|\\D)${digits}(?:\\D|$)`).test(compactedText);
+}
+
+/**
+ * 숫자 토큰을 찾을 텍스트 뷰 두 가지:
+ *   1) 하이픈·괄호·점만 지운 뷰('TEL:02-816-1230 99884271' 에서 두 번호가 안 붙는다)
+ *   2) 숫자 사이 가로 공백까지 지운 뷰('02 816 1230' · '02 - 816 - 1230' 대응)
+ */
+function digitTokenViews(text) {
+  const nfkc = text.normalize('NFKC');
+  const separated = nfkc.replace(/[-().\u3000]/g, '');
+  const compacted = compactDigitSeparators(nfkc);
+  return separated === compacted ? [separated] : [separated, compacted];
+}
+
+function containsDigitTokenInAnyView(views, value) {
+  return views.some((view) => containsDigitToken(view, value));
+}
+
+/** 주소 키가 텍스트 안에 있는지 — 숫자로 끝나거나 시작하는 키는 붙은 다른 숫자(예: 2570)에 걸리지 않게 경계를 본다 */
+function containsAddressKey(plainText, key) {
+  if (!key || key.length < 4) return false;
+  const keyStartsWithDigit = /^\d/.test(key);
+  const keyEndsWithDigit = /\d$/.test(key);
+  let from = 0;
+  for (;;) {
+    const idx = plainText.indexOf(key, from);
+    if (idx < 0) return false;
+    const before = idx > 0 ? plainText[idx - 1] : '';
+    const after = idx + key.length < plainText.length ? plainText[idx + key.length] : '';
+    const joinedBefore = keyStartsWithDigit && /\d/.test(before);
+    const joinedAfter = keyEndsWithDigit && /\d/.test(after);
+    if (!joinedBefore && !joinedAfter) return true;
+    from = idx + 1;
+  }
+}
+
+/**
+ * OCR 추출값에서 매칭에 쓸 텍스트를 합친다. 상호가 잘못 읽혔거나 비어도
+ * 전화·주소·가맹점 번호·원문에 있는 단서를 놓치지 않기 위함이다. 원문 길이는 상한을 둔다.
+ */
+export function receiptSearchText(extraction) {
+  if (!isObj(extraction)) return '';
+  const parts = [];
+  for (const field of RECEIPT_EVIDENCE_FIELDS) {
+    const value = extraction[field];
+    if (typeof value === 'string' && value.trim()) parts.push(value.trim());
+  }
+  const joined = parts.join('\n');
+  return joined.length > MAX_RECEIPT_SEARCH_TEXT_CHARS ? joined.slice(0, MAX_RECEIPT_SEARCH_TEXT_CHARS) : joined;
+}
+
+/**
+ * OK복싱 상도점 영수증인지 매장 고유 식별자로 판별한다(OR 조건).
+ *   1) 상호 키워드 일치 (OK복싱 · 오케이복싱 · OKBOXING · OK BOXING · 오케이복심)
+ *   2) 전화번호 일치 (02-816-1230 — 하이픈/공백/점 무시)
+ *   3) 가맹점 번호 일치 (99884271)
+ *   4) 도로명 주소 일치 (양녕로 257 — 공백 무시)
+ * `서울` · `동작구` 같은 지역명만으로는 일치하지 않는다.
+ * @returns {{ matchedBy: 'keyword' | 'phone' | 'merchant_id' | 'address', matchedValue: string } | null}
+ */
+export function matchReceiptMerchant(extraction, config = {}) {
+  const text = receiptSearchText(extraction);
+  if (!text) return null;
+
+  const keywords = Array.isArray(config?.merchantKeywords) && config.merchantKeywords.length > 0
+    ? config.merchantKeywords
+    : DEFAULT_MERCHANT_KEYWORDS;
+  const keyword = matchMerchantKeyword(text, keywords);
+  if (keyword) return { matchedBy: 'keyword', matchedValue: keyword };
+
+  const digitViews = digitTokenViews(text);
+  const phones = Array.isArray(config?.merchantPhones) ? config.merchantPhones : DEFAULT_MERCHANT_PHONES;
+  for (const phone of phones) {
+    if (containsDigitTokenInAnyView(digitViews, phone)) return { matchedBy: 'phone', matchedValue: String(phone).trim() };
+  }
+  const merchantIds = Array.isArray(config?.merchantIds) ? config.merchantIds : DEFAULT_MERCHANT_IDS;
+  for (const id of merchantIds) {
+    if (containsDigitTokenInAnyView(digitViews, id)) return { matchedBy: 'merchant_id', matchedValue: String(id).trim() };
+  }
+  const addresses = Array.isArray(config?.merchantAddresses) ? config.merchantAddresses : DEFAULT_MERCHANT_ADDRESSES;
+  const plain = stripTextNoise(text);
+  for (const address of addresses) {
+    if (containsAddressKey(plain, stripTextNoise(String(address)))) {
+      return { matchedBy: 'address', matchedValue: String(address).trim() };
+    }
   }
   return null;
 }
@@ -208,16 +347,16 @@ export function receiptAgeDays(approvedAt, nowMs) {
 }
 
 /**
- * OCR 추출값 검증 — 가맹점 키워드 · 결제일 범위(최근 maxAgeDays일) · 승인금액.
- * @returns {{ ok: true, value: { merchant: string, matchedKeyword: string, approvedAt: string, amount: number, hash: string } } | { ok: false, code: string }}
+ * OCR 추출값 검증 — OK복싱 상도점 매장 식별자(상호 키워드 또는 전화·가맹점 번호·도로명 주소) · 결제일 범위(최근 maxAgeDays일) · 승인금액.
+ * @returns {{ ok: true, value: { merchant: string, matchedKeyword: string | null, matchedBy: string, matchedValue: string, approvedAt: string, amount: number, hash: string } } | { ok: false, code: string }}
  */
 export function validateReceiptExtraction(extraction, { config = entitlementConfigFromEnv(), nowMs = Date.now() } = {}) {
   if (!isObj(extraction)) return { ok: false, code: 'RECEIPT_UNREADABLE' };
 
-  const rawMerchant = typeof extraction.merchant === 'string' ? extraction.merchant.trim() : '';
-  if (!rawMerchant) return { ok: false, code: 'RECEIPT_UNREADABLE' };
-  const matchedKeyword = matchMerchantKeyword(rawMerchant, config.merchantKeywords);
-  if (!matchedKeyword) return { ok: false, code: 'RECEIPT_MERCHANT_MISMATCH' };
+  const searchText = receiptSearchText(extraction);
+  if (!searchText) return { ok: false, code: 'RECEIPT_UNREADABLE' };
+  const match = matchReceiptMerchant(extraction, config);
+  if (!match) return { ok: false, code: 'RECEIPT_MERCHANT_MISMATCH' };
 
   const approvedAt = normalizeApprovedAt(extraction.approvedAt);
   if (!approvedAt) return { ok: false, code: 'RECEIPT_UNREADABLE' };
@@ -231,9 +370,15 @@ export function validateReceiptExtraction(extraction, { config = entitlementConf
     return { ok: false, code: 'RECEIPT_AMOUNT_INVALID' };
   }
 
-  const merchant = normalizeMerchant(rawMerchant);
+  // 해시 키로 쓸 정규화 가맹점값 — 상호가 안 읽혔으면 일치한 매장 식별자를 대신 쓴다
+  const rawMerchant = typeof extraction.merchant === 'string' ? extraction.merchant.trim() : '';
+  const merchant = normalizeMerchant(rawMerchant) || `${match.matchedBy}:${normalizeMerchant(match.matchedValue)}`;
   const hash = computeReceiptHash({ merchant, approvedAt, amount });
-  return { ok: true, value: { merchant, matchedKeyword, approvedAt, amount, hash } };
+  const matchedKeyword = match.matchedBy === 'keyword' ? match.matchedValue : null;
+  return {
+    ok: true,
+    value: { merchant, matchedKeyword, matchedBy: match.matchedBy, matchedValue: match.matchedValue, approvedAt, amount, hash },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -399,7 +544,7 @@ export async function verifyReceipt(repo, sub, body, deps = {}) {
 
     const checked = validateReceiptExtraction(result.extraction, { config, nowMs: now });
     if (!checked.ok) return fail(422, checked.code);
-    const { matchedKeyword, approvedAt, amount, hash } = checked.value;
+    const { matchedValue, approvedAt, amount, hash } = checked.value;
 
     // 동일 영수증 중복 인증 차단 — 해시 항목을 조건부 쓰기(attribute_not_exists)로 원자적으로 선점한다.
     // 저장되는 것은 해시와 생성 시각뿐: 이미지·가맹점명·금액·결제일시 원문은 남지 않는다.
@@ -416,7 +561,8 @@ export async function verifyReceipt(repo, sub, body, deps = {}) {
     }
 
     const current = await getEntitlement(repo, sub, { config });
-    const verification = { merchant: matchedKeyword, approvedAt, amountKrw: amount };
+    // matchedValue = 일치한 키워드(OK복싱 등) 또는 일치한 매장 식별자(전화번호·가맹점 번호·주소)
+    const verification = { merchant: matchedValue, approvedAt, amountKrw: amount };
     if (current.tier === 'pro_lifetime') {
       // 이미 평생 소장이면 등급을 낮추지 않는다
       return { status: 200, body: { ok: true, entitlement: current, verification } };

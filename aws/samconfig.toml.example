@@ -29,6 +29,8 @@ parameter_overrides = "Stage=\"dev\" EnableGoogle=\"false\" EnableKakao=\"false\
 # confirm_changeset = true
 # parameter_overrides = "Stage=\"prod\" EnableGoogle=\"true\" EnableKakao=\"true\""
 
-# 엔타이틀먼트(회원 영수증 AI 인증) — 기본은 OCR 미연결(PROVIDER_NOT_CONFIGURED · 자동 승인 없음).
-# 실연동 시: ReceiptOcrProvider="textract" (또는 "http" + ReceiptOcrApiUrl · ReceiptOcrApiKey=<--guided 입력>)
-# 예) parameter_overrides = "Stage=\"prod\" EnableGoogle=\"true\" ReceiptOcrProvider=\"textract\" ReceiptMerchantKeywords=\"OK복싱,오케이복싱,OKBOXING\""
+# 엔타이틀먼트(회원 영수증 AI 인증) — 템플릿 기본값이 ReceiptOcrProvider="textract" 라 별도 지정 없이도 동작한다.
+#   · Textract 호출은 영수증 1장당 과금(소액, AnalyzeExpense 1페이지)이며 템플릿이 textract:AnalyzeExpense IAM 만 조건부 부여한다.
+#   · OCR 을 꺼 두려면 ReceiptOcrProvider="" (PROVIDER_NOT_CONFIGURED · 자동 승인 없음). 외부 OCR 은 ReceiptOcrProvider="http" + ReceiptOcrApiUrl · ReceiptOcrApiKey=<--guided 입력>
+#   · 매장 매칭 기본값: 키워드 OK복싱,오케이복싱,OKBOXING,OK BOXING,오케이복심 · 전화 02-816-1230 · 가맹점 번호 99884271 · 주소 양녕로 257
+# 예) parameter_overrides = "Stage=\"prod\" EnableGoogle=\"true\" ReceiptOcrProvider=\"textract\""

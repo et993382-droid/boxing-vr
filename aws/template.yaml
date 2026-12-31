@@ -61,9 +61,9 @@ Parameters:
     Description: Cognito Hosted UI 도메인 접두사(전 세계 유일). 비워 두면 okboxing-<계정ID>-<Stage> 로 자동 생성
   ReceiptOcrProvider:
     Type: String
-    Default: ''
+    Default: textract
     AllowedValues: ['', textract, http]
-    Description: OK복싱 결제 영수증 OCR 어댑터 — 비어 있으면 /entitlement/receipt-verify 가 PROVIDER_NOT_CONFIGURED 를 반환한다(자동 승인 없음). textract=Amazon Textract AnalyzeExpense · http=외부 비전 OCR API
+    Description: OK복싱 결제 영수증 OCR 어댑터 — 기본값 textract(Amazon Textract AnalyzeExpense, 호출 1건=영수증 1장 단위 과금·소액)라 추가 파라미터 없이도 영수증 인증이 동작한다. 템플릿이 UseTextractOcr 조건으로 textract:AnalyzeExpense IAM 만 조건부 부여한다. '' 로 두면 /entitlement/receipt-verify 가 PROVIDER_NOT_CONFIGURED(503·자동 승인 없음). http=외부 비전 OCR API
   ReceiptOcrApiUrl:
     Type: String
     Default: ''
@@ -75,8 +75,20 @@ Parameters:
     Description: RECEIPT_OCR_PROVIDER=http 일 때 Authorization Bearer 로 보낼 API 키 — Lambda 서버에만 보관(앱 번들 금지)
   ReceiptMerchantKeywords:
     Type: String
-    Default: 'OK복싱,오케이복싱,OKBOXING,OK BOXING'
-    Description: 영수증 가맹점명에서 찾을 OK복싱 키워드 목록(쉼표 구분)
+    Default: 'OK복싱,오케이복싱,OKBOXING,OK BOXING,오케이복심'
+    Description: 영수증 상호에서 찾을 OK복싱 키워드 목록(쉼표 구분) — 열전사 흐려짐으로 '오케이복심'처럼 찍힌 오인식 상호 포함
+  ReceiptMerchantPhones:
+    Type: String
+    Default: '02-816-1230'
+    Description: OK복싱 상도점 매장 고유 식별자 — 대표 전화번호(쉼표 구분, 하이픈·공백·점 무시). 상호가 잘못 읽혀도 일치하면 OK복싱 영수증으로 인정
+  ReceiptMerchantIds:
+    Type: String
+    Default: '99884271'
+    Description: OK복싱 상도점 매장 고유 식별자 — 영수증 가맹점 번호(쉼표 구분). 일치하면 OK복싱 영수증으로 인정
+  ReceiptMerchantAddresses:
+    Type: String
+    Default: '양녕로 257'
+    Description: OK복싱 상도점 매장 고유 식별자 — 도로명 주소 키(쉼표 구분, 공백 무시). '서울'·'동작구' 같은 지역명만으로는 통과하지 않는다(오탐 방지). 일치하면 OK복싱 영수증으로 인정
   ReceiptMaxAgeDays:
     Type: Number
     Default: 365
@@ -341,6 +353,9 @@ Resources:
           RECEIPT_OCR_API_URL: !Ref ReceiptOcrApiUrl
           RECEIPT_OCR_API_KEY: !Ref ReceiptOcrApiKey
           RECEIPT_MERCHANT_KEYWORDS: !Ref ReceiptMerchantKeywords
+          RECEIPT_MERCHANT_PHONES: !Ref ReceiptMerchantPhones
+          RECEIPT_MERCHANT_IDS: !Ref ReceiptMerchantIds
+          RECEIPT_MERCHANT_ADDRESSES: !Ref ReceiptMerchantAddresses
           RECEIPT_MAX_AGE_DAYS: !Ref ReceiptMaxAgeDays
           RECEIPT_MIN_AMOUNT_KRW: !Ref ReceiptMinAmountKrw
           PRO_LIFETIME_PRICE_KRW: !Ref ProLifetimePriceKrw
