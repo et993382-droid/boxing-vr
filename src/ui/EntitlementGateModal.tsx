@@ -1,10 +1,10 @@
 /**
- * 로그인 유도 · Pro(₩4,900 평생 소장) · OK복싱 회원 영수증 인증 모달.
+ * 로그인 유도 · Pro(₩4,900 평생 소장) · 제휴 체육관 회원 영수증 인증 모달.
  *
  * - 'login'  : 비로그인 사용자가 기록 저장 배너나 잠긴 기능을 눌렀을 때 소셜 로그인(Google·카카오·네이버) 유도
  * - 'pro'    : 로그인(free) 사용자가 암기 드릴/Pro 메뉴에 닿았을 때 — ₩4,900 · 1회 결제 평생 소장
- *              + "OK복싱 회원이신가요? 영수증으로 무료 해금" 경로
- * - 'receipt': OK복싱 결제 영수증 AI 인증 — 리뷰 작성 조건 없음 · 체육관 회원 자격 확인용
+ *              + "제휴 체육관 회원이신가요? 영수증으로 무료 해금" 경로
+ * - 'receipt': 제휴 체육관 결제 영수증 AI 인증 — 리뷰 작성 조건 없음 · 회원 자격 확인용
  *              카드번호·개인정보는 가리고 찍어도 되고, 사진은 확인 즉시 폐기(저장 없음)
  *
  * 스토어 결제는 아직 실연동 전이라 어떤 경우에도 여기서 결제 승인(pro_lifetime)을 만들지 않는다.
@@ -198,7 +198,7 @@ export function EntitlementGateModal({
     }
     return (
       <>
-        <Text style={styles.kicker}>OK복싱 PRO</Text>
+        <Text style={styles.kicker}>원투레이너 PRO</Text>
         <Text style={styles.title}>{PRO_GATE_COPY.title}</Text>
         <View style={styles.priceRow}>
           <Text style={styles.price}>{formatKrw(status.priceKrw)}</Text>
@@ -261,7 +261,7 @@ export function EntitlementGateModal({
 
     return (
       <>
-        <Text style={styles.kicker}>OK복싱 회원</Text>
+        <Text style={styles.kicker}>제휴 체육관 회원</Text>
         <Text style={styles.title}>{RECEIPT_VERIFY_COPY.title}</Text>
         <Text style={styles.desc}>{RECEIPT_VERIFY_COPY.subtitle}</Text>
 
@@ -329,7 +329,7 @@ export function EntitlementGateModal({
                   : receiptState.code === 'PROVIDER_NOT_CONFIGURED'
                     ? '영수증 자동 확인 준비 중'
                     : receiptState.code === 'RECEIPT_MERCHANT_MISMATCH'
-                      ? 'OK복싱 영수증이 아니에요'
+                      ? '제휴 체육관 영수증이 아니에요'
                       : '영수증을 확인하지 못했어요'}
               </Text>
             </View>
@@ -367,7 +367,7 @@ export function EntitlementGateModal({
         <View style={styles.sheet}>
           <View style={styles.sheetHead}>
             <Text style={styles.sheetHeadText}>
-              {mode === 'login' ? '로그인' : mode === 'pro' ? 'OK복싱 Pro' : '회원 영수증 인증'}
+              {mode === 'login' ? '로그인' : mode === 'pro' ? '원투레이너 Pro' : '회원 영수증 인증'}
             </Text>
             <Pressable
               onPress={onClose}

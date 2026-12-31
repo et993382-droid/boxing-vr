@@ -1,9 +1,10 @@
-# OK복싱 트레이너 — 엔타이틀먼트(맛보기 · 회원 영수증 인증 · ₩4,900 평생 소장) 가이드
+# 원투레이너 — 엔타이틀먼트(맛보기 · 회원 영수증 인증 · ₩4,900 평생 소장) 가이드
 
-이 문서는 ① 비로그인 맛보기 → 클라우드 저장 로그인 유도, ② **OK복싱 결제 영수증 AI 인증(무료 해금)**,
+이 문서는 ① 비로그인 맛보기 → 클라우드 저장 로그인 유도, ② **제휴 체육관 결제 영수증 AI 인증(무료 해금)**,
 ③ **외부 유저 ₩4,900 1회 결제 평생 소장 게이트**의 정책·API·배포 설정을 정리합니다.
 
-> **리뷰 작성 조건 없음.** 영수증 인증은 오직 **OK복싱 체육관 결제 영수증으로 회원 자격을 확인**하는 용도입니다.
+> **리뷰 작성 조건 없음.** 영수증 인증은 오직 **제휴 체육관 결제 영수증으로 회원 자격을 확인**하는 용도입니다.
+> 리브랜딩(PR #21) 이후 앱 UI 문구는 특정 상호를 노출하지 않는 **"제휴 체육관"** 중립 표현을 쓴다. 백엔드 `aws/src/entitlement.mjs` 의 OCR 매칭 키워드·매장 식별자는 기존 배포·실물 영수증 호환을 위해 **그대로 유지**한다(4장).
 > 리뷰를 작성해야 무료가 되는 조건은 코드·문구·정책 어디에도 없습니다.
 
 ---
@@ -13,7 +14,7 @@
 | tier | 이름 | 해금 방법 | 앱에서 열리는 기능 |
 |---|---|---|---|
 | `free` | 무료 이용 | 소셜 로그인만 | 기본 루틴·가이드 드릴·자율 쉐도우·기록/클라우드 저장 |
-| `member_receipt` | OK복싱 회원 | OK복싱 결제 영수증 AI 인증 (무료) | 위 + **암기 드릴 4종**(Pro) |
+| `member_receipt` | 제휴 체육관 회원 | 제휴 체육관 결제 영수증 AI 인증 (무료) | 위 + **암기 드릴 4종**(Pro) |
 | `pro_lifetime` | 평생 소장 | 외부 유저 1회 결제 `₩4,900` (평생) | 위 + 암기 드릴 4종(Pro) |
 
 무료/유료 경계는 `src/core/entitlement.ts` 한 곳에서만 정의합니다.
@@ -93,7 +94,7 @@
 | 409 | `DUPLICATE_RECEIPT` | 이미 인증에 사용한 영수증 (다른 계정 포함) |
 | 413 | `IMAGE_TOO_LARGE` | 이미지가 4MB 초과 |
 | 415 | `UNSUPPORTED_IMAGE` | JPG/PNG/WEBP 가 아님 |
-| 422 | `RECEIPT_MERCHANT_MISMATCH` | OK복싱 상도점 매장 식별자 불일치 — 상호 키워드·전화번호·가맹점 번호·도로명 주소 어느 것도 일치하지 않음 |
+| 422 | `RECEIPT_MERCHANT_MISMATCH` | 등록된 매장(제휴 체육관) 식별자 불일치 — 상호 키워드·전화번호·가맹점 번호·도로명 주소 어느 것도 일치하지 않음 (앱 표시 문구는 "제휴 체육관 가맹점 영수증이 아니에요") |
 | 422 | `RECEIPT_DATE_OUT_OF_RANGE` | 결제일이 허용 기간(기본 365일) 밖이거나 미래 |
 | 422 | `RECEIPT_AMOUNT_INVALID` | 승인금액을 읽을 수 없음 / 최소 금액 미달 |
 | 422 | `RECEIPT_UNREADABLE` | 가맹점명·결제일을 읽지 못함 |
@@ -130,14 +131,14 @@
 | `''` (명시적으로 끔) | PROVIDER_NOT_CONFIGURED (503) | — |
 | `http` | 외부 AI/비전 OCR HTTP API `POST { imageBase64, mimeType }` → `{ merchant, approvedAt, amount, (선택) phone, address, merchantNumber, rawText }` | `RECEIPT_OCR_API_URL` · (선택) `RECEIPT_OCR_API_KEY` (Bearer) |
 
-### 매장 매칭 규칙 — 상호가 흐려도 OK복싱 상도점 영수증임을 확인
+### 매장 매칭 규칙 — 상호가 흐려도 등록 매장 영수증임을 확인 (백엔드 동작은 리브랜딩 후에도 그대로)
 
 실물(열전사) 영수증은 흐려짐으로 상호가 **`오케이복심`** 처럼 잘못 찍힙니다(실제 제보 사진: `상호:오케이복심` · `TEL:02-816-1230` · `가맹:99884271` · `서울 동작구 양녕로 257 지하1층(상도1동)`).
 그래서 가맹점 판별은 아래 **OR 조건**입니다 — 하나라도 일치하면 OK복싱 상도점 영수증으로 인정합니다.
 
 | 식별자 | 기본값 | 배포 파라미터 · 환경변수 | 비교 방법 |
 |---|---|---|---|
-| 상호 키워드 | `OK복싱` · `오케이복싱` · `OKBOXING` · `OK BOXING` · `오케이복심` | `ReceiptMerchantKeywords` · `RECEIPT_MERCHANT_KEYWORDS` | 소문자·공백/문장부호·법인 표기 제거 후 포함 |
+| 상호 키워드 (기존 상호 — 백엔드 유지) | `OK복싱` · `오케이복싱` · `OKBOXING` · `OK BOXING` · `오케이복심` | `ReceiptMerchantKeywords` · `RECEIPT_MERCHANT_KEYWORDS` | 소문자·공백/문장부호·법인 표기 제거 후 포함 |
 | 전화번호 | `02-816-1230` | `ReceiptMerchantPhones` · `RECEIPT_MERCHANT_PHONES` | 숫자 사이 `-` 공백 `.` `()` 무시 — `028161230` 도 일치. 다른 숫자에 붙은 경우(`...12300`)는 불일치 |
 | 가맹점 번호 | `99884271` | `ReceiptMerchantIds` · `RECEIPT_MERCHANT_IDS` | 독립된 숫자 토큰으로 일치 |
 | 도로명 주소 | `양녕로 257` | `ReceiptMerchantAddresses` · `RECEIPT_MERCHANT_ADDRESSES` | 공백·문장부호 무시 후 부분 일치 (`양녕로257` 포함). 숫자 경계 확인(`양녕로 2570` 은 불일치) |
@@ -161,7 +162,7 @@
 | `ReceiptOcrProvider` | `textract` | `textract` \| `''` \| `http`. 기본값 `textract`(Textract `DetectDocumentText`)라 별도 지정 없이 영수증 인증이 동작한다(영수증 1장당 소액 과금 · IAM 은 조건부). `''` 이면 503 (앱은 친절한 "준비 중" 안내) |
 | `ReceiptOcrApiUrl` | `''` | `http` 공급자 URL |
 | `ReceiptOcrApiKey` | `''` | NoEcho. `http` 공급자 Bearer 키 (Lambda 서버에만) |
-| `ReceiptMerchantKeywords` | `OK복싱,오케이복싱,OKBOXING,OK BOXING,오케이복심` | 상호 키워드(쉼표 구분) — `오케이복심` 은 흐려진 오인식 상호 |
+| `ReceiptMerchantKeywords` | `OK복싱,오케이복싱,OKBOXING,OK BOXING,오케이복심` | 상호 키워드(쉼표 구분, 백엔드 유지) — `오케이복심` 은 흐려진 오인식 상호 |
 | `ReceiptMerchantPhones` | `02-816-1230` | 매장 대표 전화번호(쉼표 구분, 구분자 무시) |
 | `ReceiptMerchantIds` | `99884271` | 매장 가맹점 번호(쉼표 구분) |
 | `ReceiptMerchantAddresses` | `양녕로 257` | 매장 도로명 주소 키(쉼표 구분, 공백 무시) |

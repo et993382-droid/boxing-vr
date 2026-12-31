@@ -120,7 +120,7 @@ export function HomeScreen({
     >
       {/* 헤더 */}
       <View style={styles.topRow}>
-        <Text style={styles.eyebrow}>OK복싱 트레이너</Text>
+        <Text style={styles.eyebrow}>원투레이너</Text>
         <Text style={styles.date}>{dateLabel}</Text>
       </View>
       <Text style={styles.greeting}>{greetingForHour(today.getHours())},</Text>
@@ -203,11 +203,11 @@ export function HomeScreen({
         </View>
       </Card>
 
-      {/* OK복싱 Pro / 회원 영수증 인증 진입 (클라우드 설정 시에만) */}
+      {/* 원투레이너 Pro / 회원 영수증 인증 진입 (클라우드 설정 시에만) */}
       {cloudConfigured && onOpenEntitlement ? (
         <Card
           onPress={onOpenEntitlement}
-          accessibilityLabel="OK복싱 Pro · 회원 영수증 인증 안내 열기"
+          accessibilityLabel="원투레이너 Pro · 회원 영수증 인증 안내 열기"
           style={styles.proCard}
         >
           <View style={styles.proRow}>
@@ -220,7 +220,7 @@ export function HomeScreen({
             </View>
             <View style={styles.proInfo}>
               <View style={styles.proTitleRow}>
-                <Text style={styles.proTitle}>OK복싱 Pro</Text>
+                <Text style={styles.proTitle}>원투레이너 Pro</Text>
                 <Chip
                   label={ENTITLEMENT_TIER_LABELS[entitlement?.tier ?? 'free']}
                   tone={hasProAccess(entitlement?.tier ?? 'free') ? 'accentSoft' : 'outline'}
@@ -230,7 +230,7 @@ export function HomeScreen({
               <Text style={styles.proSub} numberOfLines={2}>
                 {hasProAccess(entitlement?.tier ?? 'free')
                   ? '모든 기능이 열려 있어요 — 암기 드릴 4종 포함'
-                  : `OK복싱 회원은 영수증 인증으로 무료 해금 · 외부 유저는 ${formatKrw(entitlement?.priceKrw ?? 4900)} ${PRO_LIFETIME_PRICE_LINE}`}
+                  : `제휴 체육관 회원은 영수증 인증으로 무료 해금 · 외부 유저는 ${formatKrw(entitlement?.priceKrw ?? 4900)} ${PRO_LIFETIME_PRICE_LINE}`}
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.textFaint} />

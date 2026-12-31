@@ -59,7 +59,7 @@ export type CalloutCombo = Pick<Combo, 'id' | 'tokens'> & { level?: Level };
 export interface EstimateComboWindowOptions {
   /** 템포 프로필 난이도. 미지정 시 combo.level, 그것도 없으면 'intermediate' */
   level?: Level;
-  /** 코치별 보이스 팩 길이(ms)를 쓸 코치 id. 미지정 시 기본(관장님 · Charon) */
+  /** 코치별 보이스 팩 길이(ms)를 쓸 코치 id. 미지정 시 기본(권도건 관장님 · Charon) */
   coachId?: CoachId | string | null;
 }
 
@@ -104,7 +104,7 @@ export function estimateComboWindowMs(
 export interface ComboCalloutControllerOptions {
   /** 훈련 난이도 — 동작 시간·기본 휴식·첫 콜아웃 시각을 결정한다 (미지정 시 'intermediate') */
   level?: Level;
-  /** 코치별 보이스 팩 길이(ms)를 쓸 코치 id. 미지정 시 기본(관장님 · Charon) */
+  /** 코치별 보이스 팩 길이(ms)를 쓸 코치 id. 미지정 시 기본(권도건 관장님 · Charon) */
   coachId?: CoachId | string | null;
   /**
    * 콤보 간 휴식(초) 수동 오버라이드.

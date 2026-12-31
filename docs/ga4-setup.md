@@ -1,6 +1,6 @@
 # GA4 Measurement Protocol 설정 가이드
 
-OK복싱 트레이너는 **네이티브 분석 SDK 없이**(`@react-native-async-storage/async-storage` + 표준 `fetch`) GA4 Measurement Protocol 로 이벤트를 보낸다.
+원투레이너는 **네이티브 분석 SDK 없이**(`@react-native-async-storage/async-storage` + 표준 `fetch`) GA4 Measurement Protocol 로 이벤트를 보낸다.
 환경변수가 하나라도 비어 있으면 분석 모듈은 아무 요청도 보내지 않고 조용히 동작한다(no-op).
 
 - 코드: `src/analytics/ga4.ts`
@@ -11,7 +11,7 @@ OK복싱 트레이너는 **네이티브 분석 SDK 없이**(`@react-native-async
 ## 1. GA4 속성(Property) 만들기
 
 1. [Google Analytics](https://analytics.google.com) 접속 → **관리(Admin)** → **속성(Property) 만들기**
-2. 속성 이름 예: `OK복싱 트레이너`
+2. 속성 이름 예: `원투레이너`
 3. 시간대: `대한민국 (GMT+9)` · 통화: `대한민국 원(KRW)`
 4. 비즈니스 정보(업종·규모)는 아무거나 선택해도 무방하다.
 
@@ -19,7 +19,7 @@ OK복싱 트레이너는 **네이티브 분석 SDK 없이**(`@react-native-async
 
 1. **관리 → 데이터 수집 및 수정 → 데이터 스트림** → **데이터 스트림 만들기 → Android 앱**
 2. 입력값
-   - 앱 이름: `OK복싱 트레이너`
+   - 앱 이름: `원투레이너`
    - 패키지 이름: `com.eunseon.boxingvr` (`app.json` 의 `android.package` 와 동일)
 3. 스트림 상세 화면 상단에 표시되는 **측정 ID(`G-XXXXXXXXXX`)** 를 복사한다.
 

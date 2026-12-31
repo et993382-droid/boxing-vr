@@ -577,7 +577,7 @@ describe('drills — 4) 피니시 버스트 (finish_burst)', () => {
 });
 
 describe('drills — 코치별 보이스·템포 연동', () => {
-  it('estimateComboWindowMs 는 코치별 실측 음성 길이를 반영한다 (관장님 Charon vs 상명/원형/진우)', () => {
+  it('estimateComboWindowMs 는 코치별 실측 음성 길이를 반영한다 (권도건 관장님 Charon vs 남유찬/차태오/류재하)', () => {
     const combo = { id: 'b-1-2', tokens: ['jab' as const, 'straight' as const], level: 'intermediate' as const };
     const profile = LEVEL_TEMPO_PROFILE.intermediate;
     for (const coach of ['gwanjang', 'sangmyung', 'wonhyung', 'jinwoo'] as const) {
@@ -591,7 +591,7 @@ describe('drills — 코치별 보이스·템포 연동', () => {
     const gw = estimateComboWindowMs(combo, undefined, { level: 'intermediate', coachId: 'gwanjang' });
     const sm = estimateComboWindowMs(combo, undefined, { level: 'intermediate', coachId: 'sangmyung' });
     expect(gw).toBe(GW_B12 + profile.punchMs * 2 + 1200);
-    // coachId 생략 시 기본(관장님) 값과 동일
+    // coachId 생략 시 기본(권도건 관장님) 값과 동일
     expect(estimateComboWindowMs(combo, undefined, { level: 'intermediate' })).toBe(gw);
     expect(sm).not.toBe(gw);
     expect(sm).toBe(getComboVoiceDurationMs('b-1-2', 'sangmyung')! + profile.punchMs * 2 + 1200);

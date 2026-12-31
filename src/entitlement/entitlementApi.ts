@@ -1,8 +1,8 @@
 /**
- * OK복싱 엔타이틀먼트 API 클라이언트 (fetch 래퍼 — 순수, vitest 검증 가능).
+ * 원투레이너 엔타이틀먼트 API 클라이언트 (fetch 래퍼 — 순수, vitest 검증 가능).
  *
  *   GET  /entitlement/status         현재 등급 { tier, source, verifiedAt, priceKrw }
- *   POST /entitlement/receipt-verify { imageBase64 } → OK복싱 결제 영수증 AI 인증
+ *   POST /entitlement/receipt-verify { imageBase64 } → 제휴 체육관 결제 영수증 AI 인증
  *
  * 영수증 이미지는 이 클라이언트가 메모리에서 서버로 한 번 보내고 끝낸다 — 저장하지 않는다.
  */

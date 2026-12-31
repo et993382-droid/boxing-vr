@@ -1,5 +1,5 @@
 /**
- * OK복싱 동기화 API 클라이언트 (fetch 래퍼 — 순수, vitest 검증 가능).
+ * 원투레이너 동기화 API 클라이언트 (fetch 래퍼 — 순수, vitest 검증 가능).
  *
  *   GET  /me     프로필 조회
  *   PUT  /me     프로필 갱신 (nickname · preferredCoachId · preferredLevel 만 — entitlement/gymCode 는 보내지 않는다)

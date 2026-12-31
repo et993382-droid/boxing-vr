@@ -53,10 +53,10 @@ function readWavHeader(file: string) {
 
 describe('assets — 코치 아바타 4종', () => {
   const expected: Record<string, string> = {
-    gwanjang: 'coach_gwanjang.png',
-    sangmyung: 'coach_sangmyung.png',
-    wonhyung: 'coach_wonhyung.png',
-    jinwoo: 'coach_jinwoo.png',
+    gwanjang: 'coach_dogeon.png',
+    sangmyung: 'coach_yuchan.png',
+    wonhyung: 'coach_taeo.png',
+    jinwoo: 'coach_jaeha.png',
   };
 
   it('코치 4인의 PNG 가 assets/coaches 에 있고 512×512 다', () => {
@@ -74,16 +74,21 @@ describe('assets — 코치 아바타 4종', () => {
     expect(files.sort()).toEqual(Object.values(expected).sort());
   });
 
-  it('코치 데이터의 이름/스타일이 OK복싱 4인과 일치한다', () => {
-    expect(COACHES.map((c) => c.name)).toEqual(['관장님', '상명코치', '원형코치', '진우코치']);
+  it('코치 데이터의 이름/스타일이 원투레이너 4인과 일치한다', () => {
+    expect(COACHES.map((c) => c.name)).toEqual(['권도건 관장님', '남유찬 코치님', '차태오 코치님', '류재하 코치님']);
     expect(getCoach('gwanjang').style).toBe('에너지 · 텐션');
     expect(getCoach('sangmyung').style).toBe('기본기 · 리듬');
     expect(getCoach('wonhyung').style).toBe('스텝 · 카운터');
     expect(getCoach('jinwoo').style).toBe('체력 · 연타');
-    expect(getCoach('gwanjang').name).toBe('관장님'); // av_D: 안경 + 빨간 글러브
-    expect(getCoach('sangmyung').name).toBe('상명코치'); // av_A: 호피
-    expect(getCoach('wonhyung').name).toBe('원형코치'); // av_B: 블랙 글러브
-    expect(getCoach('jinwoo').name).toBe('진우코치'); // av_C: 올림머리
+    expect(getCoach('gwanjang').name).toBe('권도건 관장님'); // coach_dogeon.png: 빨간 트레이닝복·호루라기
+    expect(getCoach('sangmyung').name).toBe('남유찬 코치님'); // coach_yuchan.png: 노란 티·줄넘기
+    expect(getCoach('wonhyung').name).toBe('차태오 코치님'); // coach_taeo.png: 연보라 후드·병아리
+    expect(getCoach('jinwoo').name).toBe('류재하 코치님'); // coach_jaeha.png: 민트 티·안경·물통
+    // 페르소나 한마디(태그라인)
+    expect(getCoach('gwanjang').tagline).toBe('웃으면서 한 라운드 더!');
+    expect(getCoach('sangmyung').tagline).toBe('오늘 나랑 신나게 달려볼까?');
+    expect(getCoach('wonhyung').tagline).toBe('힘들어? 그래도 해.');
+    expect(getCoach('jinwoo').tagline).toBe('잘하고 있어요. 조금만 더!');
   });
 
   it('getCoach/isCoachId/pickCoachLine 안전 동작', () => {
@@ -255,7 +260,7 @@ describe('assets — 4인 코치별 보이스 팩 (콤보 36 + 10초 + 드릴 13
     }
   });
 
-  it('기본 코치를 생략한 기존 조회 함수는 관장님(Charon) 팩을 그대로 돌려준다', () => {
+  it('기본 코치를 생략한 기존 조회 함수는 권도건 관장님(Charon) 팩을 그대로 돌려준다', () => {
     expect(getComboVoiceDurationMs('b-1-2')).toBe(COMBO_VOICE_DURATION_MS['b-1-2']);
     expect(getClapperVoiceDurationMs()).toBe(CLAPPER_VOICE_DURATION_MS);
     expect(getComboVoiceDurationMs('b-1-2', 'gwanjang')).toBe(470);
@@ -288,7 +293,7 @@ describe('assets — 4인 코치별 보이스 팩 (콤보 36 + 10초 + 드릴 13
       expect(new Set(assets).size, cueKey).toBe(4);
     }
 
-    // 잘못된 코치 id → 기본(관장님 · Charon) 팩으로 폴백
+    // 잘못된 코치 id → 기본(권도건 관장님 · Charon) 팩으로 폴백
     const badCoach = resolveCoachCueFromPacks(packs, 'nobody' as never, 'combo:b-1-2');
     expect(badCoach?.coachId).toBe('gwanjang');
     expect(badCoach?.fallback).toBe(true);
@@ -397,7 +402,7 @@ describe('assets — 암기 드릴 전용 단어 큐 3종 × 4인 코치 (별도
     }
   });
 
-  it('resolveCoachCueFromPacks 는 memory:<key> 큐를 코치별로 고르고, 없으면 기본(관장님) 팩으로 폴백한다', () => {
+  it('resolveCoachCueFromPacks 는 memory:<key> 큐를 코치별로 고르고, 없으면 기본(권도건 관장님) 팩으로 폴백한다', () => {
     const packs = Object.fromEntries(
       COACH_IDS.map((coach) => {
         const p = VOICE_PACK_MANIFEST[coach];
@@ -470,7 +475,8 @@ describe('의존성 — 3D(expo-gl/three) 제거 확인', () => {
 
   it('app.json 에서 표시 이름/스플래시 배경이 v2 로 갱신되고 3D 플러그인 설정이 없다', () => {
     const app = JSON.parse(fs.readFileSync(path.join(ROOT, 'app.json'), 'utf8')).expo;
-    expect(app.name).toBe('OK복싱 트레이너');
+    expect(app.name).toBe('원투레이너');
+    expect(JSON.stringify(app)).not.toContain('OK복싱');
     expect(app.slug).toBe('boxing-vr'); // 설치 호환성 유지
     expect(app.android.package).toBe('com.eunseon.boxingvr');
     expect(app.android.adaptiveIcon.backgroundColor).toBe('#0E0F12');

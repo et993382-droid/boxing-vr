@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "OK복싱 트레이너",
+    "name": "원투레이너",
     "slug": "boxing-vr",
     "version": "2.0.0",
     "orientation": "portrait",
@@ -19,7 +19,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "com.eunseon.boxingvr",
       "infoPlist": {
-        "NSMotionUsageDescription": "OK복싱 트레이너가 펀치 수를 세기 위해 동작 센서를 사용합니다.",
+        "NSMotionUsageDescription": "원투레이너가 펀치 수를 세기 위해 동작 센서를 사용합니다.",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -52,15 +52,15 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "OK복싱 트레이너가 OK복싱 결제 영수증 사진을 골라 회원 인증에 사용합니다.",
-          "cameraPermission": "OK복싱 트레이너가 OK복싱 결제 영수증을 촬영해 회원 인증에 사용합니다.",
+          "photosPermission": "원투레이너가 제휴 체육관 결제 영수증 사진을 골라 회원 인증에 사용합니다.",
+          "cameraPermission": "원투레이너가 제휴 체육관 결제 영수증을 촬영해 회원 인증에 사용합니다.",
           "microphonePermission": false
         }
       ]
     ],
     "extra": {
-      "app": "okboxing-trainer",
-      "description": "다크 스튜디오 감성의 복싱 라운드 타이머 & 콤보 코치 앱 (OK복싱 데일리 트레이너)",
+      "app": "onetwotrainer",
+      "description": "다크 스튜디오 감성의 복싱 라운드 타이머 & 콤보 코치 앱 (원투레이너)",
       "offlineFirst": true,
       "cloudSyncOptional": true,
       "schemaVersion": 2

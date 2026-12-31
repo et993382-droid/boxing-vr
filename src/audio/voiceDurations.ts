@@ -2,13 +2,13 @@
  * 사전 녹음 코치 음성 실측 길이(ms) 메타데이터 (순수 데이터, RN 의존 없음).
  *
  * - 4인 코치별 보이스 팩(36 콤보 + 10초 콜아웃 + 드릴 큐 13종)의 ffprobe 실측 길이를 기록한다.
- *   · gwanjang(관장님) : Charon — 기존 37종(assets/voices/combos · clapper_10s.mp3) 그대로 + 드릴 큐 추가
- *   · sangmyung(상명)  : Sadachbia — 생기발랄하고 또렷한 톤
- *   · wonhyung(원형)   : ko-kr-storyteller-1 — 중후하고 여유 있는 톤
- *   · jinwoo(진우)     : ko-kr-podcaster-9 — 친근하고 경쾌한 톤
+ *   · gwanjang(권도건 관장님) : Charon — 기존 37종(assets/voices/combos · clapper_10s.mp3) 그대로 + 드릴 큐 추가
+ *   · sangmyung(남유찬)  : Sadachbia — 생기발랄하고 또렷한 톤
+ *   · wonhyung(차태오)   : ko-kr-storyteller-1 — 중후하고 여유 있는 톤
+ *   · jinwoo(류재하)     : ko-kr-podcaster-9 — 친근하고 경쾌한 톤
  * - 콤보 콜아웃 스케줄러(comboCallout)·드릴 엔진(drills)이 '음성 길이 + 동작 시간 + 휴식'으로
  *   다음 콜아웃 시각을 계산할 때 쓴다.
- * - 기존 호출부 호환: coachId 를 생략하면 기본 보이스(Charon · 관장님) 길이를 돌려준다.
+ * - 기존 호출부 호환: coachId 를 생략하면 기본 보이스(Charon · 권도건 관장님) 길이를 돌려준다.
  */
 
 import { isCoachId } from '../core/coaches';
@@ -30,7 +30,7 @@ export const COACH_VOICE_LABELS: Record<CoachId, string> = {
   jinwoo: '친근하고 경쾌',
 };
 
-/** 기본(관장님 · Charon) 콤보 36종 길이 — 기존 export 이름 유지 */
+/** 기본(권도건 관장님 · Charon) 콤보 36종 길이 — 기존 export 이름 유지 */
 export const COMBO_VOICE_DURATION_MS: Record<string, number> = {
   'b-1-2': 470,
   'b-1-1': 642,
@@ -338,7 +338,7 @@ export function getClapperVoiceDurationMs(coachId?: CoachId | string | null): nu
   return COACH_CLAPPER_VOICE_DURATION_MS[coach] ?? CLAPPER_VOICE_DURATION_MS;
 }
 
-/** 코치별 드릴 큐 길이(ms) — 없으면 기본(관장님) 팩에서 찾는다 */
+/** 코치별 드릴 큐 길이(ms) — 없으면 기본(권도건 관장님) 팩에서 찾는다 */
 export function getDrillCueDurationMs(
   coachId: CoachId | string | null | undefined,
   cueKey: DrillCueKey | string,
@@ -353,7 +353,7 @@ export function getDrillCueDurationMs(
   return undefined;
 }
 
-/** 코치별 암기 드릴 단어 큐 길이(ms) — 없으면 기본(관장님) 팩에서 찾는다 */
+/** 코치별 암기 드릴 단어 큐 길이(ms) — 없으면 기본(권도건 관장님) 팩에서 찾는다 */
 export function getMemoryCueDurationMs(
   coachId: CoachId | string | null | undefined,
   cueKey: MemoryCueKey | string,

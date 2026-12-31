@@ -11,7 +11,7 @@
  *   - 'clapper_10s' (또는 'clapper')
  *   - 접두사 없는 맨몸 키는 콤보 id → 드릴 큐 키 → 암기 단어 큐 키 순으로 해석한다.
  *
- * 해당 코치 팩에 큐가 없거나 coachId 가 잘못됐으면 기본(관장님 · Charon) 팩으로 안전하게 폴백한다.
+ * 해당 코치 팩에 큐가 없거나 coachId 가 잘못됐으면 기본(권도건 관장님 · Charon) 팩으로 안전하게 폴백한다.
  */
 
 import { DEFAULT_COACH_ID, isCoachId } from '../core/coaches';
@@ -46,7 +46,7 @@ export interface ResolvedCoachCueAudio<T = number> {
   kind: VoiceCueKind;
   id: string;
   asset: T;
-  /** 요청 코치 팩에 없어 기본(관장님 · Charon) 팩으로 폴백했는지 */
+  /** 요청 코치 팩에 없어 기본(권도건 관장님 · Charon) 팩으로 폴백했는지 */
   fallback: boolean;
 }
 
@@ -132,7 +132,7 @@ export function resolveCoachCueFromPacks<T>(
     };
   }
 
-  // 잘못된 coachId 이거나 해당 코치 팩에 큐가 없으면 기본(관장님 · Charon) 팩으로 폴백
+  // 잘못된 coachId 이거나 해당 코치 팩에 큐가 없으면 기본(권도건 관장님 · Charon) 팩으로 폴백
   const fallbackAsset = lookupPackAsset(defaultPack, parsed);
   if (fallbackAsset === undefined) return null;
   return {

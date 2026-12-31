@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ENTITLEMENT_TIERS,
+  ENTITLEMENT_TIER_LABELS,
   FREE_TRIAL_DRILL_ID,
   FREE_TRIAL_ROUNDS,
   FREE_TRIAL_ROUTINE_ID,
@@ -166,9 +167,19 @@ describe('entitlement 상태 파싱 · 기본값', () => {
 });
 
 describe('영수증 인증 문구 · 오류 안내', () => {
+  it('제휴 체육관 중립 문구 — 특정 상호/실명이 노출되지 않는다', () => {
+    expect(RECEIPT_VERIFY_COPY.title).toBe('제휴 체육관 결제 영수증 인증');
+    expect(PRO_GATE_COPY.title).toBe('원투레이너 Pro');
+    expect(PRO_GATE_COPY.receiptTitle).toBe('제휴 체육관 회원이신가요?');
+    expect(ENTITLEMENT_TIER_LABELS.member_receipt).toBe('제휴 체육관 회원');
+    const all = JSON.stringify([LOGIN_PROMPT_COPY, PRO_GATE_COPY, RECEIPT_VERIFY_COPY]);
+    expect(all).not.toContain('OK복싱');
+    expect(all).not.toContain('오케이복싱');
+    expect(all).not.toContain('상도');
+  });
   it('개인정보 안내 · 리뷰 작성 조건 없음 · 즉시 폐기 문구가 그대로 들어 있다', () => {
     expect(RECEIPT_VERIFY_COPY.privacyNote).toBe('카드번호·개인정보는 가리고 찍어도 됩니다');
-    expect(RECEIPT_VERIFY_COPY.purposeNote).toBe('리뷰 작성 조건 없음 · 체육관 회원 자격 확인용');
+    expect(RECEIPT_VERIFY_COPY.purposeNote).toBe('리뷰 작성 조건 없음 · 제휴 체육관 회원 자격 확인용');
     expect(RECEIPT_VERIFY_COPY.discardNote).toContain('확인 즉시 폐기');
     expect(RECEIPT_VERIFY_COPY.discardNote).toContain('저장되지 않아요');
   });
@@ -234,7 +245,8 @@ describe('영수증 인증 문구 · 오류 안내', () => {
     expect(new Set(messages).size).toBe(codes.length);
     expect(receiptErrorMessage('PROVIDER_NOT_CONFIGURED')).toContain('아직 연결되지 않았어요');
     expect(receiptErrorMessage('DUPLICATE_RECEIPT')).toContain('이미 인증에 사용한 영수증');
-    expect(receiptErrorMessage('RECEIPT_MERCHANT_MISMATCH')).toContain('OK복싱 가맹점 영수증이 아니에요');
+    expect(receiptErrorMessage('RECEIPT_MERCHANT_MISMATCH')).toContain('제휴 체육관 가맹점 영수증이 아니에요');
+    expect(receiptErrorMessage('RECEIPT_MERCHANT_MISMATCH')).not.toContain('OK복싱');
     expect(receiptErrorMessage('RECEIPT_DATE_OUT_OF_RANGE')).toContain('결제일');
     expect(receiptErrorMessage('RECEIPT_AMOUNT_INVALID')).toContain('승인 금액');
     expect(receiptErrorMessage('RECEIPT_UNREADABLE')).toContain('읽지 못했어요');
